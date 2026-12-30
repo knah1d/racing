@@ -118,6 +118,7 @@ export function createHud(track: Track) {
       if (breath.style.strokeDasharray !== left) breath.style.strokeDasharray = left;
       gallop.classList.toggle('low', cart.winded || cart.stamina < LAST_BREATH);
       gallop.classList.toggle('winded', cart.winded);
+      gallop.classList.toggle('sheltered', cart.shelter > 0.5 && !cart.winded);
       if (cart.winded !== winded) {
         winded = cart.winded;
         if (winded && usingTouch()) navigator.vibrate?.([40, 60, 40]);

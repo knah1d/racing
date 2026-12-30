@@ -29,10 +29,12 @@ interface Setup {
   jitter: number;
   /** Seed of the mud on the road. */
   mud?: number;
+  /** Everybody wants the same line, so they keep bumping. */
+  crowded?: boolean;
 }
 
 /** Runs a server and its clients in simulated time. */
-function simulate({ ping, jitter, mud = 0 }: Setup) {
+function simulate({ ping, jitter, mud = 0, crowded = false }: Setup) {
   let seed = 1;
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const ticks = (ms: number) => (ms * TICK_RATE) / 1000;
@@ -44,7 +46,7 @@ function simulate({ ping, jitter, mud = 0 }: Setup) {
     return {
       id, delay: ticks(ms / 2), extra: 0, frozen: false,
       view: new Prediction(track, id), up: new Wire<unknown>(), down: new Wire<ReturnType<Race['snapshot']>>(),
-      ride: (p: Prediction): CartInput => (p.self ? autopilot(p.self.cart) : NO_INPUT),
+      ride: (p: Prediction): CartInput => (p.self ? autopilot(p.self.cart, 'smart', { side: crowded ? 0 : i % 2 ? -2 : 2, effort: 1 }) : NO_INPUT),
       worst: { own: 0, others: 0 },
     };
   });
@@ -105,6 +107,23 @@ test('nor is it on a muddy road: every phone has the same mud as the server', ()
   sim.run(30, () => (deepest = Math.max(deepest, sim.clients[0].view.self!.cart.mud)));
   assert.ok(deepest > 0.5, 'never drove through any');
   for (const c of sim.clients) assert.ok(c.worst.own < 1e-6, `corrected by ${c.worst.own}m`);
+});
+
+test('carts that bump are put right gently, and end up where the server has them', (t) => {
+  const sim = simulate({ ping: [120, 60, 90], jitter: 20, crowded: true });
+  let hits = 0;
+  let calm = true;
+  sim.run(4);
+  sim.clearWorst();
+  sim.run(60, () => {
+    const hit = [...sim.race.riders.values()].some(({ cart }) => cart.jolt > 0.15);
+    if (hit && calm) hits++;
+    calm = !hit;
+  });
+  const worst = Math.max(...sim.clients.map((c) => c.worst.own));
+  t.diagnostic(`${hits} hard bumps in a minute, own cart corrected by at most ${worst.toFixed(2)}m`);
+  assert.ok(hits > 3, 'they never met');
+  assert.ok(worst < 2.5);
 });
 
 test('a jittery 150 ms connection still rides a clean lap with small corrections', (t) => {

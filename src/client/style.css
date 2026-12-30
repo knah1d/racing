@@ -126,6 +126,8 @@ html:not(.touch) .arrow, .reins .arrow { display: none; }
 #gallop .petals { fill: var(--pink); stroke: var(--night); stroke-width: 1.4; transform-origin: center; scale: 0.92; }
 #gallop.low .breath { stroke: var(--yellow); }
 #gallop.low .danger { stroke: #ff4a3a; }
+/* Close behind another cart, where the oxen tire more slowly. */
+#gallop.sheltered .breath { stroke: #7fe3f5; }
 #gallop.winded .hub { fill: #55486b; }
 #gallop.winded .petals { fill: #75678c; }
 #gallop:active { scale: 0.94; }

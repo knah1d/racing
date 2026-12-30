@@ -48,14 +48,21 @@ export const TUNING = {
 
   /** Share of speed that deep mud takes away. */
   mudDrag: 0.42,
+
+  /** Against other carts: the heavier one gives way less. */
+  weight: 1,
+  /** How fast a knock dies away, per second. */
+  footing: 3.4,
+  /** Share of the breath a gallop costs that is saved close behind another cart. */
+  lee: 0.35,
 };
 
 /** The carts to choose from. They differ in how they win, not in how often. */
 export const KINDS: readonly { name: string; trait: string; tuning: Readonly<typeof TUNING> }[] = [
   { name: 'গ্রামের গাড়ি', trait: 'সব রাস্তায় চলে', tuning: TUNING },
-  { name: 'দৌড়ের গাড়ি', trait: 'জোরে ছোটে, সহজে উল্টায়', tuning: { ...TUNING, gallopSpeed: 12.6, pull: 4.4, gallopTime: 6.1, tiltStart: 6.4, tiltFull: 10.8, mudDrag: 0.58 } },
-  { name: 'মালের গাড়ি', trait: 'কাদায় আটকায় না', tuning: { ...TUNING, trotSpeed: 7.6, gallopSpeed: 11.2, pull: 3.5, tiltStart: 8.6, tiltFull: 14, mudDrag: 0.14 } },
-  { name: 'ছইওয়ালা গাড়ি', trait: 'গরুর দম বেশি', tuning: { ...TUNING, gallopSpeed: 11.1, gallopTime: 10, recoverTime: 15.5 } },
+  { name: 'দৌড়ের গাড়ি', trait: 'জোরে ছোটে, সহজে উল্টায়', tuning: { ...TUNING, gallopSpeed: 12.6, pull: 4.4, gallopTime: 6.1, tiltStart: 6.4, tiltFull: 10.8, mudDrag: 0.58, weight: 0.8 } },
+  { name: 'মালের গাড়ি', trait: 'কাদায় আটকায় না', tuning: { ...TUNING, trotSpeed: 7.6, gallopSpeed: 11.2, pull: 3.5, tiltStart: 8.6, tiltFull: 14, mudDrag: 0.14, weight: 1.7 } },
+  { name: 'ছইওয়ালা গাড়ি', trait: 'গরুর দম বেশি', tuning: { ...TUNING, gallopSpeed: 11.1, gallopTime: 10, recoverTime: 15.5, weight: 1.2 } },
 ];
 export const tuningOf = (cart: CartState) => KINDS[cart.kind].tuning;
 const MAX_FOLD = 1.2;
@@ -74,6 +81,10 @@ export interface CartInput {
 }
 
 export const NO_INPUT: Readonly<CartInput> = { throttle: 0, brake: 0, steer: 0, urge: false, reset: false };
+
+/** For `called`: not yet, and already used for the start. */
+export const SILENT = -1e6;
+export const AWAY = 1e6;
 
 export interface CartState {
   /** Which of the KINDS it is. */
@@ -98,6 +109,15 @@ export interface CartState {
   offRoad: boolean;
   /** How deep in mud the oxen and wheels are, 0..1. */
   mud: number;
+  /** How another cart is still pushing it aside, in m/s. */
+  shoveX: number;
+  shoveZ: number;
+  /** How hard it was just hit, 0..1. */
+  jolt: number;
+  /** 1 when close behind another cart, where the oxen tire more slowly. */
+  shelter: number;
+  /** When the driver called the oxen for the start, by the clock of the race; or one of the two below. */
+  called: number;
   /** 0 until the start line is first crossed. */
   lap: number;
   nextCheckpoint: number;
@@ -127,6 +147,11 @@ export function createCart(track: Track, slot = 0, kind = 0): CartState {
     winded: false,
     offRoad: false,
     mud: 0,
+    shoveX: 0,
+    shoveZ: 0,
+    jolt: 0,
+    shelter: 0,
+    called: SILENT,
     lap: 0,
     nextCheckpoint: 0,
     lapTicks: 0,
@@ -149,7 +174,7 @@ function resetToTrack(cart: CartState, track: Track): void {
   cart.x = at.x;
   cart.z = at.z;
   cart.heading = cart.cartHeading = Math.atan2(at.tx, at.tz);
-  cart.speed = cart.turn = cart.cartSpin = cart.tilt = 0;
+  cart.speed = cart.turn = cart.cartSpin = cart.tilt = cart.shoveX = cart.shoveZ = 0;
 }
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -159,8 +184,12 @@ export function stepCart(cart: CartState, input: CartInput, track: Track): void 
   if (input.reset) resetToTrack(cart, track);
   pullCart(cart, input);
   steerOxen(cart, input);
-  cart.x += Math.sin(cart.heading) * cart.speed * DT;
-  cart.z += Math.cos(cart.heading) * cart.speed * DT;
+  cart.x += (Math.sin(cart.heading) * cart.speed + cart.shoveX) * DT;
+  cart.z += (Math.cos(cart.heading) * cart.speed + cart.shoveZ) * DT;
+  const steadied = 1 - TUNING.footing * DT;
+  cart.shoveX *= steadied;
+  cart.shoveZ *= steadied;
+  cart.jolt = Math.max(0, cart.jolt - 3 * DT);
   trailCart(cart);
   stayInsideFence(cart, track);
   countLaps(cart, track);
@@ -189,7 +218,7 @@ function pullCart(cart: CartState, input: CartInput): void {
   cart.speed = v;
 
   // Pulling a cart through mud is hard work.
-  const breath = galloping ? -(1 + 1.4 * T.mudDrag * cart.mud) / T.gallopTime : 1 / (Math.abs(v) > 1 ? T.recoverTime : T.restTime);
+  const breath = galloping ? (-(1 + 1.4 * T.mudDrag * cart.mud) * (1 - T.lee * cart.shelter)) / T.gallopTime : 1 / (Math.abs(v) > 1 ? T.recoverTime : T.restTime);
   cart.stamina = clamp(cart.stamina + breath * DT, 0, 1);
   if (cart.stamina === 0) cart.winded = true;
   else if (cart.stamina >= T.secondWind) cart.winded = false;

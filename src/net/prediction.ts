@@ -1,7 +1,7 @@
 // The client's view of the race. Your own cart reacts at once, and every cart is
 // shown at the same moment in time, so gaps look the same on every screen.
 import { createCart, NO_INPUT, type CartInput, type CartState } from '../sim/cart.ts';
-import { Heat, LAPS, raceStep } from '../sim/heat.ts';
+import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { wrapAngle, type Track } from '../sim/track.ts';
 import type { Snapshot } from './protocol.ts';
@@ -84,6 +84,7 @@ export class Prediction {
       rider.previous = { ...rider.cart };
       raceStep(rider.cart, id === this.selfId ? input : rider.input, this.heat.clock, this.track, this.heat.laps);
     }
+    raceTogether([...this.riders.values()].map(({ cart }) => cart), this.heat.clock, this.heat.laps);
     if (this.running) this.heat.tick(this.riders);
   }
 
@@ -100,11 +101,18 @@ export class Prediction {
     this.pending = unacknowledged ? this.pending.slice(-unacknowledged) : [];
     const lead = Math.min(this.pending.length, MAX_LEAD);
 
-    for (const [id, { slot, input, cart }] of riders) {
-      const now = { ...cart };
-      if (id === this.selfId) this.pending.forEach((p, i) => raceStep(now, p, clock + i, this.track, snapshot.laps));
-      else for (let i = 0; i < lead; i++) raceStep(now, input, clock + i, this.track, snapshot.laps);
+    // All together, tick by tick, because they push each other.
+    const present = new Map([...riders].map(([id, { cart }]) => [id, { ...cart }]));
+    this.pending.forEach((own, i) => {
+      for (const [id, cart] of present) {
+        if (id === this.selfId) raceStep(cart, own, clock + i, this.track, snapshot.laps);
+        else if (i < lead) raceStep(cart, riders.get(id)!.input, clock + i, this.track, snapshot.laps);
+      }
+      if (i < lead) raceTogether(present.values(), clock + i, snapshot.laps);
+    });
 
+    for (const [id, { slot, input }] of riders) {
+      const now = present.get(id)!;
       const rider = this.riders.get(id);
       if (!rider) {
         this.add(id, slot, now, input);

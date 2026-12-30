@@ -29,12 +29,14 @@ const seconds = (race: ComputerRace, id: string) => race.heat.finished.get(id)! 
 
 test('nobody moves before the start signal, however hard they urge', () => {
   const race = new ComputerRace(track, 1, luck(1));
-  const grid = JSON.stringify([...race.riders.values()].map(({ cart }) => cart));
+  // Everything but the moment of the call, which is what they are holding back for.
+  const still = () => JSON.stringify([...race.riders.values()].map(({ cart }) => ({ ...cart, called: 0 })));
+  const grid = still();
   const counts = new Set<number>();
   while (!race.heat.started) {
     counts.add(race.heat.count);
     race.tick(GO);
-    assert.equal(JSON.stringify([...race.riders.values()].map(({ cart }) => cart)), grid);
+    assert.equal(still(), grid);
   }
   assert.deepEqual([...counts], [4, 3, 2, 1]);
   for (let i = 0; i < TICK_RATE; i++) race.tick(GO);
@@ -91,7 +93,7 @@ test('rivals get faster with the level, but never faster than good driving allow
     return Math.min(...['kalu', 'jomidar', 'rahim'].map((id) => seconds(race, id)));
   });
   best.slice(1).forEach((time, i) => assert.ok(time < best[i] - 2, `${best}`));
-  // The best the autopilot can do in one lap from the player's place on the grid is 80.9 seconds.
+  // With an empty road and a perfect start, the autopilot does one lap from the player's place in about 80 seconds.
   assert.ok(best.at(-1)! > 81);
 });
 

@@ -1,6 +1,6 @@
 // A race against the computer. It runs on the player's own phone and needs no server.
 import { createCart, NO_INPUT, type CartInput } from '../sim/cart.ts';
-import { Heat, LAPS, raceStep } from '../sim/heat.ts';
+import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
@@ -37,12 +37,15 @@ export class ComputerRace extends Prediction {
     // Everyone decides before anyone moves, so nobody reacts to the future.
     for (const [id, rider] of this.riders) {
       const others = carts.filter((cart) => cart !== rider.cart);
-      if (started) rider.input = this.rivals.get(id)?.drive(rider.cart, others, this.heat.laps, this.track.mud) ?? input;
+      const rival = this.rivals.get(id);
+      if (!rival) rider.input = input;
+      else if (started) rider.input = rival.drive(rider.cart, others, this.heat.laps, this.track.mud);
     }
     for (const rider of this.riders.values()) {
       rider.previous = { ...rider.cart };
       raceStep(rider.cart, rider.input, clock, this.track, this.heat.laps);
     }
+    raceTogether(carts, clock, this.heat.laps);
     this.heat.tick(this.riders);
   }
 }

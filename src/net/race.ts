@@ -2,7 +2,7 @@
 // itself. No sockets or timers here, so tests can run it in simulated time; room.ts
 // connects it to real players.
 import { createCart, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
-import { COUNTDOWN, Heat, LAPS, raceStep } from '../sim/heat.ts';
+import { COUNTDOWN, Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
@@ -177,6 +177,7 @@ export class Race {
       rider.lowestGuesses = Math.min(rider.lowestGuesses, rider.guesses);
       if (this.ticks % RETIME_TICKS === 0) this.retime(rider);
     }
+    raceTogether([...this.riders.values()].map((r) => r.cart), this.heat.clock, this.heat.laps);
     if (this.running) {
       this.heat.tick(this.riders);
       this.over ||= this.isOver();

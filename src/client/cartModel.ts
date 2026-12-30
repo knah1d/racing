@@ -190,6 +190,7 @@ export function createCartFactory(assets: Assets) {
     let beat = 0;
     let droop = 0;
     let dirt = 0;
+    let shake = 0;
     const rump = (out: THREE.Vector3, ox: number) => team.localToWorld(out.set(ox ? -RUMP[0] : RUMP[0], RUMP[1], RUMP[2]));
     return {
       object: root,
@@ -210,7 +211,8 @@ export function createCartFactory(assets: Assets) {
         hinge.rotation.y = cart.cartHeading;
 
         // Tip over whichever wheel is still on the ground.
-        const angle = cart.tilt * MAX_TILT;
+        shake += dt * 46;
+        const angle = cart.tilt * MAX_TILT + Math.sin(shake) * cart.jolt * 0.07;
         const pivot = -Math.sign(angle) * WHEEL_SIDE;
         tipping.rotation.z = angle;
         tipping.position.set(pivot * (1 - Math.cos(angle)), -pivot * Math.sin(angle), 0);

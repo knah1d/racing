@@ -234,6 +234,46 @@ export function createSound(places: Places) {
       skin.start(now);
       skin.stop(now + 0.15);
     },
+    /** Two carts knocking together: wood on wood, a deep thud, and now and then an ox that minds. */
+    clash(at: { x: number; z: number }, force: number) {
+      if (context?.state !== 'running') return;
+      const { near, pan } = from(at, 10);
+      const loud = near * (0.35 + 0.65 * force);
+      if (loud < 0.04) return;
+      const now = context.currentTime;
+      const side = context.createStereoPanner();
+      side.pan.value = pan;
+      side.connect(master);
+      const ring = (type: OscillatorType, pitch: number, to: number, gain: number, start: number, length: number) => {
+        const wood = context!.createOscillator();
+        wood.type = type;
+        wood.frequency.setValueAtTime(pitch, start);
+        wood.frequency.exponentialRampToValueAtTime(to, start + length);
+        const fade = context!.createGain();
+        fade.gain.setValueAtTime(gain * loud, start);
+        fade.gain.exponentialRampToValueAtTime(0.001, start + length);
+        wood.connect(fade).connect(side);
+        wood.start(start);
+        wood.stop(start + length + 0.02);
+      };
+      ring('sine', 120, 48, 1.1, now, 0.22);
+      // The planks answer a moment later.
+      ring('triangle', between(380, 460), 210, 0.6, now, 0.06);
+      ring('triangle', between(520, 640), 300, 0.4, now + between(0.05, 0.08), 0.05);
+      const splinter = context.createBufferSource();
+      splinter.buffer = hiss;
+      const tone = context.createBiquadFilter();
+      tone.type = 'bandpass';
+      tone.frequency.value = between(900, 1300);
+      tone.Q.value = 1.2;
+      const sharp = context.createGain();
+      sharp.gain.setValueAtTime(1.3 * loud, now);
+      sharp.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      splinter.connect(tone).connect(sharp).connect(side);
+      splinter.start(now, Math.random() * 0.8, 0.12);
+      play('creaks', 0.7 * loud, pan, between(0.8, 1.1));
+      if (force > 0.45 && Math.random() < 0.4) moo(0.5 * near, pan, 1.1);
+    },
     /** Call once per frame. `resting` means the menu is open. */
     update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number) {
       if (!context || context.state !== 'running') return;

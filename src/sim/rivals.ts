@@ -30,7 +30,7 @@ export const CHARACTERS: readonly Character[] = [
 ];
 
 /** How hard they push the oxen between gallops, at the lowest and the highest level. */
-const EFFORT = [0.6, 0.95] as const;
+const EFFORT = [0.6, 0.915] as const;
 /** Two carts side by side need this much room, in metres. */
 const CART_WIDTH = 2.7;
 const EDGE = track.halfWidth - 1;
@@ -41,20 +41,23 @@ export class Rival {
   private readonly character: Character;
   private readonly effort: number;
   private galloping = false;
+  /** Ticks until they react to the start signal. */
+  private dozing: number;
   private side: number | null = null;
 
   /** `random` gives every race a slightly different form of the day. */
   constructor(character: Character, level: number, random: () => number) {
     this.character = character;
-    const skill = (level - 1) / (TOP_LEVEL - 1) + character.talent + (random() - 0.5) * 0.2;
-    this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * clamp(skill, 0, 1);
+    const skill = clamp((level - 1) / (TOP_LEVEL - 1) + character.talent + (random() - 0.5) * 0.2, 0, 1);
+    this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * skill;
+    this.dozing = Math.round(30 - 14 * skill);
   }
 
   /** `mud` is what lies on the road in this race. */
   drive(cart: CartState, others: Iterable<CartState>, laps: number, mud?: Track['mud']): CartInput {
     // Even the hasty ones have learnt by the last lap.
     const { from, until } = cart.lap < laps ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
-    this.galloping = !cart.winded && cart.stamina > (this.galloping ? until : from);
+    this.galloping = --this.dozing < 0 && !cart.winded && cart.stamina > (this.galloping ? until : from);
     const { side, behind } = this.steerClear(cart, others, mud);
     const input = autopilot(cart, 'smart', { side, effort: this.effort, gallop: this.galloping });
     // No way round: keep to the pace of the one in front until there is one.

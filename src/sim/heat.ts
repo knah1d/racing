@@ -1,13 +1,19 @@
 // The rules of one race: the countdown, who is ahead and by how much, and who has finished.
 // It knows nothing about who drives, so the computer race and the game server can share it.
 import { autopilot, place } from './autopilot.ts';
-import { stepCart, TICK_RATE, type CartInput, type CartState } from './cart.ts';
+import { meet } from './bump.ts';
+import { AWAY, SILENT, stepCart, TICK_RATE, type CartInput, type CartState } from './cart.ts';
 import { locate, type Track } from './track.ts';
 
 /** How many laps a race can have. Friends start with the middle one; the computer always races the shortest. */
 export const LAPS = [1, 2, 3] as const;
 /** A second to look around, then 3, 2, 1. */
 export const COUNTDOWN = 4 * TICK_RATE;
+/** The oxen leap away when they are called at the start signal, or this many ticks before or after it. */
+const EARLY = 0.2 * TICK_RATE;
+const LATE = 0.45 * TICK_RATE;
+/** The speed of the best leap, in m/s. */
+export const LEAP = 4.5;
 /** Gaps are timed at marks this far apart, in metres. */
 const MARK = 5;
 
@@ -23,10 +29,31 @@ export function progress(track: Track, { x, z, lap, nextCheckpoint }: CartState)
 
 /** Moves a cart by one tick of the race: held until the start signal, and walking on by itself past the finish. */
 export function raceStep(cart: CartState, input: CartInput, clock: number, track: Track, laps: number): void {
-  if (clock < 0) return;
+  if (clock < 0) {
+    // Calling too early is no use, but nobody is punished for it either.
+    if (!input.urge) cart.called = SILENT;
+    else if (cart.called === SILENT) cart.called = clock;
+    return;
+  }
+  if (input.urge && cart.called !== AWAY) {
+    cart.speed += leap(cart.called === SILENT ? clock : cart.called);
+    cart.called = AWAY;
+  }
   // Each keeps to their own side of the road, so nobody walks through anybody.
   const home = () => autopilot(cart, 'never', { side: Math.min(3, Math.max(-3, place(cart).side)), effort: 0.6 });
   stepCart(cart, cart.lap > laps ? home() : input, track);
+}
+
+/** The speed won by calling at `clock`: most at the signal, then less and less. */
+export function leap(clock: number): number {
+  // A good reaction still counts as right on time.
+  const off = clock < 0 ? -clock / EARLY : Math.max(0, clock - 0.2 * TICK_RATE) / (LATE - 0.2 * TICK_RATE);
+  return off >= 1 ? 0 : LEAP * (1 - 0.6 * off);
+}
+
+/** Lets the carts push each other, after all of them have moved. Whoever is home is out of everybody's way. */
+export function raceTogether(carts: Iterable<CartState>, clock: number, laps: number): void {
+  if (clock >= 0) meet([...carts].filter((cart) => cart.lap <= laps));
 }
 
 export class Heat {

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING, SEATS } from '../net/protocol.ts';
-import { createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { AWAY, axlePosition, createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { leap } from '../sim/heat.ts';
 import { pickWeather } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
@@ -277,7 +278,7 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   const facing = view.cartHeading + wrapAngle(view.heading - view.cartHeading) * 0.6;
   cameraYaw += wrapAngle(facing - cameraYaw) * (1 - Math.exp(-4.5 * dt));
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
-  const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1);
+  const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1) + Math.sin(performance.now() * 0.047) * 0.16 * view.jolt;
   const yaw = cameraYaw + front * 2.45;
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   // From the front the cart stands in the half of the picture that the signs leave free.
@@ -292,7 +293,7 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   const z = view.z - Math.cos(view.cartHeading) * middle;
   camera.position.set(x - sin * back - cos * aside, mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
   camera.lookAt(x + sin * reach - cos * aside, mix(1.2, wide ? 1.25 : low, front), z + cos * reach + sin * aside);
-  camera.rotateZ(-view.tilt * 0.06 * (1 - front));
+  camera.rotateZ((Math.sin(performance.now() * 0.033) * 0.022 * view.jolt - view.tilt * 0.06) * (1 - front));
   camera.fov = mix(52 + pace * pace * 16, wide ? 42 : 68, front);
   camera.updateProjectionMatrix();
   return yaw;
@@ -302,6 +303,23 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
 let own: CartInput = { ...NO_INPUT };
 const ember = new THREE.Vector3();
 let puffing = 0;
+
+/** When each cart was last heard being hit, and how hard it was then. */
+const knocks = new Map<string, { jolt: number; at: number }>();
+
+/** Lets a collision be heard, seen and felt. */
+function feelKnock(id: string, view: CartState, mine: boolean) {
+  const was = knocks.get(id);
+  const now = performance.now();
+  // Carts that lean on each other knock all the time; only a new blow counts.
+  const fresh = view.jolt > 0.12 && view.jolt > (was?.jolt ?? 0) + 0.08 && now - (was?.at ?? 0) > 280;
+  knocks.set(id, { jolt: view.jolt, at: fresh ? now : (was?.at ?? 0) });
+  if (!fresh) return;
+  sound.clash(view, view.jolt);
+  const { x, z } = axlePosition(view);
+  dust.puff(ember.set((x + view.x) / 2, 0.8, (z + view.z) / 2));
+  if (mine && usingTouch()) navigator.vibrate?.(20 + 70 * view.jolt);
+}
 
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
@@ -334,6 +352,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     }
     if (smoking) dust.smoke(model.ember(ember));
     dust.kick(view, dt, !!current.track.mud);
+    if (!paused) feelKnock(id, view, id === current.selfId);
   }
   dust.update(dt);
   return views;
@@ -359,7 +378,13 @@ renderer.setAnimationLoop((now: number) => {
       own = readInput();
       if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= race.heat.laps) coach.tick(race.self.cart, own, race.heat.clock);
       const input = helping && usingTouch() ? steady(own, race.self.cart) : own;
+      const { clock } = race.heat;
+      const waiting = race.self.cart.called !== AWAY;
       race.tick(input);
+      if (waiting && race.running && race.self.cart.called === AWAY && leap(clock) > 0) {
+        hud.toast(t('উড়াল শুরু!'));
+        voices.cheer();
+      }
       inputs.push(input);
       pending -= STEP;
     }

@@ -17,6 +17,8 @@ const CAST = ['kalu', 'jomidar', 'rahim'] as const;
 const MANNERS: Record<Event, readonly [weight: number, rest: number]> = {
   win: [9, 0], lose: [9, 0], middle: [9, 0],
   last: [6, 0],
+  start: [6, 0],
+  bump: [5, 5], bumped: [5, 5],
   tired: [5, 6], mud: [5, 7], tilt: [5, 9],
   left: [4, 7], right: [4, 7], stop: [4, 6],
   pass: [3, 9], passed: [3, 9], field: [3, 12],
@@ -71,7 +73,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   let placeSince = 0;
   let pull = 0;
   let calledWay: 'left' | 'right' | '' = '';
-  let was: { winded: boolean; muddy: boolean; tilted: boolean; field: boolean; lap: number; urge: boolean; braking: boolean; done: boolean };
+  let was: { winded: boolean; muddy: boolean; tilted: boolean; field: boolean; lap: number; jolt: number; urge: boolean; braking: boolean; done: boolean };
   const said = new Map<string, number>();
   const last = new Map<Clip[], Clip>();
 
@@ -96,7 +98,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   }
 
   /** Others only speak into silence. */
-  function answer(race: Prediction, id: string, event: 'haat' | 'pass' | 'passed', carts: ReadonlyMap<string, CartState>): void {
+  function answer(race: Prediction, id: string, event: 'haat' | 'pass' | 'passed' | 'bumped', carts: ReadonlyMap<string, CartState>): void {
     const rider = race.riders.get(id);
     const [cart, own] = [carts.get(id), carts.get(race.selfId)];
     if (!rider || !cart || !own || time < busy + 0.25) return;
@@ -108,7 +110,22 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     [busy, weight, speaker] = [time + seconds, 1, id];
   }
 
+  /** Whoever drove into the other gets shouted at, or shouts first. */
+  function quarrel(race: Prediction, carts: ReadonlyMap<string, CartState>): void {
+    const own = carts.get(race.selfId)!;
+    const away = (cart: CartState) => Math.hypot(cart.x - own.x, cart.z - own.z);
+    const [near] = [...carts].filter(([id]) => id !== race.selfId).sort(([, a], [, b]) => away(a) - away(b));
+    if (!near) return;
+    const [id, other] = near;
+    const towards = (from: CartState, to: CartState) => (Math.sin(from.heading) * (to.x - from.x) + Math.cos(from.heading) * (to.z - from.z)) * from.speed;
+    if (towards(own, other) < towards(other, own)) say('bumped');
+    else if (Math.random() < 0.5) say('bump');
+    else answer(race, id, 'bumped', carts);
+  }
+
   return {
+    /** For a flying start. */
+    cheer: () => say('start'),
     /** Call once per frame while the race goes on. `input` is what the player does with their own hands. */
     update(race: Prediction, carts: ReadonlyMap<string, CartState>, input: CartInput, dt: number) {
       const { heat, self, selfId } = race;
@@ -117,7 +134,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       time += dt;
       const now = {
         winded: cart.winded, muddy: cart.mud > 0.35, tilted: Math.abs(cart.tilt) > 0.55, field: cart.offRoad,
-        lap: cart.lap, urge: input.urge, braking: input.brake > 0, done: heat.finished.has(selfId),
+        lap: cart.lap, jolt: cart.jolt, urge: input.urge, braking: input.brake > 0, done: heat.finished.has(selfId),
       };
       const order = heat.order();
       const at = order.indexOf(selfId);
@@ -134,6 +151,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
         // The rarest first, as only one of these is heard.
         if (now.lap === heat.laps && now.lap > was.lap && heat.laps > 1) say('last');
         if (now.winded && !was.winded) say('tired');
+        if (now.jolt > 0.2 && now.jolt > was.jolt + 0.08) quarrel(race, carts);
         if (now.muddy && !was.muddy) say('mud');
         if (now.tilted && !was.tilted) say('tilt');
         if (now.field && !was.field) say('field');

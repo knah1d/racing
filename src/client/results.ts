@@ -7,12 +7,19 @@ import { t } from './text.ts';
 
 /** Closer than this counts as "nearly", in ticks. */
 const NEAR = 6 * TICK_RATE;
+/** For whoever was further behind. One at a time. */
+const TIPS = [
+  'বাঁকের আগে গরুর দম বাঁচাও, সোজা রাস্তায় হাট!',
+  'শুরুর ঠিক সময়ে হাট চাপলে গরু উড়াল দেয়!',
+  'অন্য গাড়ির ঠিক পেছনে ছুটলে গরুর দম কম যায়!',
+];
 
 /** What everybody sees after the finish. Racing again is one tap away. */
 export function createResults(on: { again: () => void; menu: () => void }) {
   const [box, verdict, margin, standing, next, again] =
     ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map((id) => el(id));
   let shown = '';
+  let tip = 0;
 
   again.addEventListener('click', on.again);
   el('to-menu').addEventListener('click', on.menu);
@@ -28,6 +35,7 @@ export function createResults(on: { again: () => void; menu: () => void }) {
     hide: () => (box.hidden = true),
     show() {
       shown = '';
+      tip = (tip + 1) % TIPS.length;
       box.hidden = false;
     },
     /** Call every frame: the others may still be coming in. `outlook` is about the next race. */
@@ -46,7 +54,7 @@ export function createResults(on: { again: () => void; menu: () => void }) {
       const about = { name: t(names.get(other) ?? ''), gap: formatGap(gap ?? 0) };
       if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
       else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
-      else margin.textContent = t('বাঁকের আগে গরুর দম বাঁচাও, সোজা রাস্তায় হাট!');
+      else margin.textContent = t(TIPS[tip]);
 
       standing.replaceChildren(...order.map((id, i) => {
         const row = document.createElement('li');
