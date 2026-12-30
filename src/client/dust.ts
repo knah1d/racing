@@ -47,7 +47,8 @@ export function createDust() {
   }));
   drops.frustumCulled = false;
   const whiffs = new Float32Array(WHIFFS * 3);
-  const greys = new Float32Array(WHIFFS * 4).fill(1);
+  // Darker than the sky, lighter than the trees.
+  const greys = new Float32Array(WHIFFS * 4).fill(0.55);
   const smoked = new Float32Array(WHIFFS).fill(LINGER);
   const haze = new THREE.BufferGeometry();
   haze.setAttribute('position', new THREE.BufferAttribute(whiffs, 3));
@@ -121,7 +122,7 @@ export function createDust() {
         smoked[i] = Math.min(LINGER, smoked[i] + dt);
         whiffs[i * 3] += Math.sin(i * 2.4 + smoked[i] * 5) * 0.07 * dt;
         whiffs[i * 3 + 1] += 0.34 * dt;
-        greys[i * 4 + 3] = 0.42 * (1 - smoked[i] / LINGER) ** 1.4;
+        greys[i * 4 + 3] = 0.9 * (1 - smoked[i] / LINGER) ** 1.4;
       }
       haze.attributes.position.needsUpdate = true;
       haze.attributes.color.needsUpdate = true;

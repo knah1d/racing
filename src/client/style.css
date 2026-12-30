@@ -232,6 +232,11 @@ html:not(.friends) #lobby { display: none; }
   #title { font-size: 40px; }
   #modes svg { width: 70px; height: 64px; }
   .tin { min-height: 44px; }
+  #lobby { gap: 6px 10px; margin-top: 5px; }
+  #seats button, #laps button { width: 36px; height: 36px; margin-right: 1px; font-size: 21px; }
+  #seats, #laps { font-size: 15px; }
+  #name { height: 36px; }
+  #status { font-size: 21px; }
   #results { font-size: 16px; }
   #verdict { font-size: 36px; }
   #standing { margin-block: 4px; font-size: 16px; }

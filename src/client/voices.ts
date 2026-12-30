@@ -20,7 +20,7 @@ const MANNERS: Record<Event, readonly [weight: number, rest: number]> = {
   tired: [5, 6], mud: [5, 7], tilt: [5, 9],
   left: [4, 7], right: [4, 7], stop: [4, 6],
   pass: [3, 9], passed: [3, 9], field: [3, 12],
-  haat: [2, 0],
+  haat: [2, 2.4],
 };
 /** How hard a rein is pulled, 0..1, and for how long in seconds, before the driver says so. */
 const PULL = 0.5;
