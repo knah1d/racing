@@ -66,7 +66,7 @@ test('carts never end up inside each other', () => {
   assert.ok(closest > 1.2, `${closest}`);
 });
 
-test('whoever drives the wrong way, or is already home, is in nobody\u2019s way', () => {
+test('whoever drives the wrong way, or is already home, is in no racer\u2019s way', () => {
   const [a, b] = [onRoad(12, 0, 8), onRoad(30, 0, 8)];
   b.heading = b.cartHeading = b.heading + Math.PI;
   for (let i = 0; i < 2 * TICK_RATE; i++) {
@@ -82,6 +82,23 @@ test('whoever drives the wrong way, or is already home, is in nobody\u2019s way'
   home.speed = 2;
   raceTogether(track, [racing, home], 100, 1);
   assert.ok(racing.jolt + home.jolt > 0);
+});
+
+test('past the finish nobody drives through anybody, or into their back', () => {
+  // The first has already slowed down; the others come in at a gallop, right behind.
+  const carts = [onRoad(6, 0.4, 5), onRoad(-4 + track.length, 0, 11.5, 1), onRoad(-15 + track.length, 0.6, 11.5, 3)];
+  for (const cart of carts) cart.lap = 2;
+  let closest = Infinity;
+  let hardest = 0;
+  for (let clock = 0; clock < 25 * TICK_RATE; clock++) {
+    for (const cart of carts) raceStep(cart, GALLOP, clock, track, 1);
+    raceTogether(track, carts, clock, 1);
+    for (const [k, a] of carts.entries()) for (const b of carts.slice(k + 1)) closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
+    hardest = Math.max(hardest, ...carts.map(({ jolt }) => jolt));
+  }
+  assert.ok(closest > 1.8, `${closest} m apart`);
+  assert.ok(hardest < 0.6, `knocked as hard as ${hardest}`);
+  for (const { speed } of carts) assert.ok(speed > 3, `${speed} m/s`);
 });
 
 test('oxen tire more slowly close behind another cart', () => {

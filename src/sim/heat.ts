@@ -17,6 +17,8 @@ const LATE = 0.45 * TICK_RATE;
 export const LEAP = 4.5;
 /** Gaps are timed at marks this far apart, in metres. */
 const MARK = 5;
+/** Past the finish everybody keeps this far behind the oxen of the cart in front, in metres. */
+const ROOM = 13;
 
 type Carts = ReadonlyMap<string, { readonly cart: CartState }>;
 
@@ -40,8 +42,9 @@ export function raceStep(cart: CartState, input: CartInput, clock: number, track
     cart.speed += leap(cart.called === SILENT ? clock : cart.called);
     cart.called = AWAY;
   }
-  // Each keeps to their own side of the road, so nobody walks through anybody.
-  const home = () => autopilot(track, cart, 'never', { side: Math.min(3, Math.max(-3, place(track, cart).side)), effort: 0.6 });
+  // Each keeps to their own side of the road, but off the fence.
+  const edge = Math.min(3, track.halfWidth - 1.2);
+  const home = () => autopilot(track, cart, 'never', { side: Math.min(edge, Math.max(-edge, place(track, cart).side)), effort: 0.6 });
   stepCart(cart, cart.lap > laps ? home() : input, track);
 }
 
@@ -52,12 +55,28 @@ export function leap(clock: number): number {
   return off >= 1 ? 0 : LEAP * (1 - 0.6 * off);
 }
 
-/** Lets the carts push each other and grab what is held out to them, after all of them have moved. Whoever is home is out of everybody's way. */
+/** Lets the carts push each other and grab what is held out to them, after all of them have moved. Whoever is home is only in the way of others who are home. */
 export function raceTogether(track: Track, carts: Iterable<CartState>, clock: number, laps: number): void {
   if (clock < 0) return;
-  const racing = [...carts].filter((cart) => cart.lap <= laps);
+  const all = [...carts];
+  const racing = all.filter((cart) => cart.lap <= laps);
   meet(racing);
   feed(track, racing);
+  const home = all.filter((cart) => cart.lap > laps);
+  fallIn(home);
+  meet(home);
+}
+
+/** Whoever comes home behind somebody else slows down in time, instead of running into them. */
+function fallIn(home: readonly CartState[]): void {
+  for (const cart of home) {
+    const [sin, cos] = [Math.sin(cart.heading), Math.cos(cart.heading)];
+    for (const { x, z, speed } of home) {
+      const ahead = (x - cart.x) * sin + (z - cart.z) * cos;
+      const aside = Math.abs((x - cart.x) * cos - (z - cart.z) * sin);
+      if (ahead > 3 && ahead < ROOM && aside < 2 && cart.speed > speed) cart.speed = Math.max(speed, cart.speed - 5 / TICK_RATE);
+    }
+  }
 }
 
 export class Heat {
