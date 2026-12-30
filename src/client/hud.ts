@@ -1,19 +1,21 @@
-import { TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 import type { PredictedRider } from '../net/prediction.ts';
-import { cssPaint } from './paint.ts';
+import { TICK_RATE, type CartState } from '../sim/cart.ts';
 import type { Track } from '../sim/track.ts';
+import { usingTouch } from './input.ts';
+import { cssPaint } from './paint.ts';
 
 const el = (id: string) => document.getElementById(id)!;
 
-function formatTime(ticks: number): string {
+export function formatTime(ticks: number): string {
   const hundredths = Math.floor((ticks * 100) / TICK_RATE);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${Math.floor(hundredths / 6000)}:${pad(Math.floor(hundredths / 100) % 60)}.${pad(hundredths % 100)}`;
 }
 
 export function createHud(track: Track) {
-  const [lap, time, last, best, kmh, notice, controls, map, breath, breathLabel, breathBar] =
-    ['lap', 'time', 'last', 'best', 'kmh', 'notice', 'controls', 'map', 'breath', 'breath-label', 'breath-bar'].map(el);
+  const [lap, time, kmh, notice, map, gallop, gallopLabel] =
+    ['lap', 'time', 'kmh', 'notice', 'map', 'gallop', 'gallop-label'].map(el);
+  const breath = gallop.querySelector<SVGCircleElement>('.breath')!;
 
   // Seen from above with +z up the screen, +x points left, so both axes flip.
   const xs = track.samples.map((s) => -s.x);
@@ -47,54 +49,41 @@ export function createHud(track: Track) {
     }
   }
 
-  return (cart: CartState, input: CartInput, wrongWay: boolean, riders: Map<string, PredictedRider>, selfId: string) => {
-    updateMap(riders, selfId);
-    lap.textContent = cart.lap ? String(cart.lap) : '–';
-    time.textContent = formatTime(cart.lapTicks);
-    last.textContent = cart.lastLapTicks ? formatTime(cart.lastLapTicks) : '–';
-    best.textContent = cart.bestLapTicks ? formatTime(cart.bestLapTicks) : '–';
-    kmh.textContent = String(Math.round(Math.abs(cart.speed) * 3.6));
-    breathBar.style.transform = `scaleX(${cart.stamina})`;
-    breath.classList.toggle('low', cart.winded || cart.stamina < 0.2);
-    breathLabel.textContent = cart.winded ? 'Out of breath' : 'Oxen’s breath';
-    notice.hidden = !wrongWay;
-    notice.textContent = 'Wrong way';
-    if (input.urge) controls.classList.add('used');
+  let toastUntil = 0;
+  let laps = 0;
+  let winded = false;
+  const toast = (text: string) => {
+    notice.textContent = text;
+    toastUntil = performance.now() + 3000;
   };
-}
 
-/** The panel showing who is here and how to invite others. */
-export function createRoomPanel() {
-  const [status, list, invite] = ['status', 'riders', 'invite'].map(el);
-  invite.addEventListener('click', async () => {
-    invite.blur();
-    const link = `${location.origin}${location.pathname}${location.hash}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      invite.textContent = 'Link copied';
-      setTimeout(() => (invite.textContent = 'Copy invite link'), 2000);
-    } catch {
-      // Browsers only allow clipboard access on secure pages.
-      prompt('Copy this link:', link);
-    }
-  });
-  let shown = '';
   return {
-    setStatus(text: string, canInvite: boolean) {
-      status.textContent = text;
-      invite.hidden = !canInvite;
-    },
-    showRiders(riders: Map<string, PredictedRider>, selfId: string) {
-      const sorted = [...riders].sort(([, a], [, b]) => a.slot - b.slot);
-      const key = sorted.map(([id, r]) => id + r.slot).join();
-      if (key === shown) return;
-      shown = key;
-      list.replaceChildren(...sorted.map(([id, { slot }]) => {
-        const item = document.createElement('li');
-        item.textContent = id === selfId ? `Driver ${slot + 1} (you)` : `Driver ${slot + 1}`;
-        item.style.setProperty('--paint', cssPaint(slot));
-        return item;
-      }));
+    /** Shows a message for a few seconds. */
+    toast,
+    update(cart: CartState, wrongWay: boolean, riders: Map<string, PredictedRider>, selfId: string) {
+      updateMap(riders, selfId);
+      lap.textContent = cart.lap ? String(cart.lap) : '–';
+      time.textContent = formatTime(cart.lapTicks);
+      kmh.textContent = String(Math.round(Math.abs(cart.speed) * 3.6));
+
+      breath.style.strokeDasharray = `${cart.stamina * 100} 100`;
+      gallop.classList.toggle('low', cart.winded || cart.stamina < 0.2);
+      gallop.classList.toggle('winded', cart.winded);
+      if (cart.winded !== winded) {
+        winded = cart.winded;
+        gallopLabel.textContent = winded ? 'ক্লান্ত' : 'হাট!';
+        if (winded && usingTouch()) navigator.vibrate?.([40, 60, 40]);
+      }
+
+      if (cart.lap > laps && laps > 0) {
+        const best = cart.lastLapTicks === cart.bestLapTicks;
+        toast(`Lap ${laps}: ${formatTime(cart.lastLapTicks)}${best && laps > 1 ? ', your best' : ''}`);
+      }
+      laps = cart.lap;
+      const showToast = performance.now() < toastUntil;
+      notice.classList.toggle('warning', wrongWay && !showToast);
+      if (wrongWay && !showToast) notice.textContent = 'Wrong way';
+      notice.hidden = !wrongWay && !showToast;
     },
   };
 }

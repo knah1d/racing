@@ -2,36 +2,79 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Gorur Gari Race</title>
-    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content" />
+    <title>গরুর গাড়ি দৌড়</title>
+    <meta name="description" content="Race ox carts with your friends down a Bangladeshi village road." />
+    <meta name="theme-color" content="#1c1828" />
+    <!-- Added to the home screen, the game opens without browser bars. iPhones have no other way. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
     <canvas id="scene"></canvas>
+
     <div id="hud">
-      <dl id="times">
-        <dt>Lap</dt><dd id="lap">–</dd>
-        <dt>Time</dt><dd id="time">0:00.00</dd>
-        <dt>Last</dt><dd id="last">–</dd>
-        <dt>Best</dt><dd id="best">–</dd>
-      </dl>
+      <div id="steer">
+        <div id="steer-base"><div id="steer-knob"></div></div>
+      </div>
       <svg id="map" aria-hidden="true"></svg>
-      <section id="pace">
-        <p id="speed"><span id="kmh">0</span> km/h</p>
-        <div id="breath"><p id="breath-label">Oxen’s breath</p><div id="breath-track"><div id="breath-bar"></div></div></div>
+      <p id="bar">
+        <span>Lap <b id="lap">–</b></span>
+        <b id="time">0:00.00</b>
+        <span><b id="kmh">0</b> km/h</span>
+      </p>
+      <p id="notice" role="status" hidden></p>
+      <button id="open-menu" type="button" aria-label="Menu"><i></i><i></i><i></i></button>
+      <button id="stop" type="button" tabindex="-1">থামো<kbd>S</kbd></button>
+      <button id="gallop" type="button" tabindex="-1">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="track" cx="60" cy="60" r="53" />
+          <circle class="breath" cx="60" cy="60" r="53" pathLength="100" />
+          <!-- Tired oxen can gallop again from this mark, at 30%. -->
+          <line x1="60" y1="1" x2="60" y2="13" transform="rotate(108 60 60)" />
+        </svg>
+        <span id="gallop-label">হাট!</span>
+        <kbd>Space</kbd>
+      </button>
+    </div>
+
+    <dialog id="menu" aria-labelledby="title">
+      <h1 id="title">গরুর গাড়ি দৌড়</h1>
+      <section id="help">
+        <ul class="for-touch">
+          <li><b>Left thumb</b> Drag sideways to steer.</li>
+          <li><b>Right thumb</b> Hold <b>হাট!</b> to gallop.</li>
+        </ul>
+        <ul class="for-keys">
+          <li><kbd>W</kbd> trot <kbd>S</kbd> stop, then back up</li>
+          <li><kbd>A</kbd> <kbd>D</kbd> steer <kbd>Space</kbd> gallop</li>
+          <li><kbd>R</kbd> back to the road <kbd>Esc</kbd> menu</li>
+        </ul>
+        <p>The ring shows the oxen’s breath. Gallop in bursts, and slow down for corners or the cart tips.</p>
       </section>
-      <p id="notice" hidden></p>
       <section id="room">
         <p id="status">Connecting…</p>
         <ul id="riders"></ul>
-        <button id="invite" type="button" hidden>Copy invite link</button>
+        <p id="record" hidden></p>
       </section>
-      <p id="controls">
-        <kbd>W</kbd> trot <kbd>Space</kbd> gallop <kbd>S</kbd> stop <kbd>A</kbd><kbd>D</kbd> steer <kbd>R</kbd> back to road
-        <span>Gallop in bursts. Exhausted oxen slow to a walk, and fast corners tip the cart.</span>
-      </p>
-    </div>
+      <div id="actions">
+        <button id="play" type="button" class="main" autofocus>Start</button>
+        <button id="invite" type="button" hidden>Invite friends</button>
+        <button id="reset" type="button" hidden>Back to the road</button>
+      </div>
+    </dialog>
+
+    <section id="turn" hidden>
+      <div class="phone" aria-hidden="true"></div>
+      <h2>Turn your phone sideways</h2>
+      <p>If nothing happens, switch off rotation lock.</p>
+      <button id="stay-upright" type="button">Play upright anyway</button>
+    </section>
     <script type="module" src="/src/client/main.ts"></script>
   </body>
 </html>

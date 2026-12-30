@@ -1,36 +1,37 @@
 import * as THREE from 'three';
 import { Prediction } from '../net/prediction.ts';
-import { createCart, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { createCart, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { createCartModel } from './cartModel.ts';
 import { connect, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
-import { createHud, createRoomPanel } from './hud.ts';
-import { listenForKeys, readInput } from './input.ts';
+import { createHud, formatTime } from './hud.ts';
+import { listenForInput, readInput } from './input.ts';
+import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
+import { createQuality } from './quality.ts';
 import { createWorld } from './world.ts';
 
 const STEP = 1 / TICK_RATE;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1200);
-function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
-  camera.aspect = innerWidth / innerHeight;
+const quality = createQuality(renderer);
+// Watching the canvas itself also catches phones that settle late after turning.
+new ResizeObserver(() => {
+  renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+  camera.aspect = canvas.clientWidth / canvas.clientHeight;
   camera.updateProjectionMatrix();
-}
-addEventListener('resize', resize);
-resize();
+}).observe(canvas);
 
 const world = createWorld(track);
-const updateHud = createHud(track);
-const panel = createRoomPanel();
-listenForKeys();
+listenForInput();
+const hud = createHud(track);
+const menu = createMenu(hud.toast);
 const dust = createDust();
 world.scene.add(dust.object);
 
@@ -52,14 +53,14 @@ async function join() {
       () => {
         connection = null;
         for (const id of race?.riders.keys() ?? []) if (id !== race!.selfId) race!.riders.delete(id);
-        panel.setStatus('Connection lost. Riding solo; reload to rejoin.', false);
+        menu.setStatus('Connection lost. Driving alone; reload to rejoin.', false);
       },
     );
-    panel.setStatus('In this room', true);
+    menu.setStatus('In this room', true);
   } catch (error) {
     console.error('Could not join the race server', error);
     race = Prediction.solo(track);
-    panel.setStatus('Race server unavailable. Riding solo; reload to retry.', false);
+    menu.setStatus('No race server. Driving alone; reload to retry.', false);
   }
 }
 void join();
@@ -127,8 +128,11 @@ renderer.setAnimationLoop((now: number) => {
     updateCamera(view, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
-    updateHud(self.cart, inputs.at(-1) ?? NO_INPUT, facing < -0.3 && self.cart.speed > 1.5, race.riders, race.selfId);
-    panel.showRiders(race.riders, race.selfId);
+    hud.update(self.cart, facing < -0.3 && self.cart.speed > 1.5, race.riders, race.selfId);
+    menu.showRiders(race.riders, race.selfId);
+    if (self.cart.speed > 1) quality.frame(dt);
+    const best = self.cart.bestLapTicks ? `Best lap ${formatTime(self.cart.bestLapTicks)}` : '';
+    menu.setRecord([best, quality.summary()].filter(Boolean).join(' · '));
   } else {
     // Show the starting grid while connecting.
     world.follow(empty.x, empty.z);

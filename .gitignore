@@ -1,2 +1,4 @@
 node_modules/
 dist/
+# Original downloads; the game will use smaller converted copies
+model/
