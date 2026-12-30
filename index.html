@@ -23,6 +23,14 @@
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link rel="preload" href="/fonts/atma-700-bengali.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/client/style.css" />
+    <!-- Google Analytics. It counts the page view by itself, so nothing else should send one. -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-SEN6529B8E"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() { dataLayer.push(arguments); }
+      gtag('js', new Date());
+      gtag('config', 'G-SEN6529B8E');
+    </script>
   </head>
   <body>
     <canvas id="scene"></canvas>
