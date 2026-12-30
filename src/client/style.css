@@ -4,7 +4,7 @@
   --accent: #ffc83d;
 }
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; overflow: hidden; background: #f3b887; }
+html, body { height: 100%; overflow: hidden; background: #e9d3ae; }
 body { font: 500 15px/1.4 "Avenir Next Condensed", "Roboto Condensed", "Ubuntu Condensed", "Arial Narrow", sans-serif; color: var(--ink); }
 #scene { display: block; width: 100vw; height: 100vh; }
 #hud { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
@@ -14,12 +14,20 @@ body { font: 500 15px/1.4 "Avenir Next Condensed", "Roboto Condensed", "Ubuntu C
 #times dd { text-align: right; min-width: 4.2em; }
 #map { left: 20px; bottom: 20px; width: 170px; height: 170px; overflow: visible; }
 #map path { fill: none; stroke-linejoin: round; }
-#map .edge { stroke: var(--shade); stroke-width: 26; }
-#map .road { stroke: var(--ink); stroke-width: 9; }
-#map circle { stroke: #1c1828; stroke-width: 5; }
+#map .edge { stroke: var(--shade); stroke-width: 12; }
+#map .road { stroke: var(--ink); stroke-width: 4; }
+#map circle { stroke: #1c1828; stroke-width: 2.5; }
 #map .self { stroke: var(--ink); }
-#speed { right: 28px; bottom: 16px; font-size: 20px; text-shadow: 0 1px 6px rgb(28 24 40 / 0.7); }
-#kmh { font-size: 84px; font-weight: 700; font-style: italic; line-height: 1; }
+#pace { right: 20px; bottom: 20px; width: 230px; padding: 10px 16px 14px; background: var(--shade); border-radius: 6px; }
+#speed { font-size: 18px; text-align: right; }
+#breath-label { font-size: 16px; }
+#breath-track { position: relative; height: 14px; margin-top: 4px; overflow: hidden; background: rgb(28 24 40 / 0.6); border-radius: 3px; }
+/* Winded oxen can gallop again from this mark. */
+#breath-track::after { content: ""; position: absolute; top: 0; bottom: 0; left: 30%; width: 2px; background: var(--ink); }
+#breath-bar { height: 100%; background: #7fc45a; transform-origin: left; }
+.low #breath-bar { background: #ef5a3c; }
+.low #breath-label { color: #ffb39f; font-weight: 700; }
+#kmh { font-size: 56px; font-weight: 700; font-style: italic; line-height: 1; }
 #notice { top: 24%; left: 50%; transform: translateX(-50%); padding: 6px 20px; background: var(--accent); color: #1c1828; font-size: 26px; font-weight: 700; border-radius: 4px; }
 #room { top: 20px; right: 20px; width: 210px; padding: 12px 16px; background: var(--shade); border-radius: 6px; }
 #riders { padding: 0; list-style: none; }
@@ -38,5 +46,6 @@ kbd { display: inline-block; min-width: 1.6em; margin-left: 6px; text-align: cen
   #room { width: 160px; }
   #controls { bottom: 130px; }
   #map { width: 90px; height: 90px; }
-  #kmh { font-size: 56px; }
+  #pace { width: 180px; }
+  #kmh { font-size: 40px; }
 }

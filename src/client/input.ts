@@ -3,7 +3,7 @@ import type { CartInput } from '../sim/cart.ts';
 const down = new Set<string>();
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'ShiftLeft', 'ShiftRight',
+  'Space', 'ShiftLeft', 'ShiftRight',
 ]);
 
 let resetPressed = false;
@@ -30,7 +30,7 @@ export function readInput(): CartInput {
     throttle: held('KeyW', 'ArrowUp'),
     brake: held('KeyS', 'ArrowDown'),
     steer: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
-    urge: held('ShiftLeft', 'ShiftRight') === 1,
+    urge: held('Space', 'ShiftLeft', 'ShiftRight') === 1,
     reset,
   };
 }

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { Prediction } from '../net/prediction.ts';
-import { NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { createCart, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { createCartModel } from './cartModel.ts';
 import { connect, roomCode, type Connection } from './connection.ts';
+import { createDust } from './dust.ts';
 import { createHud, createRoomPanel } from './hud.ts';
 import { listenForKeys, readInput } from './input.ts';
 import { PAINTS } from './paint.ts';
@@ -17,7 +18,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2500);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1200);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
@@ -30,12 +31,15 @@ const world = createWorld(track);
 const updateHud = createHud(track);
 const panel = createRoomPanel();
 listenForKeys();
+const dust = createDust();
+world.scene.add(dust.object);
 
 let race: Prediction | null = null;
 let connection: Connection | null = null;
 const models = new Map<string, ReturnType<typeof createCartModel>>();
-const start = track.samples[track.samples.length - 4];
-let cameraYaw = Math.atan2(start.tx, start.tz);
+/** What to look at while connecting. */
+const empty = createCart(track);
+let cameraYaw = empty.heading;
 
 async function join() {
   try {
@@ -63,14 +67,16 @@ void join();
 addEventListener('hashchange', () => location.reload());
 
 function updateCamera(view: CartState, dt: number) {
-  cameraYaw += wrapAngle(view.heading - cameraYaw) * (1 - Math.exp(-7 * dt));
-  const pace = Math.min(1, Math.abs(view.speed) / TUNING.topSpeed);
-  const back = 4.4 + pace * 1.1;
-  const shake = view.offRoad ? Math.sin(performance.now() * 0.06) * 0.04 * Math.min(1, Math.abs(view.speed) / 10) : 0;
-  camera.position.set(view.x - Math.sin(cameraYaw) * back, 2.15 + shake, view.z - Math.cos(cameraYaw) * back);
-  camera.lookAt(view.x + Math.sin(cameraYaw) * 6, 1.15, view.z + Math.cos(cameraYaw) * 6);
-  camera.rotateZ(-view.lean * pace * 0.22);
-  camera.fov = 58 + pace * pace * 24;
+  // Look mostly where the oxen are going, but swing with the cart a little.
+  const facing = view.cartHeading + wrapAngle(view.heading - view.cartHeading) * 0.6;
+  cameraYaw += wrapAngle(facing - cameraYaw) * (1 - Math.exp(-4.5 * dt));
+  const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
+  const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1);
+  const back = 9.6 + pace * 0.8;
+  camera.position.set(view.x - Math.sin(cameraYaw) * back, 4.1 + jolt, view.z - Math.cos(cameraYaw) * back);
+  camera.lookAt(view.x + Math.sin(cameraYaw) * 5, 1.1, view.z + Math.cos(cameraYaw) * 5);
+  camera.rotateZ(-view.tilt * 0.06);
+  camera.fov = 52 + pace * pace * 16;
   camera.updateProjectionMatrix();
 }
 
@@ -89,8 +95,11 @@ function drawCarts(current: Prediction, t: number, dt: number) {
       models.set(id, model);
       world.scene.add(model.object);
     }
-    model.update(current.view(rider, t), dt);
+    const view = current.view(rider, t);
+    model.update(view, dt);
+    dust.kick(view, dt);
   }
+  dust.update(dt);
 }
 
 let lastFrame = performance.now();
@@ -118,12 +127,12 @@ renderer.setAnimationLoop((now: number) => {
     updateCamera(view, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
-    updateHud(self.cart, inputs.at(-1) ?? NO_INPUT, facing < -0.3 && self.cart.speed > 3, race.riders, race.selfId);
+    updateHud(self.cart, inputs.at(-1) ?? NO_INPUT, facing < -0.3 && self.cart.speed > 1.5, race.riders, race.selfId);
     panel.showRiders(race.riders, race.selfId);
   } else {
     // Show the starting grid while connecting.
-    world.follow(start.x, start.z);
-    updateCamera({ x: start.x, z: start.z, heading: cameraYaw, speed: 0, lean: 0, offRoad: false } as CartState, dt);
+    world.follow(empty.x, empty.z);
+    updateCamera(empty, dt);
   }
   renderer.render(world.scene, camera);
 });

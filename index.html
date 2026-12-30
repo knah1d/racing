@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Racing</title>
+    <title>Gorur Gari Race</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
@@ -17,7 +17,10 @@
         <dt>Best</dt><dd id="best">–</dd>
       </dl>
       <svg id="map" aria-hidden="true"></svg>
-      <p id="speed"><span id="kmh">0</span> km/h</p>
+      <section id="pace">
+        <p id="speed"><span id="kmh">0</span> km/h</p>
+        <div id="breath"><p id="breath-label">Oxen’s breath</p><div id="breath-track"><div id="breath-bar"></div></div></div>
+      </section>
       <p id="notice" hidden></p>
       <section id="room">
         <p id="status">Connecting…</p>
@@ -25,8 +28,8 @@
         <button id="invite" type="button" hidden>Copy invite link</button>
       </section>
       <p id="controls">
-        <kbd>W</kbd> throttle <kbd>S</kbd> brake <kbd>A</kbd><kbd>D</kbd> lean <kbd>R</kbd> back to track
-        <span>Arrow keys work too. Brake before the corner, then lean.</span>
+        <kbd>W</kbd> trot <kbd>Space</kbd> gallop <kbd>S</kbd> stop <kbd>A</kbd><kbd>D</kbd> steer <kbd>R</kbd> back to road
+        <span>Gallop in bursts. Exhausted oxen slow to a walk, and fast corners tip the cart.</span>
       </p>
     </div>
     <script type="module" src="/src/client/main.ts"></script>

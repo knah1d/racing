@@ -97,12 +97,12 @@ test('a jittery 150 ms connection still rides a clean lap with small corrections
   const sim = simulate({ ping: [150, 150], jitter: 40 });
   sim.run(4);
   sim.clearWorst();
-  sim.run(42);
+  sim.run(95);
   for (const c of sim.clients) {
     t.diagnostic(`worst correction: own ${c.worst.own.toFixed(2)}m, other rider ${c.worst.others.toFixed(2)}m`);
     assert.ok(c.worst.own < 2.5);
     assert.ok(c.worst.others < 4);
-    assert.ok(sim.race.riders.get(c.id)!.cart.lap >= 1);
+    assert.ok(sim.race.riders.get(c.id)!.cart.lap >= 2);
   }
 });
 
