@@ -3,6 +3,7 @@ import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING, SEATS } from '../net/protocol.ts';
 import { TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { LAPS } from '../sim/heat.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
@@ -299,7 +300,7 @@ renderer.setAnimationLoop((now: number) => {
     const inputs: CartInput[] = [];
     while (pending >= STEP) {
       const own = readInput();
-      if (race.running && race.heat.clock > -3 * TICK_RATE) coach.tick(race.self.cart, own, race.heat.clock);
+      if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= LAPS) coach.tick(race.self.cart, own, race.heat.clock);
       const input = helping && usingTouch() ? steady(own, race.self.cart) : own;
       urging = input.urge;
       race.tick(input);

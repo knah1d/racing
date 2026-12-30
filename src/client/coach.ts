@@ -40,7 +40,7 @@ export function createCoach() {
         if (practised && ++waited > 3 * TICK_RATE) next();
       }
       bubble.hidden = !text;
-      if (text) bubble.textContent = t(text);
+      if (text && bubble.textContent !== t(text)) bubble.textContent = t(text);
       bubble.className = lesson === 1 || lesson === 2 ? 'gallop' : 'steer';
     },
   };

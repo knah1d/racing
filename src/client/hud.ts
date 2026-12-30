@@ -22,6 +22,11 @@ const ENDINGS = { bn: ['ম', 'য়', 'য়', 'র্থ'], en: ['st', 'nd',
 /** ১ম, ২য়, ৩য়, ৪র্থ */
 export const formatPlace = (place: number) => digits(place) + ENDINGS[language][place - 1];
 
+/** Painted lettering is slow to draw, so only when it changes. */
+function write(on: HTMLElement, text: string): void {
+  if (on.textContent !== text) on.textContent = text;
+}
+
 export function createHud(track: Track) {
   const [lap, time, kmh, gap, place, count, notice, map, gallop, gallopLabel] =
     ['lap', 'time', 'kmh', 'gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map((id) => el(id));
@@ -63,10 +68,10 @@ export function createHud(track: Track) {
   function updateRace({ heat, names, selfId }: Prediction) {
     const order = heat.order();
     const at = order.indexOf(selfId);
-    place.textContent = formatPlace(at + 1);
+    write(place, formatPlace(at + 1));
     const other = order[at ? at - 1 : 1];
     const ticks = at ? heat.gap(other, selfId) : heat.gap(selfId, other);
-    gap.textContent = ticks === null ? '' : t(at ? 'সামনে {name} {gap}' : 'পেছনে {name} {gap}', { name: t(names.get(other)!), gap: formatGap(ticks) });
+    write(gap, ticks === null ? '' : t(at ? 'সামনে {name} {gap}' : 'পেছনে {name} {gap}', { name: t(names.get(other)!), gap: formatGap(ticks) }));
 
     const called = heat.count > 3 || heat.clock > TICK_RATE ? '' : heat.count ? digits(heat.count) : t('হাট!');
     if (count.textContent === called) return;
@@ -94,11 +99,13 @@ export function createHud(track: Track) {
       updateMap(riders, selfId);
       place.hidden = gap.hidden = !race.running;
       updateRace(race);
-      lap.textContent = digits(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`);
-      time.textContent = formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock));
-      kmh.textContent = digits(Math.round(Math.abs(cart.speed) * 3.6));
+      write(lap, digits(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`));
+      write(time, formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock)));
+      write(kmh, digits(Math.round(Math.abs(cart.speed) * 3.6)));
 
-      breath.style.strokeDasharray = `${cart.stamina * 100} 100`;
+      // In steps of half a percent, to redraw no more than can be seen.
+      const left = `${Math.round(cart.stamina * 200) / 2} 100`;
+      if (breath.style.strokeDasharray !== left) breath.style.strokeDasharray = left;
       gallop.classList.toggle('low', cart.winded || cart.stamina < LAST_BREATH);
       gallop.classList.toggle('winded', cart.winded);
       if (cart.winded !== winded) {
@@ -115,7 +122,7 @@ export function createHud(track: Track) {
       laps = cart.lap;
       const showToast = performance.now() < toastUntil;
       notice.classList.toggle('warning', wrongWay && !showToast);
-      if (!showToast) notice.textContent = wrongWay ? t('উল্টা দিকে যাচ্ছো!') : news;
+      if (!showToast) write(notice, wrongWay ? t('উল্টা দিকে যাচ্ছো!') : news);
       notice.hidden = !notice.textContent;
     },
   };
