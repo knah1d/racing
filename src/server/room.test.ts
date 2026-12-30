@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Client, type Room } from '@colyseus/sdk';
-import { MAX_RIDERS, ROOM_NAME } from '../net/protocol.ts';
+import { ROOM_FULL, ROOM_NAME } from '../net/protocol.ts';
 import { createServer } from './server.ts';
 
 const PORT = 25671;
@@ -10,11 +10,20 @@ const server = createServer();
 const client = new Client(`http://127.0.0.1:${PORT}`);
 const rooms: Room[] = [];
 
-async function join(code: unknown): Promise<Room> {
-  const room = await client.joinOrCreate<any>(ROOM_NAME, { code });
+async function join(code: unknown, options = {}): Promise<Room> {
+  const room = await client.joinOrCreate<any>(ROOM_NAME, { code, ...options });
   room.reconnection.enabled = false;
   rooms.push(room);
   return room;
+}
+
+/** Drives everybody to the start signal. */
+async function begin(...riders: Room[]): Promise<void> {
+  await until('everybody is there', () => riders.every((r) => r.state.riders?.size === riders.length));
+  for (const r of riders) r.send('ready', { round: r.state.round, ready: true });
+  await until('the race starts', () => riders.every((r) => r.state.running));
+  await sleep(3900);
+  await until('the signal', () => riders[0].state.clock >= 0);
 }
 
 async function until(what: string, check: () => boolean): Promise<void> {
@@ -35,20 +44,22 @@ test('two players with the same code race together, and see each other leave', a
   const [a, b] = [await join('aaaaaa'), await join('aaaaaa')];
   assert.equal(a.roomId, b.roomId);
   await until('both see two riders', () => a.state.riders?.size === 2 && b.state.riders?.size === 2);
-  const start = b.state.riders.get(a.sessionId).speed;
+  assert.equal(b.state.running, false);
+  await begin(a, b);
   for (let i = 0; i < 30; i++) {
     a.send('input', [[1, 0, 0, 0, 0]]);
     await sleep(16);
   }
-  await until('b sees a moving', () => b.state.riders.get(a.sessionId).speed > start + 1);
+  await until('b sees a moving', () => b.state.riders.get(a.sessionId).speed > 1);
   assert.equal(b.state.riders.get(b.sessionId).speed, 0);
   await a.leave();
-  await until('b is alone', () => b.state.riders.size === 1);
+  await until('the computer drives for a', () => b.state.riders.get(a.sessionId).session === '');
+  await until('and the cart moves on', () => b.state.riders.get(a.sessionId).speed > 3);
 });
 
 test('the server runs in real time', async () => {
   const room = await join('ffffff');
-  await until('the state arrives', () => room.state.riders?.size === 1);
+  await begin(room, await join('ffffff'));
   const me = () => room.state.riders.get(room.sessionId);
   room.send('input', [[0, 0, 0, 0, 0]]);
   await until('the first input is counted', () => me().ack > 0);
@@ -70,10 +81,20 @@ test('bad room codes are refused, even while other rooms are open', async () => 
   for (const code of [undefined, 'x', 'AAAAAA', 5, {}]) await assert.rejects(join(code));
 });
 
-test('a room holds eight riders, each on their own grid slot', async () => {
-  const all = await Promise.all([await join('dddddd'), ...Array.from({ length: MAX_RIDERS - 1 }, () => join('dddddd'))]);
-  assert.equal(new Set(all.map((r) => r.roomId)).size, 1);
-  await until('everyone is visible', () => all.every((r) => r.state.riders?.size === MAX_RIDERS));
-  const slots = [...all[0].state.riders.values()].map((r: any) => r.slot);
-  assert.equal(new Set(slots).size, MAX_RIDERS);
+test('a full room turns the next one away instead of opening another with the same code', async () => {
+  const all = [await join('dddddd', { seats: 3, name: 'Kalu' }), await join('dddddd', { seats: 2 }), await join('dddddd')];
+  await assert.rejects(join('dddddd'), { code: ROOM_FULL });
+  await until('all three are visible', () => all.every((r) => r.state.riders?.size === 3));
+  assert.equal(all[2].state.seats, 3);
+  assert.equal(all[2].state.riders.get(all[0].sessionId).name, 'Kalu');
+  assert.deepEqual([...all[0].state.riders.values()].map((r: any) => r.slot), [0, 1, 2]);
+});
+
+test('the room waits for a host whose connection drops while sending the link', async () => {
+  const host = await join('gggggg', { seats: 3 });
+  const { roomId } = host;
+  await host.leave();
+  const friend = await join('gggggg', { seats: 2 });
+  assert.equal(friend.roomId, roomId);
+  await until('the state arrives', () => friend.state.seats === 3);
 });

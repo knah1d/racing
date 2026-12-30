@@ -1,6 +1,6 @@
 import type { PredictedRider, Prediction } from '../net/prediction.ts';
 import { TICK_RATE } from '../sim/cart.ts';
-import { LAPS, type Heat } from '../sim/heat.ts';
+import { LAPS } from '../sim/heat.ts';
 import type { Track } from '../sim/track.ts';
 import { usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
@@ -23,8 +23,8 @@ export const formatGap = (ticks: number) => bangla((ticks / TICK_RATE).toFixed(1
 export const formatPlace = (place: number) => bangla(place) + (['ম', 'য়', 'য়', 'র্থ', 'ম', 'ষ্ঠ', 'ম', 'ম'][place - 1] ?? '');
 
 export function createHud(track: Track) {
-  const [lap, time, kmh, speed, gap, place, count, notice, map, gallop, gallopLabel] =
-    ['lap', 'time', 'kmh', 'speed', 'gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map(el);
+  const [lap, time, kmh, gap, place, count, notice, map, gallop, gallopLabel] =
+    ['lap', 'time', 'kmh', 'gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map(el);
   const breath = gallop.querySelector<SVGCircleElement>('.breath')!;
 
   // Seen from above with +z up the screen, +x points left, so both axes flip.
@@ -60,7 +60,7 @@ export function createHud(track: Track) {
   }
 
   /** Your place, and how far the next cart is: the one to catch, or the one catching you. */
-  function updateRace(heat: Heat, names: ReadonlyMap<string, string>, selfId: string) {
+  function updateRace({ heat, names, selfId }: Prediction) {
     const order = heat.order();
     const at = order.indexOf(selfId);
     place.textContent = formatPlace(at + 1);
@@ -86,22 +86,15 @@ export function createHud(track: Track) {
   return {
     /** Shows a message for a few seconds. */
     toast,
-    /** `contest` is there when the drive is a race with places and a finish. */
-    update({ riders, selfId, self }: Prediction, wrongWay: boolean, contest: { heat: Heat; names: ReadonlyMap<string, string> } | null) {
+    /** `news` stays up for as long as it is given. */
+    update(race: Prediction, wrongWay: boolean, news: string) {
+      const { heat, riders, selfId, self } = race;
       const { cart } = self!;
       updateMap(riders, selfId);
-      place.hidden = gap.hidden = !contest;
-      speed.hidden = !!contest;
-      if (contest) {
-        const { heat, names } = contest;
-        updateRace(heat, names, selfId);
-        lap.textContent = bangla(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`);
-        time.textContent = formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock));
-      } else {
-        count.hidden = true;
-        lap.textContent = cart.lap ? bangla(cart.lap) : '–';
-        time.textContent = formatTime(cart.lapTicks);
-      }
+      place.hidden = gap.hidden = !race.running;
+      updateRace(race);
+      lap.textContent = bangla(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`);
+      time.textContent = formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock));
       kmh.textContent = bangla(Math.round(Math.abs(cart.speed) * 3.6));
 
       breath.style.strokeDasharray = `${cart.stamina * 100} 100`;
@@ -114,15 +107,13 @@ export function createHud(track: Track) {
       }
 
       if (cart.lap > laps && laps > 0) {
-        const best = cart.lastLapTicks === cart.bestLapTicks;
-        if (!contest) toast(`পাক ${bangla(laps)}: ${formatTime(cart.lastLapTicks)}${best && laps > 1 ? ', তোমার সেরা' : ''}`);
-        else if (cart.lap <= LAPS) toast(cart.lap === LAPS ? 'শেষ পাক!' : `পাক ${bangla(cart.lap)}`);
+        if (cart.lap <= LAPS) toast(cart.lap === LAPS ? 'শেষ পাক!' : `পাক ${bangla(cart.lap)}`);
       }
       laps = cart.lap;
       const showToast = performance.now() < toastUntil;
       notice.classList.toggle('warning', wrongWay && !showToast);
-      if (wrongWay && !showToast) notice.textContent = 'উল্টা দিকে যাচ্ছো!';
-      notice.hidden = !wrongWay && !showToast;
+      if (!showToast) notice.textContent = wrongWay ? 'উল্টা দিকে যাচ্ছো!' : news;
+      notice.hidden = !notice.textContent;
     },
   };
 }

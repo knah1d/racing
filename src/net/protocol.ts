@@ -1,15 +1,21 @@
 // What the client and server say to each other.
-import type { CartInput, CartState } from '../sim/cart.ts';
+import { TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 
 export const ROOM_NAME = 'race';
-export const MAX_RIDERS = 8;
+/** How many friends a room can wait for. */
+export const SEATS = [2, 3, 4] as const;
 export const SERVER_PORT = 2567;
+/** Error code for a room with no free cart. */
+export const ROOM_FULL = 4290;
 /** The server sends its state every this many ticks (20 times a second). */
 export const TICKS_PER_SNAPSHOT = 3;
 export const ROOM_CODE = /^[a-z0-9]{6}$/;
 
 /** One tick of input. Inputs travel in order, so they need no sequence number. */
 export type PackedInput = [throttle: number, brake: number, steer: number, urge: 0 | 1, reset: 0 | 1];
+
+/** Once somebody has finished, the others get this many ticks. */
+export const CLOSING = 40 * TICK_RATE;
 
 export interface RiderSnapshot {
   slot: number;
@@ -18,9 +24,40 @@ export interface RiderSnapshot {
   /** The input the rider was last known to be holding. */
   input: CartInput;
   cart: CartState;
+  /** The connection that drives this cart. Empty while the computer drives for somebody who dropped out. */
+  session: string;
+  name: string;
+  /** Wants the next race to start. */
+  ready: boolean;
+  /** When this rider finished, by the race clock; 0 before that. */
+  finish: number;
 }
 
-export type Snapshot = Map<string, RiderSnapshot>;
+export interface Snapshot {
+  /** Counts the times everybody was put back on the grid. */
+  round: number;
+  /** False while waiting for the room to fill. */
+  running: boolean;
+  /** The results stand; only the next race is still to come. */
+  over: boolean;
+  clock: number;
+  seats: number;
+  /** The rider who may change the number of seats. */
+  host: string;
+  /** Ticks until the race starts without waiting any longer for the last to be ready; 0 if not counting. */
+  wait: number;
+  riders: Map<string, RiderSnapshot>;
+}
+
+const NAME_LENGTH = 14;
+
+/** Makes a name fit to show to others. May be empty. */
+export function cleanName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  // Whole letters: Bangla vowel signs belong to the letter before them.
+  const letters = [...new Intl.Segmenter('bn').segment(raw.slice(0, 200).replace(/[\p{Cc}\s]+/gu, ' ').trim())];
+  return letters.slice(0, NAME_LENGTH).map(({ segment }) => segment.slice(0, 8)).join('');
+}
 
 export function packInput(input: CartInput): PackedInput {
   return [input.throttle, input.brake, input.steer, input.urge ? 1 : 0, input.reset ? 1 : 0];

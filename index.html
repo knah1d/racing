@@ -27,7 +27,7 @@
         <span>পাক <b id="lap">–</b></span>
         <b id="time">০:০০.০</b>
         <span id="gap" hidden></span>
-        <span id="speed"><b id="kmh">০</b> কিমি</span>
+        <span id="kmh" hidden>০</span>
       </p>
       <p id="place" hidden></p>
       <p id="count" role="status" hidden></p>
@@ -63,6 +63,10 @@
       <section id="room">
         <p id="status">কার সাথে দৌড়াবে?</p>
         <ul id="riders"></ul>
+        <div id="lobby" hidden>
+          <p id="seats"><button type="button">২</button><button type="button">৩</button><button type="button">৪</button> জন</p>
+          <input id="name" aria-label="তোমার নাম" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" />
+        </div>
         <p id="record" hidden></p>
         <p id="extras">
           <button id="sound" type="button" hidden></button>
@@ -82,7 +86,7 @@
       <h2 id="verdict"></h2>
       <p id="margin"></p>
       <ol id="standing"></ol>
-      <p id="level"></p>
+      <p id="next"></p>
       <button id="again" type="button">আবার!</button>
       <button id="to-menu" type="button">মেনু</button>
     </section>

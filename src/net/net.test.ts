@@ -34,7 +34,7 @@ function simulate({ ping, jitter }: Setup) {
   let seed = 1;
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const ticks = (ms: number) => (ms * TICK_RATE) / 1000;
-  const race = new Race(track);
+  const race = new Race(track, 4);
   const clients = ping.map((ms, i) => {
     const id = `r${i}`;
     race.join(id);
@@ -45,6 +45,7 @@ function simulate({ ping, jitter }: Setup) {
       worst: { own: 0, others: 0 },
     };
   });
+  race.start(0);
   let now = 0;
   const run = (seconds: number, eachTick?: (now: number) => void) => {
     for (const end = now + seconds * TICK_RATE; now < end; now++) {
@@ -166,6 +167,7 @@ test('sending inputs faster than real time does not make a cart faster', () => {
   const ride = (inputsPerTick: number) => {
     const race = new Race(track);
     race.join('a');
+    race.start(0);
     for (let i = 0; i < 4 * TICK_RATE; i++) {
       race.receive('a', Array(inputsPerTick).fill(go));
       race.tick();
@@ -178,6 +180,7 @@ test('sending inputs faster than real time does not make a cart faster', () => {
 test('a reset is not lost when its input arrives late', () => {
   const race = new Race(track);
   race.join('a');
+  race.start(0);
   const go = packInput({ ...NO_INPUT, throttle: 1 });
   for (let i = 0; i < 120; i++) {
     race.receive('a', [go]);
@@ -194,6 +197,7 @@ test('malformed input is made harmless', () => {
   assert.deepEqual(unpackInput('junk'), NO_INPUT);
   const race = new Race(track);
   race.join('a');
+  race.start(0);
   for (const junk of [null, 5, 'x', {}, [null], [[{}, [], 'a']]]) race.receive('a', junk);
   race.receive('nobody', [[1, 0, 0, 0]]);
   for (let i = 0; i < 60; i++) race.tick();

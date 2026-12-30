@@ -1,6 +1,6 @@
-import { Room, type Client } from '@colyseus/core';
+import { Room, ServerError, type Client } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { MAX_RIDERS, ROOM_CODE, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
+import { cleanName, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { track } from '../sim/track.ts';
@@ -29,26 +29,59 @@ const RiderState = schema({
   lapTicks: t.uint32(),
   lastLapTicks: t.uint32(),
   bestLapTicks: t.uint32(),
+  session: t.string(),
+  name: t.string(),
+  ready: t.boolean(),
+  finish: t.uint32(),
 }, 'RiderState');
 
-const RaceState = schema({ riders: t.map(RiderState) }, 'RaceState');
+const RaceState = schema({
+  round: t.uint16(),
+  running: t.boolean(),
+  over: t.boolean(),
+  clock: t.int32(),
+  seats: t.uint8(),
+  host: t.string(),
+  wait: t.uint16(),
+  riders: t.map(RiderState),
+}, 'RaceState');
+
+/** How long an empty room is kept: sending the invite link can cost the host their connection. */
+const KEEP_EMPTY = 3 * 60 * TICK_RATE;
+
+interface JoinOptions {
+  key?: unknown;
+  name?: unknown;
+  /** How many friends to wait for. Only counts for whoever opens the room. */
+  seats?: unknown;
+}
 
 export class RaceRoom extends Room {
-  maxClients = MAX_RIDERS;
+  // Room.join decides who fits. If Colyseus did, it would open a second room with the same code.
+  maxClients = 32;
+  autoDispose = false;
   // One input message per tick, with headroom for bursts after a stall.
   maxMessagesPerSecond = TICK_RATE * 4;
   state = new RaceState();
-  private race = new Race(track);
+  private race!: Race;
 
   /** Runs before matchmaking: without a code, Colyseus would pick any open room. */
   static async onAuth(_token: string, options: { code?: unknown }): Promise<boolean> {
     return typeof options.code === 'string' && ROOM_CODE.test(options.code);
   }
 
-  onCreate(): void {
+  onCreate({ seats }: JoinOptions): void {
+    this.race = new Race(track, SEATS.find((n) => n === seats));
     this.onMessage('input', (client: Client, message: unknown) => this.race.receive(client.sessionId, message));
+    this.onMessage('ready', (client: Client, message: { round?: unknown; ready?: unknown } | null) =>
+      this.race.setReady(client.sessionId, message?.round, message?.ready));
+    this.onMessage('seats', (client: Client, seats: unknown) => this.race.setSeats(client.sessionId, seats));
+    this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, cleanName(name)));
     let ticks = 0;
+    let empty = 0;
     this.setFixedTimestep(() => {
+      empty = this.clients.length ? 0 : empty + 1;
+      if (empty > KEEP_EMPTY) void this.disconnect();
       this.race.tick();
       if (++ticks % TICKS_PER_SNAPSHOT === 0) {
         this.publish();
@@ -60,8 +93,9 @@ export class RaceRoom extends Room {
     this.patchRate = null;
   }
 
-  onJoin(client: Client): void {
-    this.race.join(client.sessionId);
+  onJoin(client: Client, { key, name }: JoinOptions): void {
+    const joined = this.race.join(client.sessionId, typeof key === 'string' ? key.slice(0, 64) : '', cleanName(name));
+    if (!joined) throw new ServerError(ROOM_FULL, 'This room is full');
     this.publish();
   }
 
@@ -72,13 +106,14 @@ export class RaceRoom extends Room {
 
   private publish(): void {
     const { riders } = this.state;
-    const snapshot = this.race.snapshot();
-    for (const id of [...riders.keys()]) if (!snapshot.has(id)) riders.delete(id);
-    for (const [id, { slot, ack, input, cart }] of snapshot) {
+    const { riders: latest, ...race } = this.race.snapshot();
+    Object.assign(this.state, race);
+    for (const id of [...riders.keys()]) if (!latest.has(id)) riders.delete(id);
+    for (const [id, { input, cart, ...rest }] of latest) {
       let rider = riders.get(id);
       if (!rider) riders.set(id, (rider = new RiderState()));
       const { throttle, brake, steer, urge } = input;
-      Object.assign(rider, { slot, ack, throttle, brake, steer, urge }, cart);
+      Object.assign(rider, rest, { throttle, brake, steer, urge }, cart);
     }
   }
 }

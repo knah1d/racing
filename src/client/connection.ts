@@ -1,12 +1,19 @@
 import { Client } from '@colyseus/sdk';
-import { packInput, ROOM_CODE, ROOM_NAME, SERVER_PORT, type RiderSnapshot, type Snapshot } from '../net/protocol.ts';
+import { packInput, ROOM_CODE, ROOM_FULL, ROOM_NAME, SERVER_PORT, type RiderSnapshot, type Snapshot } from '../net/protocol.ts';
 import type { CartInput, CartState } from '../sim/cart.ts';
 
 export interface Connection {
-  id: string;
   send(inputs: CartInput[]): void;
+  setReady(round: number, ready: boolean): void;
+  setSeats(seats: number): void;
+  setName(name: string): void;
   leave(): void;
 }
+
+/** Tells the server it is still us when a lost connection comes back. */
+const key = crypto.getRandomValues(new Uint32Array(4)).join('-');
+
+export const isFull = (error: unknown) => (error as { code?: number }).code === ROOM_FULL;
 
 /** Whether this page was opened from an invite link. */
 export const invited = () => ROOM_CODE.test(location.hash.slice(1));
@@ -38,14 +45,19 @@ function delayLine(): (deliver: () => void) => void {
   };
 }
 
-type FlatRider = CartState & CartInput & Pick<RiderSnapshot, 'slot' | 'ack'>;
+type FlatRider = CartState & CartInput & Omit<RiderSnapshot, 'input' | 'cart'>;
+type FlatRace = Omit<Snapshot, 'riders'> & { riders: Map<string, FlatRider> };
 
-function readSnapshot(state: { riders: Map<string, FlatRider> }): Snapshot {
-  const snapshot: Snapshot = new Map();
-  state.riders.forEach((r, id) => {
-    snapshot.set(id, {
+function readSnapshot({ round, running, over, clock, seats, host, wait, riders: flat }: FlatRace): Snapshot {
+  const riders: Snapshot['riders'] = new Map();
+  flat.forEach((r, id) => {
+    riders.set(id, {
       slot: r.slot,
       ack: r.ack,
+      session: r.session,
+      name: r.name,
+      ready: r.ready,
+      finish: r.finish,
       input: { throttle: r.throttle, brake: r.brake, steer: r.steer, urge: r.urge, reset: false },
       cart: {
         x: r.x, z: r.z, heading: r.heading, speed: r.speed, turn: r.turn,
@@ -56,35 +68,40 @@ function readSnapshot(state: { riders: Map<string, FlatRider> }): Snapshot {
       },
     });
   });
-  return snapshot;
+  return { round, running, over, clock, seats, host, wait, riders };
 }
 
 export async function connect(
   code: string,
+  /** `seats` only counts for whoever opens the room. */
+  player: { name: string; seats: number },
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {
   // In development Vite serves the page, and the race server runs on its own port.
   const server = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:${SERVER_PORT}` : location.origin;
   const client = new Client(server);
-  const room = await client.joinOrCreate<{ riders: Map<string, FlatRider> }>(ROOM_NAME, { code });
+  const room = await client.joinOrCreate<FlatRace>(ROOM_NAME, { code, key, ...player });
   room.reconnection.enabled = false;
   const [incoming, outgoing] = [delayLine(), delayLine()];
   let open = true;
   room.onStateChange((state) => {
     const snapshot = readSnapshot(state);
-    incoming(() => open && onSnapshot(snapshot, room.sessionId));
+    const self = [...snapshot.riders].find(([, r]) => r.session === room.sessionId)?.[0];
+    if (self) incoming(() => open && onSnapshot(snapshot, self));
   });
   room.onLeave(() => {
     if (open) onClosed();
     open = false;
   });
   return {
-    id: room.sessionId,
     send(inputs) {
       const message = inputs.map(packInput);
       outgoing(() => open && room.send('input', message));
     },
+    setReady: (round, ready) => open && room.send('ready', { round, ready }),
+    setSeats: (seats) => open && room.send('seats', seats),
+    setName: (name) => open && room.send('name', name),
     leave() {
       open = false;
       void room.leave();

@@ -7,8 +7,7 @@ import type { Track } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 
 export class ComputerRace extends Prediction {
-  readonly heat: Heat;
-  readonly names: ReadonlyMap<string, string>;
+  private readonly called: ReadonlyMap<string, string>;
   private readonly rivals = new Map<string, Rival>();
 
   constructor(track: Track, level: number, random: () => number = Math.random) {
@@ -19,8 +18,16 @@ export class ComputerRace extends Prediction {
     });
     // From the back row the player sees everyone they have to pass.
     this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length), { ...NO_INPUT });
-    this.names = new Map([...CHARACTERS.map(({ id, name }) => [id, name] as const), [this.selfId, 'তুমি']]);
+    this.called = new Map([...CHARACTERS.map(({ id, name }) => [id, name] as const), [this.selfId, 'তুমি']]);
     this.heat = new Heat(track, this.riders);
+  }
+
+  override get names(): ReadonlyMap<string, string> {
+    return this.called;
+  }
+
+  override get running(): boolean {
+    return true;
   }
 
   override tick(input: CartInput): void {

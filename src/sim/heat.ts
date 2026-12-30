@@ -1,11 +1,12 @@
 // The rules of one race: the countdown, who is ahead and by how much, and who has finished.
 // It knows nothing about who drives, so the computer race and the game server can share it.
-import { TICK_RATE, type CartState } from './cart.ts';
+import { autopilot } from './autopilot.ts';
+import { stepCart, TICK_RATE, type CartInput, type CartState } from './cart.ts';
 import { locate, type Track } from './track.ts';
 
 export const LAPS = 2;
 /** A second to look around, then 3, 2, 1. */
-const COUNTDOWN = 4 * TICK_RATE;
+export const COUNTDOWN = 4 * TICK_RATE;
 /** Gaps are timed at marks this far apart, in metres. */
 const MARK = 5;
 
@@ -17,6 +18,12 @@ export function progress(track: Track, { x, z, lap, nextCheckpoint }: CartState)
   // Rolling back over the line puts a cart at the far end of a lap it has not driven.
   const rolledBack = nextCheckpoint === 1 && along > track.length / 2;
   return (lap - (rolledBack ? 2 : 1)) * track.length + along;
+}
+
+/** Moves a cart by one tick of the race: held until the start signal, and walking on by itself past the finish. */
+export function raceStep(cart: CartState, input: CartInput, clock: number, track: Track): void {
+  if (clock < 0) return;
+  stepCart(cart, cart.lap > LAPS ? autopilot(cart, 'never', { side: 0, effort: 0.6 }) : input, track);
 }
 
 export class Heat {
@@ -48,6 +55,13 @@ export class Heat {
     this.clock++;
     this.measure(carts);
     for (const [id, { cart }] of carts) if (cart.lap > LAPS && !this.finished.has(id)) this.finished.set(id, this.clock);
+  }
+
+  /** Takes over what the server knows for certain. */
+  sync(clock: number, finished: ReadonlyMap<string, number>): void {
+    this.clock = clock;
+    this.finished.clear();
+    for (const [id, time] of finished) this.finished.set(id, time);
   }
 
   /** Every driver, from first to last. */

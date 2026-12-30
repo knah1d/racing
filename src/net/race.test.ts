@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { autopilot } from '../sim/autopilot.ts';
+import { NO_INPUT, TICK_RATE } from '../sim/cart.ts';
+import { LAPS } from '../sim/heat.ts';
+import { track } from '../sim/track.ts';
+import { Prediction } from './prediction.ts';
+import { cleanName, CLOSING, packInput } from './protocol.ts';
+import { PATIENCE, Race } from './race.ts';
+
+/** A room with these friends in it. */
+function room(seats: number, ...names: string[]) {
+  const race = new Race(track, seats);
+  for (const name of names) assert.ok(race.join(name, `key-${name}`, name));
+  const ready = (...who: string[]) => who.forEach((name) => race.setReady(name, race.round, true));
+  const wait = (ticks: number, driving: string[] = []) => {
+    for (let i = 0; i < ticks; i++) {
+      for (const name of driving) {
+        const rider = [...race.riders.values()].find((r) => r.session === name)!;
+        race.receive(name, [packInput(autopilot(rider.cart))]);
+      }
+      race.tick();
+    }
+  };
+  const until = (what: string, check: () => boolean, driving: string[] = []) => {
+    for (let i = 0; !check(); i++) {
+      assert.ok(i < 400 * TICK_RATE, `never ${what}`);
+      wait(1, driving);
+    }
+  };
+  return { race, ready, wait, until };
+}
+
+for (const seats of [2, 3, 4]) {
+  test(`a room for ${seats} starts only once ${seats} have come and all are ready`, () => {
+    const names = ['a', 'b', 'c', 'd'].slice(0, seats);
+    const { race, ready, wait } = room(seats, ...names.slice(0, -1));
+    ready(...names.slice(0, -1));
+    wait(PATIENCE * 2);
+    assert.equal(race.running, false, 'started without the last friend');
+    race.join(names.at(-1)!);
+    wait(5);
+    assert.equal(race.running, false, 'started before the last friend was ready');
+    ready(...names);
+    wait(1);
+    assert.equal(race.running, true);
+    assert.equal(race.join('stranger'), false, 'let one too many in');
+  });
+}
+
+test('half a room that is ready does not wait forever for the rest', () => {
+  const { race, ready, wait } = room(2, 'a', 'b');
+  wait(PATIENCE * 2);
+  assert.equal(race.running, false, 'nobody was ready');
+  ready('a');
+  wait(PATIENCE - 5);
+  assert.equal(race.running, false);
+  wait(10);
+  assert.equal(race.running, true);
+});
+
+test('nobody moves on the start line or during the countdown', () => {
+  const { race, ready, wait } = room(2, 'a', 'b');
+  const cart = () => race.riders.get('a')!.cart;
+  const before = { ...cart() };
+  wait(60, ['a', 'b']);
+  ready('a', 'b');
+  wait(3 * TICK_RATE, ['a', 'b']);
+  assert.deepEqual({ x: cart().x, z: cart().z, speed: cart().speed }, { x: before.x, z: before.z, speed: 0 });
+  wait(3 * TICK_RATE, ['a', 'b']);
+  assert.ok(cart().speed > 3);
+});
+
+test('only the host changes the number of seats, never below who is here, never mid-race', () => {
+  const { race, ready, wait } = room(4, 'a', 'b', 'c');
+  race.setSeats('b', 3);
+  assert.equal(race.seats, 4, 'a guest changed it');
+  for (const wrong of [2, 5, 1, '3', null, NaN]) race.setSeats('a', wrong);
+  assert.equal(race.seats, 4);
+  race.setSeats('a', 3);
+  ready('a', 'b', 'c');
+  wait(1);
+  assert.equal(race.running, true, 'fewer seats should let the race start');
+  race.setSeats('a', 4);
+  assert.equal(race.seats, 3);
+  race.leave('a');
+  assert.equal(race.snapshot().host, 'b', 'the next friend becomes host');
+});
+
+test('somebody who leaves before the start gives up their seat', () => {
+  const { race, wait } = room(2, 'a', 'b');
+  race.leave('a');
+  wait(1);
+  assert.deepEqual([...race.riders.keys()], ['b']);
+  assert.ok(race.join('c'));
+});
+
+test('the computer drives for somebody who drops out, until they are back in the same cart', () => {
+  const { race, ready, wait } = room(2, 'a', 'b');
+  ready('a', 'b');
+  wait(10 * TICK_RATE, ['a', 'b']);
+  race.leave('b');
+  const cart = race.riders.get('b')!.cart;
+  const lapTicks = cart.lapTicks;
+  wait(10 * TICK_RATE, ['a']);
+  assert.ok(cart.speed > 4 && !cart.offRoad && cart.lapTicks > lapTicks, 'the cart was left standing');
+  assert.equal(race.running && !race.over, true);
+  assert.ok(race.join('b again', 'key-b', 'b'));
+  assert.equal(race.riders.size, 2);
+  assert.equal(race.riders.get('b')!.session, 'b again');
+  race.receive('b again', [packInput({ ...NO_INPUT, brake: 1 })]);
+  for (let i = 0; i < 2 * TICK_RATE; i++) {
+    race.receive('b again', [packInput({ ...NO_INPUT, brake: 1 })]);
+    race.tick();
+  }
+  assert.ok(cart.speed < 1, 'the player is not back in control');
+});
+
+test('a player whose lost connection still lingers gets their cart back at once', () => {
+  const { race, ready, wait } = room(2, 'a', 'b');
+  ready('a', 'b');
+  wait(1);
+  assert.equal(race.join('stranger', 'another key'), false);
+  assert.ok(race.join('a again', 'key-a'));
+  race.leave('a');
+  assert.equal(race.riders.get('a')!.session, 'a again', 'the late goodbye must not take the cart away');
+});
+
+test('friends race two laps and can race again, with the last one at the front', () => {
+  const { race, ready, wait, until } = room(2, 'a', 'b');
+  ready('a', 'b');
+  wait(1);
+  // b dawdles, so a wins.
+  wait(15 * TICK_RATE, ['a']);
+  until('finished', () => race.over, ['a', 'b']);
+  const { riders } = race.snapshot();
+  assert.ok(riders.get('a')!.finish > 0 && riders.get('b')!.finish > riders.get('a')!.finish);
+  wait(PATIENCE * 2);
+  assert.equal(race.round, 1, 'nobody asked for another race');
+  race.setReady('a', 0, true);
+  assert.equal(race.riders.get('a')!.ready, false, 'that was about the round before');
+  ready('a', 'b');
+  wait(1);
+  assert.equal(race.round, 2);
+  assert.equal(race.over, false);
+  for (const { cart } of race.riders.values()) assert.equal(cart.lap, 0);
+  const third = room(3, 'a', 'b', 'c');
+  third.ready('a', 'b', 'c');
+  third.wait(1);
+  third.wait(20 * TICK_RATE, ['c']);
+  third.wait(10 * TICK_RATE, ['b', 'c']);
+  third.until('over', () => third.race.over, ['a', 'b', 'c']);
+  third.ready('a', 'b', 'c');
+  third.wait(1);
+  const row = (id: string) => third.race.riders.get(id)!.cart;
+  const line = track.samples[0];
+  const back = (id: string) => Math.hypot(row(id).x - line.x, row(id).z - line.z);
+  assert.ok(back('c') > back('a') + 3 && back('c') > back('b') + 3, 'the winner should start at the back');
+});
+
+test('one who never finishes cannot keep the others waiting', () => {
+  const { race, ready, wait, until } = room(2, 'a', 'b');
+  ready('a', 'b');
+  wait(1);
+  until('a finished', () => race.riders.get('a')!.cart.lap > LAPS, ['a']);
+  wait(CLOSING - 10, ['a']);
+  assert.equal(race.over, false);
+  wait(20, ['a']);
+  assert.equal(race.over, true);
+});
+
+test('a new friend between races sends everybody to the start line', () => {
+  const { race, ready, wait } = room(2, 'a', 'b');
+  ready('a', 'b');
+  wait(1);
+  race.over = true;
+  race.leave('b');
+  assert.ok(race.join('c'));
+  assert.equal(race.running, false);
+  assert.deepEqual([...race.riders.keys()], ['a', 'c']);
+});
+
+test('on a slow connection the start signal comes just early enough to lose nothing', () => {
+  const { race, ready } = room(2, 'a', 'b');
+  const view = new Prediction(track, 'a');
+  const go = { ...NO_INPUT, throttle: 1 };
+  const delay = 6;
+  const up: unknown[][] = [];
+  const down: ReturnType<Race['snapshot']>[] = [];
+  let worst = 0;
+  for (let i = 0; i < 9 * TICK_RATE; i++) {
+    if (i === 60) ready('a', 'b');
+    if (up.length > delay) race.receive('a', up.shift());
+    race.tick();
+    down.push(race.snapshot());
+    if (down.length > delay) {
+      const was = view.self && view.self.cart.speed;
+      const round = view.latest?.round;
+      view.receive(down.shift()!);
+      if (was !== undefined && round === view.latest!.round) worst = Math.max(worst, Math.abs(view.self!.cart.speed - was));
+    }
+    if (view.self) view.tick(go);
+    up.push([packInput(go)]);
+  }
+  assert.ok(view.self!.cart.speed > 5);
+  assert.ok(view.heat.clock > race.snapshot().clock, 'the phone should run ahead of the server');
+  assert.ok(worst < 0.02, `corrected by ${worst} m/s`);
+});
+
+test('names are short, on one line, and never cut a Bangla letter in half', () => {
+  assert.equal(cleanName('  Kalu\n\t mia  '), 'Kalu mia');
+  assert.equal(cleanName(42), '');
+  assert.equal(cleanName('x'.repeat(99)).length, 14);
+  assert.equal(cleanName('কি'.repeat(20)), 'কি'.repeat(14));
+  assert.ok(cleanName(`a${'\u0301'.repeat(150)}`).length <= 8);
+});

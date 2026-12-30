@@ -1,17 +1,34 @@
-// The authoritative race. No sockets or timers here, so tests can run it in
-// simulated time; room.ts connects it to real players.
-import { createCart, NO_INPUT, stepCart, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+// A room of friends: who sits in it, when the race starts, and the authoritative race
+// itself. No sockets or timers here, so tests can run it in simulated time; room.ts
+// connects it to real players.
+import { createCart, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { COUNTDOWN, Heat, raceStep } from '../sim/heat.ts';
+import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
-import { MAX_RIDERS, unpackInput, type Snapshot } from './protocol.ts';
+import { CLOSING, SEATS, unpackInput, type Snapshot } from './protocol.ts';
 
 /** How long to assume a silent rider still holds the same keys. */
 const MAX_GUESSES = 15;
 /** Early inputs worth keeping. A longer backlog only adds delay to the controls. */
 const MAX_QUEUE = 6;
 const RETIME_TICKS = TICK_RATE / 2;
+/** Once half the room is ready, the others get this long. */
+export const PATIENCE = 20 * TICK_RATE;
+/** Ends a race that nobody drives. */
+const LONGEST = 10 * 60 * TICK_RATE;
+/** How well the computer drives for somebody who dropped out. */
+const STAND_IN_LEVEL = 4;
 
 interface Rider {
+  /** Also decides the paint. */
   slot: number;
+  /** The connection that drives this cart; empty while the computer does. */
+  session: string;
+  /** Secret of the player's open page, to give them their own cart back. */
+  key: string;
+  name: string;
+  ready: boolean;
+  standIn: Rival | null;
   cart: CartState;
   /** Inputs received but not yet simulated. */
   queue: CartInput[];
@@ -28,39 +45,83 @@ interface Rider {
   lowestGuesses: number;
 }
 
+/** The part of a rider that belongs to one connection. */
+const freshLink = () => ({
+  standIn: null,
+  queue: [],
+  held: { ...NO_INPUT },
+  received: 0,
+  guesses: 0,
+  pause: 0,
+  spare: 0,
+  lowestQueue: Infinity,
+  lowestGuesses: Infinity,
+});
+
 export class Race {
   readonly riders = new Map<string, Rider>();
+  seats: number;
+  round = 0;
+  running = false;
+  over = false;
+  private heat: Heat;
+  private wait = 0;
   private readonly track: Track;
   private ticks = 0;
 
-  constructor(track: Track) {
+  constructor(track: Track, seats: number = SEATS[0]) {
     this.track = track;
+    this.seats = seats;
+    this.heat = new Heat(track, this.riders);
   }
 
-  join(id: string): void {
+  /** Gives a connection a cart. Returns false when the room is full. */
+  join(session: string, key = '', name = ''): boolean {
+    const riders = [...this.riders.values()];
+    const own = key ? riders.find((r) => r.key === key) : undefined;
+    // Between races a newcomer sends everyone to the start line, unless it is somebody coming back.
+    if (this.over && !own && this.present.length < this.seats) this.lineUp();
+    // Otherwise a cart without a driver is free to take: it may be the same person in another browser.
+    const seat = own ?? [...this.riders.values()].find((r) => !r.session);
+    if (seat) {
+      Object.assign(seat, { session, key, name: name || seat.name, ready: false }, freshLink());
+      return true;
+    }
+    if (this.riders.size >= this.seats) return false;
     const taken = new Set([...this.riders.values()].map((r) => r.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    this.riders.set(id, {
-      slot,
-      cart: createCart(this.track, slot % MAX_RIDERS),
-      queue: [],
-      held: { ...NO_INPUT },
-      received: 0,
-      guesses: 0,
-      pause: 0,
-      spare: 0,
-      lowestQueue: Infinity,
-      lowestGuesses: Infinity,
-    });
+    this.riders.set(session, { slot, session, key, name, ready: false, cart: createCart(this.track, slot), ...freshLink() });
+    return true;
   }
 
-  leave(id: string): void {
-    this.riders.delete(id);
+  /** During a race the computer takes over, until the player is back. */
+  leave(session: string): void {
+    const [id, rider] = this.find(session) ?? [];
+    if (!id || !rider) return;
+    if (!this.running) this.riders.delete(id);
+    else Object.assign(rider, { session: '', ready: false, standIn: new Rival(CHARACTERS[1], STAND_IN_LEVEL, Math.random) });
   }
 
-  receive(id: string, message: unknown): void {
-    const rider = this.riders.get(id);
+  rename(session: string, name: string): void {
+    const rider = this.find(session)?.[1];
+    if (rider) rider.name = name;
+  }
+
+  /** Ignored when it was meant for an earlier round. */
+  setReady(session: string, round: unknown, ready: unknown): void {
+    const rider = this.find(session)?.[1];
+    if (rider && round === this.round) rider.ready = ready === true;
+  }
+
+  /** Only the host may, between races, and not to fewer than are here. */
+  setSeats(session: string, seats: unknown): void {
+    const allowed = SEATS.some((n) => n === seats) && (seats as number) >= this.present.length;
+    if (allowed && (!this.running || this.over) && this.find(session)?.[0] === this.host) this.seats = seats as number;
+  }
+
+  receive(session: string, message: unknown): void {
+    const rider = this.find(session)?.[1];
     if (!rider || !Array.isArray(message)) return;
     for (const raw of message.slice(0, TICK_RATE)) {
       const input = unpackInput(raw);
@@ -78,18 +139,102 @@ export class Race {
   tick(): void {
     this.ticks++;
     for (const rider of this.riders.values()) {
+      if (rider.standIn) {
+        const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
+        rider.held = rider.standIn.drive(rider.cart, others, false);
+        this.step(rider);
+        continue;
+      }
       this.advance(rider);
       rider.lowestQueue = Math.min(rider.lowestQueue, rider.queue.length);
       rider.lowestGuesses = Math.min(rider.lowestGuesses, rider.guesses);
       if (this.ticks % RETIME_TICKS === 0) this.retime(rider);
     }
+    if (this.running) {
+      this.heat.tick(this.riders);
+      this.over ||= this.isOver();
+    }
+    if (!this.running || this.over) this.gather();
+  }
+
+  /** Puts everybody on the grid and starts the countdown. */
+  start(clock = -COUNTDOWN): void {
+    // The last one home starts at the front next time.
+    const places = this.running ? this.heat.order().reverse() : [];
+    this.reset(places);
+    this.running = true;
+    this.heat.clock = clock;
   }
 
   snapshot(): Snapshot {
-    return new Map([...this.riders].map(([id, r]) => [
-      id,
-      { slot: r.slot, ack: r.received + r.guesses, input: { ...r.held }, cart: { ...r.cart } },
-    ]));
+    return {
+      round: this.round,
+      running: this.running,
+      over: this.over,
+      clock: this.heat.clock,
+      seats: this.seats,
+      host: this.host,
+      wait: this.wait,
+      riders: new Map([...this.riders].map(([id, r]) => [id, {
+        slot: r.slot,
+        ack: r.received + r.guesses,
+        input: { ...r.held },
+        cart: { ...r.cart },
+        session: r.session,
+        name: r.name,
+        ready: r.ready,
+        finish: this.heat.finished.get(id) ?? 0,
+      }])),
+    };
+  }
+
+  private get present(): Rider[] {
+    return [...this.riders.values()].filter((r) => r.session);
+  }
+
+  /** Whoever has been here longest. */
+  private get host(): string {
+    return [...this.riders].find(([, r]) => r.session)?.[0] ?? '';
+  }
+
+  private find(session: string): [string, Rider] | undefined {
+    return [...this.riders].find(([, r]) => r.session === session);
+  }
+
+  private lineUp(): void {
+    this.reset([]);
+    this.running = false;
+  }
+
+  private reset(places: string[]): void {
+    this.round++;
+    this.over = false;
+    this.wait = 0;
+    for (const [id, rider] of [...this.riders]) if (!rider.session) this.riders.delete(id);
+    const grid = [...places.filter((id) => this.riders.has(id)), ...[...this.riders.keys()].filter((id) => !places.includes(id))];
+    grid.forEach((id, row) => {
+      const rider = this.riders.get(id)!;
+      rider.ready = false;
+      rider.cart = createCart(this.track, places.length ? row : rider.slot);
+    });
+    this.heat = new Heat(this.track, this.riders);
+  }
+
+  private isOver(): boolean {
+    const { finished, clock } = this.heat;
+    const here = [...this.riders].filter(([, r]) => r.session);
+    if (here.length && here.every(([id]) => finished.has(id))) return true;
+    return clock > Math.min(LONGEST, Math.min(...finished.values()) + CLOSING);
+  }
+
+  /** Starts once every seat is taken and everybody is ready, or has had time enough to be. */
+  private gather(): void {
+    const { present } = this;
+    const ready = present.filter((r) => r.ready).length;
+    if (present.length !== this.seats || ready * 2 < this.seats) this.wait = 0;
+    else if (ready === this.seats) this.start();
+    else if (!this.wait) this.wait = PATIENCE;
+    else if (--this.wait === 0) this.start();
   }
 
   private advance(rider: Rider): void {
@@ -133,7 +278,7 @@ export class Race {
   }
 
   private step(rider: Rider): void {
-    stepCart(rider.cart, rider.held, this.track);
+    raceStep(rider.cart, rider.held, this.heat.clock, this.track);
     rider.held.reset = false;
   }
 }

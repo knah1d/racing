@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
+import { CLOSING, SEATS } from '../net/protocol.ts';
 import { TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
 import { createCartFactory } from './cartModel.ts';
-import { connect, forgetRoom, invited, roomCode, type Connection } from './connection.ts';
+import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
 import { bangla, createHud, formatTime } from './hud.ts';
 import { listenForInput, readInput } from './input.ts';
@@ -35,8 +37,13 @@ new ResizeObserver(() => {
 
 listenForInput();
 const hud = createHud(track);
-const menu = createMenu(hud.toast, { computer: raceComputer, friends: () => void join() });
-const results = createResults({ again: raceComputer, menu: menu.open });
+const menu = createMenu(hud.toast, {
+  computer: raceComputer,
+  friends: () => void join(),
+  seats: (seats) => connection?.setSeats(seats),
+  name: (name) => connection?.setName(name),
+});
+const results = createResults({ again, menu: menu.open });
 const assets = await loadAssets(menu.setLoading).catch((error) => {
   menu.setStatus('গেমটা আসেনি। ইন্টারনেট দেখে আবার খোলো।', false);
   throw error;
@@ -57,12 +64,31 @@ let race: Prediction = new ComputerRace(track, level);
 let connection: Connection | null = null;
 /** Counts visits to rooms, so an answer that comes after leaving is ignored. */
 let visit = 0;
-let called = 0;
-let cameraYaw = race.self!.cart.heading;
+/** The number last called out in the countdown. */
+let called = Infinity;
+/** The round whose results the player has seen enough of. */
+let seen = -1;
+/** What the server was last told about being ready. */
+let told = '';
+/** What the results say about the next race against the computer. */
+let outlook = '';
+let cameraYaw = 0;
+
+function lineUp() {
+  if (race.self) cameraYaw = race.self.cart.heading;
+  called = Infinity;
+  results.hide();
+}
+lineUp();
 
 function show(next: Prediction) {
   race = next;
-  cameraYaw = race.self!.cart.heading;
+  lineUp();
+}
+
+function again() {
+  if (race instanceof ComputerRace) return raceComputer();
+  seen = race.latest?.round ?? -1;
   results.hide();
 }
 
@@ -75,50 +101,100 @@ function raceComputer() {
   menu.setStatus(`কম্পিউটারের সাথে · লেভেল ${bangla(level)}`, false);
 }
 
+/** Goes to the room of friends, and back in whenever the connection drops. */
 async function join() {
   const mine = ++visit;
-  show(Prediction.solo(track));
+  show(Prediction.waiting(track));
   menu.setStatus('ঘরে ঢুকছে…', false);
-  try {
-    const joined = await connect(
-      roomCode(),
-      (snapshot, selfId) => {
-        if (mine !== visit) return;
-        if (race.selfId !== selfId) race = new Prediction(track, selfId);
-        race.receive(snapshot);
-      },
-      () => {
-        if (mine !== visit) return;
-        connection = null;
-        for (const id of race.riders.keys()) if (id !== race.selfId) race.riders.delete(id);
-        menu.setStatus('লাইন কেটে গেছে। একা চালাচ্ছো; আবার খুললে ফিরবে।', false);
-      },
-    );
-    if (mine !== visit) return joined.leave();
-    connection = joined;
-    menu.setStatus('এই ঘরে আছে', true);
-  } catch (error) {
-    if (mine !== visit) return;
-    console.error('Could not join the race server', error);
-    menu.setStatus('সার্ভার পাওয়া যাচ্ছে না। একা চালাচ্ছো; আবার খুলে দেখো।', false);
+  while (mine === visit) {
+    try {
+      await stay(mine);
+      if (mine !== visit) return;
+      if (!race.running) show(Prediction.waiting(track));
+      menu.setStatus('লাইন কেটে গেছে। আবার ঢুকছে…', false);
+    } catch (error) {
+      if (mine !== visit) return;
+      if (!isFull(error)) console.warn('Could not join the race server', error);
+      menu.setStatus(isFull(error) ? 'এই ঘর ভরা। জায়গা হলেই ঢুকবে।' : 'সার্ভার পাওয়া যাচ্ছে না। আবার চেষ্টা চলছে…', false);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2500));
   }
 }
 
-/** Calls the start, and brings up the results once the player is home. */
-function followRace({ heat, selfId, names, riders }: ComputerRace) {
-  if (heat.count !== called) {
+/** Resolves when the connection is lost. */
+async function stay(mine: number) {
+  let lost = () => {};
+  const end = new Promise<void>((resolve) => (lost = resolve));
+  let view: Prediction | null = null;
+  const joined = await connect(
+    roomCode(),
+    { name: menu.playerName(), seats: SEATS[0] },
+    (snapshot, selfId) => {
+      if (mine !== visit) return;
+      const round = race.latest?.round;
+      view ??= new Prediction(track, selfId);
+      view.receive(snapshot);
+      race = view;
+      if (snapshot.round === round) return;
+      lineUp();
+      // Whoever is still reading the menu is needed on the road now.
+      if (snapshot.running) menu.close();
+    },
+    lost,
+  );
+  if (mine !== visit) return joined.leave();
+  connection = joined;
+  told = '';
+  menu.setStatus('বন্ধুদের ডাকো!', true);
+  await end;
+  if (mine === visit) connection = null;
+}
+
+/** What friends are waiting for, if anything. */
+function news({ latest, heat, selfId, self }: Prediction): string {
+  if (!latest) return '';
+  const { running, over, seats, wait, riders } = latest;
+  const seconds = (ticks: number) => bangla(Math.ceil(ticks / TICK_RATE));
+  if (running && !over) {
+    if (heat.finished.has(selfId)) return 'বাকিরা এখনো দৌড়াচ্ছে';
+    const left = Math.min(...heat.finished.values()) + CLOSING - heat.clock;
+    return left < CLOSING - 3 * TICK_RATE && self ? `আর ${seconds(left)} সেকেন্ড!` : '';
+  }
+  const missing = seats - [...riders.values()].filter((r) => r.session).length;
+  if (missing > 0) return `আরও ${bangla(missing)} জন বাকি`;
+  return wait ? `${seconds(wait)} সেকেন্ডে শুরু` : 'সবাই তৈরি হলেই শুরু';
+}
+
+/** Lets the server know whether this player is waiting at the line or busy with a menu. */
+function reportReady({ latest }: Prediction) {
+  if (!latest || !connection) return;
+  const ready = !menu.isOpen() && (!latest.running || seen === latest.round);
+  const now = `${latest.round} ${ready}`;
+  if (now === told) return;
+  told = now;
+  connection.setReady(latest.round, ready);
+}
+
+/** Calls the start, and brings up the results once the race is over for the player. */
+function followRace(current: Prediction, text: string) {
+  const { heat, selfId, riders, latest } = current;
+  if (heat.count < called) {
     called = heat.count;
-    if (called <= 3) sound.beat(called === 0);
+    if (called <= 3 && heat.clock < TICK_RATE) sound.beat(called === 0);
   }
   const finish = heat.finished.get(selfId);
-  if (finish === undefined || heat.clock < finish + AFTER_FINISH) return;
+  const home = finish !== undefined && heat.clock >= finish + AFTER_FINISH;
+  if ((!home && !latest?.over) || (latest && seen === latest.round)) return;
   if (!results.isOpen()) {
-    const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
-    results.show(level, next);
-    level = next;
-    localStorage.setItem('level', String(level));
+    if (current instanceof ComputerRace) {
+      const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
+      outlook = `লেভেল ${bangla(next)}${next > level ? ': পরের দৌড় আরও কঠিন' : next < level ? ': পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? ': সবচেয়ে কঠিন' : ''}`;
+      level = next;
+      localStorage.setItem('level', String(level));
+    }
+    results.show();
   }
-  results.update(heat, names, riders, selfId);
+  results.update(current, latest ? text : outlook);
 }
 
 menu.ready(invited());
@@ -173,11 +249,9 @@ renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
-  // The invite's placeholder race may not have us in it for a moment.
   if (race.self) {
-    const contest = race instanceof ComputerRace ? race : null;
     // Friends keep racing while one of them reads the menu; the computer waits.
-    const paused = !!contest && menu.isOpen();
+    const paused = race instanceof ComputerRace && menu.isOpen();
     if (!paused) pending += dt;
     const inputs: CartInput[] = [];
     while (pending >= STEP) {
@@ -197,9 +271,11 @@ renderer.setAnimationLoop((now: number) => {
     world.follow(view.x, view.z, cameraYaw, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
-    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, contest);
-    if (contest && !paused) followRace(contest);
-    menu.showRiders(race.riders, race.selfId, contest?.names);
+    const text = news(race);
+    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text);
+    if (race.running && !paused) followRace(race, text);
+    menu.showRace(race, text);
+    reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);
     const best = self.cart.bestLapTicks ? `সেরা পাক ${formatTime(self.cart.bestLapTicks)}` : '';
     menu.setRecord([best, quality.summary()].filter(Boolean).join(' · '));

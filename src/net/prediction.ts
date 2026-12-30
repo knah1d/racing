@@ -1,6 +1,7 @@
 // The client's view of the race. Your own cart reacts at once, and every cart is
 // shown at the same moment in time, so gaps look the same on every screen.
-import { createCart, NO_INPUT, stepCart, type CartInput, type CartState } from '../sim/cart.ts';
+import { createCart, NO_INPUT, type CartInput, type CartState } from '../sim/cart.ts';
+import { Heat, raceStep } from '../sim/heat.ts';
 import { wrapAngle, type Track } from '../sim/track.ts';
 import type { Snapshot } from './protocol.ts';
 
@@ -11,6 +12,9 @@ const SMOOTHING = 9;
 /** Furthest ahead to guess other riders, in ticks. */
 const MAX_LEAD = 30;
 const MAX_PENDING = 300;
+
+/** For friends who gave no name: the paint of each grid slot. */
+const PAINT_NAMES = ['লাল গাড়ি', 'নীল গাড়ি', 'হলুদ গাড়ি', 'সবুজ গাড়ি'];
 
 const SMOOTHED = ['x', 'z', 'heading', 'cartHeading', 'tilt'] as const;
 const ANGLES = new Set<string>(['heading', 'cartHeading']);
@@ -30,6 +34,9 @@ const noOffset = (): Offset => ({ x: 0, z: 0, heading: 0, cartHeading: 0, tilt: 
 export class Prediction {
   readonly riders = new Map<string, PredictedRider>();
   readonly selfId: string;
+  heat: Heat;
+  /** What the server last said; null when there is no server, or not yet. */
+  latest: Snapshot | null = null;
   protected readonly track: Track;
   /** Own inputs the server has not accounted for yet. */
   private pending: CartInput[] = [];
@@ -38,14 +45,27 @@ export class Prediction {
   constructor(track: Track, selfId: string) {
     this.track = track;
     this.selfId = selfId;
+    this.heat = new Heat(track, this.riders);
   }
 
-  /** Practice on your own, with no server. */
-  static solo(track: Track): Prediction {
-    const solo = new Prediction(track, 'solo');
-    const cart = createCart(track);
-    solo.add('solo', 0, cart, { ...NO_INPUT });
-    return solo;
+  /** Your cart on the start line, to look at until the server answers. */
+  static waiting(track: Track): Prediction {
+    const waiting = new Prediction(track, 'waiting');
+    waiting.add('waiting', 0, createCart(track), { ...NO_INPUT });
+    return waiting;
+  }
+
+  /** What to call everybody. */
+  get names(): ReadonlyMap<string, string> {
+    return new Map([...this.riders].map(([id, { slot }]) => [
+      id,
+      id === this.selfId ? 'তুমি' : this.latest?.riders.get(id)?.name || PAINT_NAMES[slot],
+    ]));
+  }
+
+  /** False while still waiting for others to come. */
+  get running(): boolean {
+    return this.latest?.running ?? false;
   }
 
   get self(): PredictedRider | undefined {
@@ -59,22 +79,27 @@ export class Prediction {
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     for (const [id, rider] of this.riders) {
       rider.previous = { ...rider.cart };
-      stepCart(rider.cart, id === this.selfId ? input : rider.input, this.track);
+      raceStep(rider.cart, id === this.selfId ? input : rider.input, this.heat.clock, this.track);
     }
+    if (this.running) this.heat.tick(this.riders);
   }
 
   /** Rebuilds the present from the server's older state. */
   receive(snapshot: Snapshot): void {
-    for (const id of this.riders.keys()) if (!snapshot.has(id)) this.riders.delete(id);
+    const { clock, riders } = snapshot;
+    const newRound = snapshot.round !== this.latest?.round;
+    this.latest = snapshot;
+    // Back on the grid everybody stands where the server says, without gliding there.
+    for (const id of this.riders.keys()) if (newRound || !riders.has(id)) this.riders.delete(id);
 
-    const unacknowledged = Math.max(0, this.sent - (snapshot.get(this.selfId)?.ack ?? 0));
+    const unacknowledged = Math.max(0, this.sent - (riders.get(this.selfId)?.ack ?? 0));
     this.pending = unacknowledged ? this.pending.slice(-unacknowledged) : [];
     const lead = Math.min(this.pending.length, MAX_LEAD);
 
-    for (const [id, { slot, input, cart }] of snapshot) {
+    for (const [id, { slot, input, cart }] of riders) {
       const now = { ...cart };
-      if (id === this.selfId) for (const p of this.pending) stepCart(now, p, this.track);
-      else for (let i = 0; i < lead; i++) stepCart(now, input, this.track);
+      if (id === this.selfId) this.pending.forEach((p, i) => raceStep(now, p, clock + i, this.track));
+      else for (let i = 0; i < lead; i++) raceStep(now, input, clock + i, this.track);
 
       const rider = this.riders.get(id);
       if (!rider) {
@@ -97,6 +122,12 @@ export class Prediction {
       }
       rider.cart = now;
     }
+
+    if (newRound) this.heat = new Heat(this.track, this.riders);
+    // The clock runs ahead like your own cart does, so everybody's start signal comes
+    // just early enough for their input to reach the server on time.
+    const finished = new Map([...riders].filter(([, r]) => r.finish).map(([id, r]) => [id, r.finish]));
+    this.heat.sync(clock + (snapshot.running ? this.pending.length : 0), finished);
   }
 
   /** Call once per frame to fade out corrections. */

@@ -1,4 +1,5 @@
-import type { PredictedRider } from '../net/prediction.ts';
+import type { Prediction } from '../net/prediction.ts';
+import { cleanName, SEATS } from '../net/protocol.ts';
 import { bangla } from './hud.ts';
 import { pressReset, setActive, usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
@@ -20,17 +21,25 @@ async function fillScreen(): Promise<void> {
 type Mode = 'choose' | 'computer' | 'friends';
 
 /** The start screen, which doubles as the pause menu, and the "turn your phone" screen. */
-export function createMenu(toast: (text: string) => void, pick: { computer: () => void; friends: () => void }) {
+export function createMenu(toast: (text: string) => void, on: {
+  computer: () => void;
+  friends: () => void;
+  seats: (seats: number) => void;
+  name: (name: string) => void;
+}) {
   const menu = el<HTMLDialogElement>('menu');
   const [status, list, invite, reset, turn, record] =
     ['status', 'riders', 'invite', 'reset', 'turn', 'record'].map((id) => el(id));
   const play = el<HTMLButtonElement>('play');
-  const [computer, friends] = [el('computer'), el('friends')];
+  const [computer, friends, lobby] = [el('computer'), el('friends'), el('lobby')];
+  const seatButtons = [...document.querySelectorAll<HTMLButtonElement>('#seats button')];
+  const name = el<HTMLInputElement>('name');
   let mode: Mode = 'choose';
   const upright = matchMedia('(orientation: portrait)');
   let uprightAllowed = false;
   let started = false;
-  let names = new Map<string, string>();
+  let names: ReadonlyMap<string, string> = new Map();
+  let shown = '';
 
   const update = () => {
     turn.hidden = menu.open || uprightAllowed || !usingTouch() || !upright.matches;
@@ -43,12 +52,15 @@ export function createMenu(toast: (text: string) => void, pick: { computer: () =
     started = false;
     play.textContent = 'শুরু';
     play.hidden = mode === 'choose';
+    play.disabled = mode === 'friends';
     computer.hidden = false;
     computer.textContent = mode === 'computer' ? 'নতুন দৌড়' : 'কম্পিউটারের সাথে';
     computer.classList.toggle('main', mode === 'choose');
     friends.hidden = mode === 'friends';
     reset.hidden = true;
-    if (mode !== 'friends') invite.hidden = true;
+    lobby.hidden = mode !== 'friends';
+    invite.hidden = true;
+    shown = '';
   };
   const open = () => {
     if (menu.open) return;
@@ -59,14 +71,22 @@ export function createMenu(toast: (text: string) => void, pick: { computer: () =
   play.addEventListener('click', () => menu.close());
   computer.addEventListener('click', () => {
     setMode('computer');
-    pick.computer();
+    on.computer();
     menu.close();
   });
   friends.addEventListener('click', () => {
     setMode('friends');
-    pick.friends();
+    on.friends();
     play.focus();
   });
+  seatButtons.forEach((button, i) => button.addEventListener('click', () => on.seats(SEATS[i])));
+  name.value = localStorage.getItem('name') ?? '';
+  name.addEventListener('change', () => {
+    name.value = cleanName(name.value);
+    localStorage.setItem('name', name.value);
+    on.name(name.value);
+  });
+  name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
   // Esc would close the menu before there is a road to drive on.
   menu.addEventListener('cancel', (e) => (play.disabled || play.hidden) && e.preventDefault());
   menu.addEventListener('close', () => {
@@ -117,6 +137,8 @@ export function createMenu(toast: (text: string) => void, pick: { computer: () =
   return {
     isOpen: () => menu.open,
     open,
+    close: () => menu.close(),
+    playerName: () => name.value,
     addSoundButton(sound: { isOn: () => boolean; toggle: () => void }) {
       const button = el('sound');
       const label = () => (button.textContent = sound.isOn() ? 'Sound: on' : 'Sound: off');
@@ -133,23 +155,43 @@ export function createMenu(toast: (text: string) => void, pick: { computer: () =
     },
     /** Everything is there. Invited players go straight to their friends. */
     ready(invited: boolean) {
-      play.disabled = false;
       setMode(invited ? 'friends' : 'choose');
       (invited ? play : computer).focus();
     },
-    setStatus(text: string, canInvite: boolean) {
+    /** `connected` is about the room of friends. */
+    setStatus(text: string, connected: boolean) {
       status.textContent = text;
-      invite.hidden = !canInvite;
+      invite.hidden = !connected;
+      play.disabled = mode === 'friends' && !connected;
       if (started) toast(text);
     },
     setRecord(text: string) {
       record.hidden = !text;
       record.textContent = text;
     },
-    showRiders(riders: Map<string, PredictedRider>, selfId: string, known?: ReadonlyMap<string, string>) {
+    /** Shows who is here, and in a room of friends how far along everybody is. */
+    showRace({ riders, names: now, latest }: Prediction, news: string) {
+      if (latest) {
+        const { seats, running, over } = latest;
+        const present = [...latest.riders.values()].filter((r) => r.session).length;
+        const mine = now.get(latest.host) === 'তুমি' && (!running || over);
+        seatButtons.forEach((button, i) => {
+          button.disabled = !mine || SEATS[i] < present;
+          button.setAttribute('aria-pressed', String(SEATS[i] === seats));
+        });
+        play.textContent = running ? 'চালিয়ে যাও' : 'আমি তৈরি';
+        reset.hidden = !running;
+        if (news) status.textContent = news;
+        else if (running) status.textContent = 'দৌড় চলছে';
+      }
       const sorted = [...riders].sort(([, a], [, b]) => a.slot - b.slot);
-      const now = new Map(sorted.map(([id, { slot }]) => [id, known?.get(id) ?? `গাড়ি ${bangla(slot + 1)}`]));
-      if ([...now].join() === [...names].join()) return;
+      const notes = new Map(sorted.map(([id]) => {
+        const rider = latest?.riders.get(id);
+        return [id, !rider ? '' : !rider.session ? ' (কম্পিউটার চালাচ্ছে)' : rider.ready ? ' ✓' : ''];
+      }));
+      const seen = JSON.stringify([...now, ...notes]);
+      if (seen === shown) return;
+      shown = seen;
       if (names.size) {
         for (const [id, name] of now) if (!names.has(id)) toast(`${name} এসেছে`);
         for (const [id, name] of names) if (!now.has(id)) toast(`${name} চলে গেছে`);
@@ -157,7 +199,7 @@ export function createMenu(toast: (text: string) => void, pick: { computer: () =
       names = now;
       list.replaceChildren(...sorted.map(([id, { slot }]) => {
         const item = document.createElement('li');
-        item.textContent = `${now.get(id)}${id === selfId && !known ? ' (তুমি)' : ''}`;
+        item.textContent = `${now.get(id)}${notes.get(id)}`;
         item.style.setProperty('--paint', cssPaint(slot));
         return item;
       }));

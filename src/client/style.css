@@ -37,7 +37,6 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: cen
 #bar { top: var(--edge-top); left: 50%; translate: -50% 0; display: flex; align-items: baseline; gap: 20px; padding: 5px 18px; white-space: nowrap; background: var(--shade); border-radius: 99px; }
 #bar b { font-size: 19px; }
 #time { min-width: 4.3em; text-align: center; }
-#kmh { display: inline-block; min-width: 1.3em; text-align: right; }
 
 #map { top: var(--edge-top); left: var(--edge-left); width: 92px; height: 92px; overflow: visible; }
 #map path { fill: none; stroke-linejoin: round; }
@@ -99,6 +98,12 @@ html:not(.touch) #steer-base { display: none; }
 #room { grid-area: room; padding: 14px 20px 14px 0; }
 #riders li::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: 8px; border-radius: 50%; background: var(--paint); }
 #riders { columns: 2; margin-top: 4px; }
+#lobby { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+#seats button { width: 44px; height: 44px; margin-right: 6px; font-size: 19px; font-weight: 700; background: rgb(255 244 220 / 0.14); border-radius: 6px; }
+#seats button[aria-pressed="true"] { color: var(--night); background: var(--marigold); }
+#seats button:disabled:not([aria-pressed="true"]) { opacity: 0.35; }
+/* Smaller text would make iPhones zoom in on the field. */
+#name { flex: 1 1 110px; min-width: 0; height: 44px; padding: 0 12px; font: inherit; font-size: 16px; color: var(--ink); background: rgb(255 244 220 / 0.1); border: 0; border-bottom: 2px solid var(--marigold); border-radius: 6px 6px 0 0; user-select: text; -webkit-user-select: text; }
 #record { margin-top: 6px; font-size: 14px; opacity: 0.85; }
 #extras { display: flex; align-items: center; gap: 18px; margin-top: 4px; font-size: 14px; }
 #extras a, #sound { padding: 8px 0; color: inherit; opacity: 0.85; }
@@ -107,10 +112,10 @@ html:not(.touch) #steer-base { display: none; }
 #actions button, #turn button { flex: 1 1 140px; min-height: 50px; padding: 8px 16px; font-weight: 700; background: rgb(255 244 220 / 0.14); border-radius: 6px; }
 #actions .main { flex-grow: 1.6; font-size: 20px; color: var(--night); background: var(--marigold); }
 
-#results { position: fixed; inset: 0; margin: auto; display: grid; grid-template: "verdict standing" auto "margin standing" 1fr "level standing" auto "menu again" auto / 1fr 1.15fr; gap: 4px 24px; width: min(720px, calc(100vw - var(--edge-left) - var(--edge-right))); height: fit-content; max-height: calc(100dvh - 16px); padding: 16px 20px; overflow: auto; background: #2a2438; border-top: 6px solid var(--marigold); border-radius: 10px; font-variant-numeric: tabular-nums; }
+#results { position: fixed; inset: 0; margin: auto; display: grid; grid-template: "verdict standing" auto "margin standing" 1fr "next standing" auto "menu again" auto / 1fr 1.15fr; gap: 4px 24px; width: min(720px, calc(100vw - var(--edge-left) - var(--edge-right))); height: fit-content; max-height: calc(100dvh - 16px); padding: 16px 20px; overflow: auto; background: #2a2438; border-top: 6px solid var(--marigold); border-radius: 10px; font-variant-numeric: tabular-nums; }
 #verdict { grid-area: verdict; font-size: 44px; font-weight: 800; line-height: 1.35; color: var(--marigold); }
 #margin { grid-area: margin; font-size: 19px; font-weight: 700; }
-#level { grid-area: level; opacity: 0.85; }
+#next { grid-area: next; opacity: 0.85; }
 #standing { grid-area: standing; padding: 0; list-style: none; font-size: 18px; }
 #standing li { display: grid; grid-template-columns: 3em 1fr auto; padding: 7px 12px; border-left: 6px solid var(--paint); }
 #standing li + li { margin-top: 4px; }
@@ -137,7 +142,7 @@ html:not(.touch) #steer-base { display: none; }
   #room { padding: 14px 20px 0; }
   #map { top: calc(var(--edge-top) + 46px); width: 78px; height: 78px; }
   #place { top: calc(var(--edge-top) + 40px); left: auto; right: var(--edge-right); margin-right: 64px; }
-  #results { grid-template: "verdict" "margin" "standing" "level" "again" "menu" / 1fr; }
+  #results { grid-template: "verdict" "margin" "standing" "next" "again" "menu" / 1fr; }
   #bar { left: var(--edge-left); translate: none; gap: 14px; padding-inline: 14px; }
   #steer-base { left: calc(var(--edge-left) + 4px); }
   #stop { right: calc(var(--edge-right) + 27px); bottom: calc(var(--edge-bottom) + 140px); }

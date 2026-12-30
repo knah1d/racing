@@ -1,8 +1,6 @@
-import type { PredictedRider } from '../net/prediction.ts';
+import type { Prediction } from '../net/prediction.ts';
 import { TICK_RATE } from '../sim/cart.ts';
-import type { Heat } from '../sim/heat.ts';
-import { TOP_LEVEL } from '../sim/rivals.ts';
-import { bangla, formatGap, formatPlace, formatTime } from './hud.ts';
+import { formatGap, formatPlace, formatTime } from './hud.ts';
 import { cssPaint } from './paint.ts';
 
 const el = (id: string) => document.getElementById(id)!;
@@ -12,8 +10,8 @@ const NEAR = 6 * TICK_RATE;
 
 /** What everybody sees after the finish. Racing again is one tap away. */
 export function createResults(on: { again: () => void; menu: () => void }) {
-  const [box, verdict, margin, standing, levelLine, again] =
-    ['results', 'verdict', 'margin', 'standing', 'level', 'again'].map(el);
+  const [box, verdict, margin, standing, next, again] =
+    ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map(el);
   let shown = '';
 
   again.addEventListener('click', on.again);
@@ -33,20 +31,16 @@ export function createResults(on: { again: () => void; menu: () => void }) {
   return {
     isOpen: () => !box.hidden,
     hide: () => setVisible(false),
-    show(before: number, after: number) {
-      const outlook =
-        after > before ? ': পরের দৌড় আরও কঠিন'
-        : after < before ? ': পরের দৌড় একটু সহজ'
-        : after === TOP_LEVEL ? ': সবচেয়ে কঠিন'
-        : '';
-      levelLine.textContent = `লেভেল ${bangla(after)}${outlook}`;
+    show() {
       shown = '';
       setVisible(true);
     },
-    /** Call every frame: the others may still be coming in. */
-    update(heat: Heat, names: ReadonlyMap<string, string>, riders: ReadonlyMap<string, PredictedRider>, selfId: string) {
+    /** Call every frame: the others may still be coming in. `outlook` is about the next race. */
+    update({ heat, names, riders, selfId, latest }: Prediction, outlook: string) {
+      next.textContent = outlook;
       const order = heat.order();
-      const now = [...order, heat.finished.size].join();
+      const over = latest?.over;
+      const now = [...order, heat.finished.size, over].join();
       if (now === shown) return;
       shown = now;
 
@@ -61,7 +55,7 @@ export function createResults(on: { again: () => void; menu: () => void }) {
       standing.replaceChildren(...order.map((id, i) => {
         const row = document.createElement('li');
         const time = heat.finished.get(id);
-        for (const text of [formatPlace(i + 1), names.get(id)!, time === undefined ? 'আসছে…' : formatTime(time)]) {
+        for (const text of [formatPlace(i + 1), names.get(id)!, time !== undefined ? formatTime(time) : over ? 'শেষ হয়নি' : 'আসছে…']) {
           row.append(Object.assign(document.createElement('span'), { textContent: text }));
         }
         row.classList.toggle('self', id === selfId);
