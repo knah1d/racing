@@ -99,8 +99,8 @@ export function createNameBoard(paint: number) {
     },
     /** By the light of the lantern. */
     light: (night: boolean) => (material.emissiveIntensity = night ? 0.3 : 0),
-    /** Lets it flap: `beat` runs on with the steps of the oxen, `force` is 0..1. */
-    swing: (beat: number, force: number) => (object.rotation.x = LEAN + Math.sin(beat) * 0.07 * force),
+    /** `shake` is how fast the planks go up, in m/s. */
+    rattle: (shake: number) => (object.rotation.x = LEAN + Math.max(-0.12, Math.min(0.12, shake * 0.1))),
     dispose() {
       texture.dispose();
       material.dispose();

@@ -4,6 +4,7 @@ import { FIRM, firmLine, FORD, onBridge, smooth } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { boats, bridge, createBirds, dryingNet, flags, liftNet, melon, WATER } from './riverside.ts';
+import { createRough } from './rough.ts';
 import { card, scatter, wind, type Spot } from './scenery.ts';
 import { bar, model, paintedMaterial, shape } from './shapes.ts';
 import { BAMBOO, createAudience, crowd, haystack, solid, teaStall, tinHome, washing, type Place } from './village.ts';
@@ -368,7 +369,7 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
   ];
 
   return {
-    object, patches,
+    object, patches, rough: createRough(track, seeded(78)),
     places: { crowds: audience.crowds, drums: audience.drums, herds, homes, shores },
     sky: pictures.sky, turn: SKY_TURN, haze: HAZE, sun: LIGHT,
     sunlight: { color: 0xffb46a, intensity: 5 },

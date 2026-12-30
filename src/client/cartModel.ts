@@ -10,10 +10,12 @@ import { createDriverFactory } from './driver.ts';
 import { createLantern } from './fairground.ts';
 import { createNeckwear, createTrophies, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
 import { createNameBoard } from './nameBoard.ts';
+import { createOx, HOOVES } from './ox.ts';
+import { createRide, WHEEL_RADIUS, WHEEL_SIDE } from './ride.ts';
+import type { Underfoot } from './rough.ts';
 import { ball, bar, bone, model, paintedMaterial, shape, type Vec } from './shapes.ts';
+import { canvasTexture } from './world.ts';
 
-const WHEEL_RADIUS = 0.78;
-const WHEEL_SIDE = 0.95;
 const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
 /** Where the driver's feet are, on the front planks. */
@@ -22,6 +24,27 @@ const STAND: Vec = [0, 1.02, -2.95];
 /** A cart as it is shown, with what is under it. */
 export interface Shown extends CartState {
   on?: Ground;
+  /** How fast its body goes up and down, in m/s. */
+  shaking?: number;
+}
+
+/** What the moving parts of a cart have just done to the ground, and to an ox. */
+export interface Deeds {
+  /** Where the stick has just landed. */
+  crack: THREE.Vector3 | null;
+  /** Where hooves have just come down. */
+  steps: THREE.Vector3[];
+  /** How hard the left and the right wheel have just hit something, 0..1, and where the wheels stand. */
+  blows: readonly [left: number, right: number];
+  wheels: readonly [left: THREE.Vector3, right: THREE.Vector3];
+  /** How hard it scratches along the fence, 0..1. */
+  scraping: number;
+  /** How far the body is thrown up, in metres, and how fast, in m/s. */
+  bounce: number;
+  shaking: number;
+  /** 1 when an ox has just breathed out, -1 in; and how worn out they are, 0..1. */
+  air: number;
+  tired: number;
 }
 
 export type Trophy = 'fridge' | 'calf' | 'bicycle' | 'television';
@@ -41,15 +64,45 @@ const HOOK = 0.98;
 /** Where the name hangs: on the end of the planks, above the lantern. */
 const BOARD: Vec = [0, 1.3, -5.12];
 
-/** Speeds in m/s at which the hooves of each recorded gait stay put on the ground. */
-const WALK_PACE = 1.2;
-const TROT_PACE = 3.3;
+/** From the pole to the middle of each ox, in metres; and how far that is behind the yoke. */
+const BESIDE = 0.62;
+const BEHIND = -0.42;
+/** The coats of the two oxen in front of each cart, and how light they are: no two teams look the same. */
+const TEAMS = [
+  [['ox-brown', 0xd8b9a4], ['ox-brown', 0x9a8478]], [['ox-white', 0xffffff], ['ox-white', 0xc9c4bd]],
+  [['ox-brown', 0x7d6a62], ['ox-white', 0xe6dccb]], [['ox-white', 0xffffff], ['ox-brown', 0xffffff]],
+] as const;
+
+const LEVEL: Underfoot = { wheels: [0, 0], oxen: [0, 0], fence: 1 };
 
 const ROPE = 0xb9a27a;
 const STICK = 0x9a7236;
 const MUD = new THREE.Color(0x4a3423);
 
-const { smoothstep, clamp } = THREE.MathUtils;
+const { clamp } = THREE.MathUtils;
+
+/** Soft shade on the ground right under a body, where light comes in from no side. Each blot is [x, z, half its width, half its length, how dark]. */
+function createShade(width: number, length: number, blots: readonly (readonly number[])[]): THREE.Mesh {
+  const map = canvasTexture(128, 128, (c) => {
+    c.scale(128 / width, 128 / length);
+    c.translate(width / 2, length / 2);
+    for (const [x, z, w, l, dark] of blots) {
+      c.save();
+      c.translate(x, z);
+      c.scale(w, l);
+      const soft = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (const [stop, share] of [[0, 1], [0.35, 0.82], [0.7, 0.28], [1, 0]]) soft.addColorStop(stop, `rgb(255 255 255 / ${share * dark})`);
+      c.fillStyle = soft;
+      c.fillRect(-1, -1, 2, 2);
+      c.restore();
+    }
+  });
+  // Above the lumps of the road, and drawn as if it lay on them.
+  return new THREE.Mesh(
+    new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2).translate(0, 0.12, 0),
+    new THREE.MeshBasicMaterial({ map, color: 0x1c120a, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  );
+}
 
 const shadows = (root: THREE.Object3D) =>
   root.traverse((o) => {
@@ -64,9 +117,7 @@ const freeBones = (root: THREE.Object3D) =>
 /** Prepares the shared parts once. The returned function builds one cart per driver. */
 export function createCartFactory(assets: Assets) {
   const { models, images } = assets;
-  const coats = [images['ox-white'], images['ox-brown']].map(
-    (map) => new THREE.MeshStandardMaterial({ map, roughness: 0.78 }),
-  );
+  const coats = TEAMS.map((team) => team.map(([map, color]) => new THREE.MeshStandardMaterial({ map: images[map], color, roughness: 0.78 })));
   models.ox.scene.rotation.y = -Math.PI / 2;
   shadows(models.ox.scene);
   models.ox.scene.updateMatrixWorld(true);
@@ -81,7 +132,7 @@ export function createCartFactory(assets: Assets) {
   const createCalf = () => {
     const body = clone(models.ox.scene);
     body.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.material = [coats[1], horns[0]];
+      if (o instanceof THREE.Mesh) o.material = [coats[3][1], horns[0]];
     });
     const calf = new THREE.Group();
     calf.add(body);
@@ -154,6 +205,10 @@ export function createCartFactory(assets: Assets) {
   const extras: readonly (THREE.Object3D | null)[] = [null, racing, load, hood];
   const bright = mergeGeometries(colored);
   const lantern = createLantern();
+  const underOxen = createShade(3.4, 4, [-BESIDE, BESIDE].map((x) => [x, 0, 0.62, 1.35, 0.55]));
+  underOxen.position.z = BEHIND + 0.5;
+  const underCart = createShade(3, 5, [[0, 0, 1.15, 2.3, 0.5], ...[-WHEEL_SIDE, WHEEL_SIDE].map((x) => [x, 0, 0.17, 0.55, 0.5])]);
+  underCart.position.z = AXLE;
 
   const [from, to] = [new THREE.Vector3(), new THREE.Vector3()];
   /** Hangs a rein between two points, `slack` metres lower in the middle. */
@@ -175,44 +230,33 @@ export function createCartFactory(assets: Assets) {
     color: 0xd8ecff, emissive: 0x5f9fd6, emissiveIntensity: 0.45, transparent: true, opacity: 0.45, side: THREE.DoubleSide, forceSinglePass: true,
   });
 
-  /** `ghostly` makes it see-through. */
-  return function createCartModel(paint: number, kind: number, ghostly = false) {
+  /** `slot` is the place on the grid, which decides about the oxen. `ghostly` makes it see-through. */
+  return function createCartModel(paint: number, kind: number, slot = 3, ghostly = false) {
     const root = new THREE.Group();
     const color = new THREE.Color(paint);
 
     const team = new THREE.Group();
-    const oxen = coats.map((coat, i) => {
+    const oxen = coats[slot % coats.length].map((coat, i) => {
       const body = clone(models.ox.scene);
       body.traverse((o) => {
         if (o instanceof THREE.Mesh) o.material = [coat, horns[0]];
       });
-      const group = new THREE.Group();
-      group.add(body);
-      group.position.set(i ? -0.62 : 0.62, 0, -0.42);
-      team.add(group);
-      const mixer = new THREE.AnimationMixer(body);
-      const [idle, walk, trot] = ['idle', 'walk', 'trot'].map((name) => {
-        const action = mixer.clipAction(THREE.AnimationClip.findByName(models.ox.animations, name)!);
-        action.play();
-        // Two oxen in perfect step look like toys.
-        action.time = i * 0.13;
-        return action;
-      });
-      // The bones before these also carry the front legs.
-      const neck = ['DEF-spine009', 'DEF-spine010'].map((name) => {
-        const joint = bone(body, name);
-        return { joint, raised: joint.quaternion.clone() };
-      });
-      const tail = bone(body, 'DEF-tail_');
-      const muzzle = bone(body, 'DEF-spine012');
-      // `kick` is 1 when the stick has just landed on this one, and fades.
-      return { body, coat, bell: null as THREE.Mesh | null, flowers: garland.clone(), group, mixer, idle, walk, trot, neck, tail: { joint: tail, raised: tail.quaternion.clone() }, muzzle, kick: 0 };
+      const ox = createOx(body, models.ox.animations, !!i);
+      ox.object.position.set(i ? -BESIDE : BESIDE, 0, BEHIND);
+      team.add(ox.object);
+      return { ox, body, coat, bell: null as THREE.Mesh | null, flowers: garland.clone() };
     });
-    team.add(yoke.clone(), ropes.clone());
+    /** Lies on their shoulders, and goes up and down with them. */
+    const beam = new THREE.Group();
+    beam.add(yoke.clone(), ropes.clone());
+    team.add(beam);
 
     const hinge = new THREE.Group();
-    const tipping = new THREE.Group();
-    hinge.add(tipping);
+    const [axle, frame, tipping] = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
+    // The body swings about the axle.
+    tipping.position.set(0, -WHEEL_RADIUS, -AXLE);
+    frame.add(tipping);
+    hinge.add(axle, frame);
     const painted = new THREE.MeshStandardMaterial({ color, roughness: 0.7, side: THREE.DoubleSide });
     const wheels = [1, -1].map((side) => {
       const copy = wheel.clone();
@@ -221,7 +265,7 @@ export function createCartFactory(assets: Assets) {
       });
       // Mirrored, so that the painted face is on the outside of both wheels.
       const holder = new THREE.Group();
-      holder.position.set(side * WHEEL_SIDE, WHEEL_RADIUS, AXLE);
+      holder.position.x = side * WHEEL_SIDE;
       holder.scale.x = side;
       holder.add(copy);
       return holder;
@@ -234,7 +278,8 @@ export function createCartFactory(assets: Assets) {
       root.add(rein);
       return rein;
     });
-    tipping.add(bed.clone(), ...wheels, driver.object);
+    axle.add(...wheels);
+    tipping.add(bed.clone(), driver.object);
     const extra = extras[kind];
     if (extra) tipping.add(extra.clone());
     if (extra === racing) {
@@ -249,8 +294,7 @@ export function createCartFactory(assets: Assets) {
     const lamp = lantern.clone();
     lamp.position.set(0, HOOK, -4.95);
     lamp.visible = false;
-    // Its light stays flat on the road.
-    lamp.getObjectByName('pool')!.position.y = 0.03 - HOOK;
+    const [swinging, pool] = ['lamp', 'pool'].map((name) => lamp.getObjectByName(name)!);
     hinge.add(lamp);
     if (ghostly) {
       root.traverse((o) => {
@@ -258,22 +302,24 @@ export function createCartFactory(assets: Assets) {
         o.material = mist;
         o.castShadow = o.receiveShadow = false;
       });
+    } else {
+      team.add(underOxen.clone());
+      hinge.add(underCart.clone());
     }
 
     const tied: (THREE.Mesh | null)[] = [null, null];
     let trophy: THREE.Object3D | null = null;
     let calf: THREE.AnimationMixer | null = null;
     let dressed = '';
-    let spin = 0;
-    let beat = 0;
-    let cheer = 0;
     let glad = 0;
-    let droop = 0;
     let dirt = 0;
-    let shake = 0;
+    const ride = createRide(kind);
+    let was: CartState | null = null;
     /** The height of the ground under the oxen and under the axle. */
     let ground: [front: number, back: number] | null = null;
     const across = new THREE.Vector3();
+    const shoulders = oxen.map(({ ox }) => team.worldToLocal(ox.withers(new THREE.Vector3())).y);
+    const deeds: Deeds = { crack: null, steps: [], blows: ride.blows, wheels: [new THREE.Vector3(), new THREE.Vector3()], scraping: 0, bounce: 0, shaking: 0, air: 0, tired: 0 };
     const rump = (out: THREE.Vector3, ox: number) => team.localToWorld(out.set(ox ? -RUMP[0] : RUMP[0], RUMP[1], RUMP[2]));
     return {
       object: root,
@@ -292,15 +338,15 @@ export function createCartFactory(assets: Assets) {
         const now = `${look} ${prize} ${won}`;
         if (now === dressed) return;
         dressed = now;
-        for (const ox of oxen) {
-          ox.body.traverse((o) => {
-            if (o instanceof THREE.SkinnedMesh) o.material = [ox.coat, horns[itemOf(look, 'horns')]];
+        for (const one of oxen) {
+          one.body.traverse((o) => {
+            if (o instanceof THREE.SkinnedMesh) o.material = [one.coat, horns[itemOf(look, 'horns')]];
           });
-          ox.bell?.removeFromParent();
-          ox.bell = bells[itemOf(look, 'bells')]?.clone() ?? null;
-          if (ox.bell) ox.neck[1].joint.add(ox.bell);
-          if (prize === GARLAND) ox.neck[1].joint.add(ox.flowers);
-          else ox.flowers.removeFromParent();
+          one.bell?.removeFromParent();
+          one.bell = bells[itemOf(look, 'bells')]?.clone() ?? null;
+          if (one.bell) one.ox.neck.add(one.bell);
+          if (prize === GARLAND) one.ox.neck.add(one.flowers);
+          else one.flowers.removeFromParent();
         }
         if (trophy) {
           freeBones(trophy);
@@ -325,10 +371,13 @@ export function createCartFactory(assets: Assets) {
       ember: driver.ember,
       /** Above the driver's head. */
       crown: (out: THREE.Vector3) => driver.object.localToWorld(out.set(0, 1.85, 0)),
-      /** `heightAt` tells how high the ground is where it is not flat, `urge` is the call to gallop, `joy` 1 for a winner at the finish. Returns where the stick lands, in the frame in which it does. */
-      update(cart: Shown, dt: number, heightAt?: (x: number, z: number) => number, urge = false, joy = 0): THREE.Vector3 | null {
-        const axle = axlePosition(cart);
-        const now = [cart, axle].map(({ x, z }) => heightAt?.(x, z) ?? 0) as [number, number];
+      /**
+       * `heightAt` tells how high the ground is where it is not flat, `under` how uneven it is, `urge` is the call to gallop,
+       * `joy` 1 for a winner at the finish. Returns what has just happened; it is used again next time.
+       */
+      update(cart: Shown, dt: number, heightAt?: (x: number, z: number) => number, under: Underfoot = LEVEL, urge = false, joy = 0): Deeds {
+        const back = axlePosition(cart);
+        const now = [cart, back].map(({ x, z }) => heightAt?.(x, z) ?? 0) as [number, number];
         // Not at once, or carts would jump where the bridge begins.
         const settled = 1 - Math.exp(-13 * dt);
         ground = ground ? [ground[0] + (now[0] - ground[0]) * settled, ground[1] + (now[1] - ground[1]) * settled] : now;
@@ -342,69 +391,69 @@ export function createCartFactory(assets: Assets) {
         team.rotation.y = cart.heading - fold * 0.35;
         hinge.rotation.y = cart.cartHeading;
 
-        // Tip over whichever wheel is still on the ground.
-        shake += dt * 46;
-        const angle = cart.tilt * MAX_TILT + Math.sin(shake) * cart.jolt * 0.07;
-        const pivot = -Math.sign(angle) * WHEEL_SIDE;
-        tipping.rotation.z = angle;
-        tipping.position.set(pivot * (1 - Math.cos(angle)), -pivot * Math.sin(angle), 0);
-
-        board.swing(beat * 1.3, Math.min(1, Math.abs(cart.speed) / 9) + cart.jolt);
-
-        spin += (cart.speed * dt) / WHEEL_RADIUS;
-        for (const w of wheels) w.rotation.x = spin;
-
-        const pace = Math.abs(cart.speed);
-        const way = Math.sign(cart.speed) || 1;
-        const standing = 1 - smoothstep(pace, 0.1, 0.8);
-        const trotting = smoothstep(pace, 1.6, 3);
-        // Faster than the recorded trot, strides get longer too, so the legs speed up less.
-        const hurry = pace < TROT_PACE ? pace / TROT_PACE : 1 + (pace - TROT_PACE) * 0.13;
-        const gallop = smoothstep(pace, 7.5, 10);
-        droop += ((cart.winded ? 0.26 : 0) - droop) * Math.min(1, dt * 4);
-        beat += dt * hurry * 10;
-        cheer += dt;
         glad += (joy - glad) * Math.min(1, dt * 7);
         calf?.update(dt);
-        oxen.forEach((ox, i) => {
-          ox.idle.setEffectiveWeight(standing);
-          ox.walk.setEffectiveWeight((1 - standing) * (1 - trotting));
-          ox.trot.setEffectiveWeight(trotting);
-          ox.walk.timeScale = way * clamp(pace / WALK_PACE, 0.4, 2.2);
-          ox.trot.timeScale = way * Math.max(0.6, hurry * (i ? 1.03 : 1));
-          // The mixer skips bones that did not move, so last frame's droop has to be taken off first.
-          for (const { joint, raised } of [...ox.neck, ox.tail]) joint.quaternion.copy(raised);
-          ox.mixer.update(dt);
-          for (const { joint, raised } of ox.neck) {
-            raised.copy(joint.quaternion);
-            // A winner's oxen toss their heads.
-            joint.rotateX(droop - ox.kick * 0.12 - glad * (0.05 + 0.1 * Math.sin(cheer * 6 + i * 2)));
-            // They look where the reins pull them.
-            joint.rotateZ(cart.turn * 0.16);
-          }
-          ox.tail.raised.copy(ox.tail.joint.quaternion);
-          ox.tail.joint.rotateZ(Math.sin(ox.kick * 9) * ox.kick * 0.9);
-          ox.kick = Math.max(0, ox.kick - dt * 1.9);
-          // Galloping oxen rock from hind legs to front legs.
-          ox.group.rotation.x = Math.sin(beat + i) * 0.07 * gallop - ox.kick * 0.05;
-          ox.group.position.y = Math.abs(Math.sin(beat + i)) * 0.07 * gallop + Math.sin(ox.kick * Math.PI) * 0.07;
+        const change = (one: number, other = one) => (was && dt > 0 ? (one - other) / dt : 0);
+        const push = change(cart.speed, was?.speed);
+        /** To the left, in radians per second. */
+        const swing = clamp(change(wrapAngle(cart.heading - (was?.heading ?? cart.heading)), 0), -1.6, 1.6);
+        const aside = (heading: number) => cart.shoveX * Math.cos(heading) - cart.shoveZ * Math.sin(heading);
+        const calling = urge && !cart.winded;
+        deeds.steps.length = 0;
+        deeds.scraping = under.fence < 0.04 ? Math.min(1, Math.abs(cart.speed) / 9) : 0;
+        oxen.forEach(({ ox }, i) => {
+          // The outer one of the two has further to go.
+          const pace = cart.speed && cart.speed - swing * (i ? -BESIDE : BESIDE);
+          const landed = ox.update(dt, { pace, push, turn: cart.turn, urge: calling, winded: cart.winded, stamina: cart.stamina, mud: cart.mud, shoved: aside(cart.heading), joy: glad, floor: under.oxen[i] });
+          for (const hoof of landed) deeds.steps.push(ox.object.localToWorld(new THREE.Vector3(HOOVES[hoof][0], 0, HOOVES[hoof][1])));
         });
+        // The yoke lies on their shoulders, and the cart hangs on the yoke.
+        const [left, right] = oxen.map(({ ox }, i) => team.worldToLocal(ox.withers(across)).y - shoulders[i]);
+        beam.position.y = (left + right) / 2;
+        beam.rotation.z = Math.atan((left - right) / (2 * BESIDE));
 
-        driver.object.rotation.z = -angle * 0.8;
-        driver.object.position.y = STAND[1] + Math.sin(beat * 1.3) * 0.012 * Math.min(1, pace / 4);
-        const landed = driver.update(dt, urge && !cart.winded, pace, cart.turn, glad, rump);
-        if (landed !== null) oxen[landed].kick = 1;
+        ride.update(dt, { speed: cart.speed * Math.cos(fold), turning: cart.cartSpin, ground: under.wheels, tipped: cart.tilt * MAX_TILT, yoke: beam.position.y, shoved: aside(cart.cartHeading), scraping: deeds.scraping, pole: -AXLE });
+        const [one, other] = ride.wheels;
+        Object.assign(deeds, { bounce: ride.crouch(), shaking: Math.abs(ride.lift.speed), air: oxen[0].ox.air, tired: oxen[0].ox.tired });
+        const tip = ride.tipped();
+        const lean = tip + (one.at - other.at) / (2 * WHEEL_SIDE);
+        // It tips over the rim of whichever wheel is still on the ground.
+        const over = -WHEEL_RADIUS * Math.sin(tip) - Math.sign(tip) * WHEEL_SIDE * (1 - Math.cos(tip));
+        const high = WHEEL_RADIUS * Math.cos(tip) + WHEEL_SIDE * Math.sin(Math.abs(tip));
+        axle.position.set(over, high + (one.at + other.at) / 2, AXLE);
+        axle.rotation.z = lean;
+        // Wooden wheels never sit quite straight on their axle.
+        wheels.forEach((w, i) => w.rotation.set(ride.wheels[i].turned, 0, 0.016));
+        frame.position.set(over, high + ride.lift.at, AXLE);
+        frame.rotation.set(-ride.pitch.at, 0, tip + ride.roll.at);
+        board.rattle(ride.lift.speed);
+        if (lamp.visible) {
+          const { ahead, aside } = ride.lamp;
+          lamp.position.y = HOOK + ride.lift.at;
+          swinging.rotation.set(-ahead.at, 0, aside.at);
+          // Its light stays flat on the road.
+          pool.position.set(aside.at * 0.5, 0.11 - lamp.position.y, ahead.at * 0.5);
+        }
+        wheels.forEach((w, i) => w.getWorldPosition(deeds.wheels[i]).setY(root.position.y + ride.wheels[i].at));
+
+        // He stays upright, whatever the planks under him do.
+        driver.object.rotation.z = -frame.rotation.z * 0.8;
+        driver.object.position.y = STAND[1];
+        const landed = driver.update(dt, calling, Math.abs(cart.speed), cart.turn, glad, { crouch: ride.crouch(), pitch: ride.pitch.at }, rump);
+        if (landed !== null) oxen[landed].ox.kick = 1;
+        deeds.crack = landed === null ? null : rump(new THREE.Vector3(), landed);
+        was = { ...cart };
 
         reins.forEach((rein, i) => {
           const side = i ? -1 : 1;
           root.worldToLocal(driver.fist(from));
-          root.worldToLocal(oxen[i].muzzle.getWorldPosition(to));
+          root.worldToLocal(oxen[i].ox.muzzle.getWorldPosition(to));
           to.x += side * MOUTH * Math.cos(team.rotation.y);
           to.z -= side * MOUTH * Math.sin(team.rotation.y);
           // Pulling one way tightens that rein and lets the other hang.
           hang(rein, 0.05 + Math.max(0, side * cart.turn) * 0.32);
         });
-        return landed === null ? null : rump(new THREE.Vector3(), landed);
+        return deeds;
       },
       /** Frees what belongs to this cart alone. Shapes and coats are shared. */
       dispose() {

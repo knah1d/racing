@@ -186,9 +186,10 @@ export function createDriverFactory({ models, images }: Assets) {
       ember: (out: THREE.Vector3) => ember.localToWorld(out.set(0, BIRI, 0)),
       /**
        * `urge` is the call to gallop, `pace` the speed in m/s, `turning` -1 (left) .. 1 (right), `joy` 1 for a winner at the finish.
+       * `ride` is what the planks under him do: how far they push his knees together, in metres, and how far their front is up.
        * `target` gives the place to hit on either ox. Returns which one, in the frame in which the stick lands.
        */
-      update(dt: number, urge: boolean, pace: number, turning: number, joy: number, target: (out: THREE.Vector3, ox: number) => THREE.Vector3): number | null {
+      update(dt: number, urge: boolean, pace: number, turning: number, joy: number, ride: { crouch: number; pitch: number }, target: (out: THREE.Vector3, ox: number) => THREE.Vector3): number | null {
         time += dt;
         const before = since;
         since += dt;
@@ -211,7 +212,9 @@ export function createDriverFactory({ models, images }: Assets) {
 
         const gallop = smoothstep(pace, 7.3, 9);
         const blow = since < LANDS ? smoothstep(since, BACK, LANDS) ** 1.6 : 1 - smoothstep(since, LEAVES, HOME);
-        object.rotation.x = 0.05 + gallop * 0.12 + blow * 0.2;
+        object.rotation.x = 0.05 + gallop * 0.12 + blow * 0.2 + ride.pitch * 0.8;
+        // His knees bend, at a gallop always a little. The lungi hides how.
+        object.scale.y = 1 - clamp(ride.crouch * 0.8 + gallop * 0.035, -0.02, 0.1);
         // The arm goes back first, wherever it was.
         const lift = Math.max(gallop * (0.55 + Math.sin(time * 9) * 0.12), since < LANDS ? smoothstep(since, 0, BACK) : 0);
         if (blow > 0) {

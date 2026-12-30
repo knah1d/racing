@@ -1,168 +1,221 @@
 import * as THREE from 'three';
-import { axlePosition } from '../sim/cart.ts';
-import type { Shown } from './cartModel.ts';
+import type { Deeds, Shown } from './cartModel.ts';
 
-const PUFFS = 220;
-const LIFE = 1.3;
+const { smoothstep } = THREE.MathUtils;
 
-const DROPS = 220;
+const PUFFS = 420;
+/** Small things that fly in an arc: mud, water and crumbs of earth. */
+const DROPS = 420;
+const FALL = 9.8;
+/** Where fallen drops lie: under any ground. */
+const GONE = -1.4;
 
 /** Whiffs from the drivers' biris. */
 const WHIFFS = 90;
 const LINGER = 1.6;
-const FALL = 9;
-/** Where fallen drops lie: under any ground. */
-const GONE = -1.4;
-/** What flies up beside the wheels: its colour, and the height it starts from. */
-const [MUD, WATER] = [[0x3a2615, 0.15], [0xe9dccb, -0.36]] as const;
 
-/** Dust, and splashes of mud and water, kicked up by hooves and wheels; shared by every cart. */
-export function createDust() {
-  const positions = new Float32Array(PUFFS * 3);
-  const colors = new Float32Array(PUFFS * 4);
-  const age = new Float32Array(PUFFS).fill(LIFE);
-  const drift = new Float32Array(PUFFS * 2);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+const WHITE = new THREE.Color(0xffffff);
+const [SANDY, PALE, MUDDY, EARTHY, FOAMY] = [0xe6cda3, 0xecd3aa, 0x3a2615, 0x7a5a38, 0xe9dccb].map((hex) => new THREE.Color(hex));
 
+/** Four clouds in one picture. Each is a heap of soft lumps, thinner towards its edge. */
+function clouds(): THREE.CanvasTexture {
+  const size = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
+  canvas.width = canvas.height = size;
   const c = canvas.getContext('2d')!;
-  const soft = c.createRadialGradient(32, 32, 2, 32, 32, 31);
-  soft.addColorStop(0, 'rgb(255 255 255 / 0.9)');
-  soft.addColorStop(1, 'rgb(255 255 255 / 0)');
-  c.fillStyle = soft;
-  c.fillRect(0, 0, 64, 64);
+  c.fillStyle = '#000';
+  c.fillRect(0, 0, size, size);
+  c.globalCompositeOperation = 'lighter';
+  for (let cell = 0; cell < 4; cell++) {
+    const [x0, y0] = [(cell % 2) * 128 + 64, Math.floor(cell / 2) * 128 + 64];
+    for (let i = 0; i < 46; i++) {
+      const [turn, out] = [Math.random() * 6.3, Math.sqrt(Math.random()) * 40];
+      const r = 9 + Math.random() * (52 - out) * 0.45;
+      const [x, y] = [x0 + Math.cos(turn) * out, y0 + Math.sin(turn) * out];
+      const soft = c.createRadialGradient(x, y, 0, x, y, r);
+      soft.addColorStop(0, `rgb(255 255 255 / ${0.2 + Math.random() * 0.22})`);
+      soft.addColorStop(1, 'rgb(255 255 255 / 0)');
+      c.fillStyle = soft;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+  }
+  return new THREE.CanvasTexture(canvas);
+}
 
-  const points = new THREE.Points(geometry, new THREE.PointsMaterial({
-    map: new THREE.CanvasTexture(canvas), size: 1.4, vertexColors: true, transparent: true, depthWrite: false,
-  }));
+/** Points that all have their own size in metres, and turn. Closer than `near` metres to the camera they fade away. Solid ones have an edge. */
+function specks(count: number, map: THREE.Texture, near: number, solid = false) {
+  const geometry = new THREE.BufferGeometry();
+  const list = (size: number) => {
+    const attribute = new THREE.BufferAttribute(new Float32Array(count * size), size);
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    return attribute;
+  };
+  const [position, color, shape] = [list(3), list(4), list(2)];
+  geometry.setAttribute('position', position).setAttribute('color', color).setAttribute('shape', shape);
+  const material = new THREE.PointsMaterial({ map, vertexColors: true, transparent: true, depthWrite: false, size: 1 });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec2 shape;
+        varying vec3 vCloud;`)
+      .replace('gl_PointSize = size;', 'gl_PointSize = size * shape.x * projectionMatrix[1][1];')
+      .replace('#include <logdepthbuf_vertex>', `
+        // As if it were a little closer, or the ground would cut every cloud in half.
+        vec4 closer = projectionMatrix * vec4(mvPosition.xyz * (1.0 - min(0.5, shape.x * 0.6 / max(0.1, -mvPosition.z))), 1.0);
+        gl_Position.z = closer.z / closer.w * gl_Position.w;
+        vCloud = vec3(shape.y, smoothstep(${(near * 0.35).toFixed(2)}, ${near.toFixed(2)}, -mvPosition.z), floor(fract(shape.y * 7.31) * 4.0));`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCloud;')
+      .replace('#include <map_particle_fragment>', `
+        vec2 spot = gl_PointCoord - 0.5;
+        vec2 turned = mat2(cos(vCloud.x), -sin(vCloud.x), sin(vCloud.x), cos(vCloud.x)) * spot;
+        vec2 cell = vec2(mod(vCloud.z, 2.0), floor(vCloud.z * 0.5));
+        float cloud = texture2D(map, (clamp(turned + 0.5, 0.02, 0.98) + cell) * 0.5).r;
+        diffuseColor.a *= vCloud.y * ${solid ? 'smoothstep(0.42, 0.62, cloud)' : 'cloud'};
+        // The light comes from above.
+        diffuseColor.rgb *= 1.0 - 0.42 * spot.y;`);
+  };
+  material.customProgramCacheKey = () => `specks ${near} ${solid}`;
+  const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
-  const [sandy, foamy] = [new THREE.Color(0xd9b88a), new THREE.Color(0xf4ebdd)];
-  /** 1 for a puff of spray, 0 for one of dust. */
-  const wet = new Float32Array(PUFFS);
-  let next = 0;
-  let owed = 0;
+  return { points, position, color, shape, material };
+}
 
-  const flying = new Float32Array(DROPS * 3).fill(GONE);
+/** Dust, mud, water and crumbs of earth, thrown up by hooves and wheels; shared by every cart. */
+export function createDust() {
+  const map = clouds();
+  const dust = specks(PUFFS, map, 6);
+  const puffs = Array.from({ length: PUFFS }, () => ({ age: 1, life: 1, from: 0, to: 0, thick: 0, up: 0, x: 0, z: 0, tone: SANDY }));
+  let next = 0;
+
+  const drops = specks(DROPS, map, 1.2, true);
   const speeds = new Float32Array(DROPS * 3);
-  const tones = new Float32Array(DROPS * 4);
-  const spray = new THREE.BufferGeometry();
-  spray.setAttribute('position', new THREE.BufferAttribute(flying, 3));
-  spray.setAttribute('color', new THREE.BufferAttribute(tones, 4));
-  const drops = new THREE.Points(spray, new THREE.PointsMaterial({
-    map: points.material.map, size: 0.36, vertexColors: true, transparent: true, depthWrite: false,
-  }));
-  drops.frustumCulled = false;
-  const whiffs = new Float32Array(WHIFFS * 3);
-  // Darker than the sky, lighter than the trees.
-  const greys = new Float32Array(WHIFFS * 4).fill(0.55);
+  const flying = drops.position.array;
+  flying.fill(GONE);
+  let drop = 0;
+
+  const smoke = specks(WHIFFS, map, 0.6);
   const smoked = new Float32Array(WHIFFS).fill(LINGER);
-  const haze = new THREE.BufferGeometry();
-  haze.setAttribute('position', new THREE.BufferAttribute(whiffs, 3));
-  haze.setAttribute('color', new THREE.BufferAttribute(greys, 4));
-  const smoke = new THREE.Points(haze, new THREE.PointsMaterial({
-    map: points.material.map, size: 0.17, vertexColors: true, transparent: true, depthWrite: false,
-  }));
-  smoke.frustumCulled = false;
   let whiff = 0;
 
   const object = new THREE.Group();
-  object.add(points, drops, smoke);
-  let drop = 0;
-  let splashing = 0;
-  const tone = new THREE.Color();
+  // Behind the drops, which are darker.
+  dust.points.renderOrder = 1;
+  drops.points.renderOrder = smoke.points.renderOrder = 2;
+  object.add(dust.points, drops.points, smoke.points);
+  /** What each cart still has to throw, so that it does not matter how often a second this is drawn. */
+  const owed = new WeakMap<Deeds, { trail: number; spray: number }>();
+  const any = (size: number) => (Math.random() - 0.5) * size;
+  const sun = new THREE.Color();
 
-  /** Throws mud or water up behind the wheels and hooves. */
-  function splash(cart: Shown, dt: number, [color, height]: typeof MUD | typeof WATER) {
-    splashing += dt * cart.mud * Math.abs(cart.speed) * 14;
-    tone.set(color);
-    const axle = axlePosition(cart);
-    for (; splashing >= 1; splashing--) {
-      const at = Math.random() < 0.65 ? axle : cart;
-      const side = Math.random() < 0.5 ? -0.95 : 0.95;
-      const [right, ahead] = [Math.cos(cart.cartHeading), Math.sin(cart.cartHeading)];
-      const out = side * (0.4 + Math.random() * 1.6);
-      const on = cart.speed * (0.2 + Math.random() * 0.5);
-      flying.set([at.x + right * side, height, at.z - ahead * side], drop * 3);
-      tones.set([tone.r, tone.g, tone.b, 1], drop * 4);
-      speeds.set([right * out + ahead * on, 1.5 + Math.random() * 2.6, -ahead * out + right * on], drop * 3);
-      drop = (drop + 1) % DROPS;
-    }
+  /** A cloud that grows `from` one width `to` another. */
+  function cloud(x: number, y: number, z: number, [vx, up, vz]: readonly number[], from: number, to: number, life: number, thick: number, tone: THREE.Color) {
+    dust.position.setXYZ(next, x, y, z);
+    dust.shape.setXY(next, from, Math.random() * 6.3);
+    Object.assign(puffs[next], { age: 0, life, from, to, thick, up, x: vx, z: vz, tone });
+    next = (next + 1) % PUFFS;
+  }
+  function throwDrop(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, tone: THREE.Color) {
+    flying.set([x, y, z], drop * 3);
+    speeds.set([vx, vy, vz], drop * 3);
+    drops.color.setXYZW(drop, tone.r, tone.g, tone.b, 1);
+    drops.shape.setXY(drop, size, Math.random() * 6.3);
+    drop = (drop + 1) % DROPS;
   }
 
   return {
     object,
-    /** Call once per cart per frame. More speed makes more dust, and deep sand most of all; after rain there is none. */
-    kick(cart: Shown, dt: number, damp: boolean) {
-      const wading = cart.on === 'water';
-      if (cart.mud > 0.1 && cart.on !== 'sand') splash(cart, dt, wading ? WATER : MUD);
+    /** Call once per cart per frame, with what its hooves and wheels have just done. After rain there is no dust. */
+    kick(cart: Shown, deeds: Deeds, dt: number, damp: boolean) {
       const pace = Math.abs(cart.speed);
-      if (pace < (wading ? 1 : 3) || damp || cart.on === 'planks') return;
-      owed += dt * (wading ? pace * 7 : (pace - 2) * (cart.on === 'sand' ? 3.2 + 9 * cart.mud : 3.2));
-      const axle = axlePosition(cart);
-      for (; owed >= 1; owed--) {
-        const side = Math.random() < 0.5 ? -0.95 : 0.95;
-        const i = next;
-        next = (next + 1) % PUFFS;
-        positions[i * 3] = axle.x + Math.cos(cart.cartHeading) * side + (Math.random() - 0.5) * 0.4;
-        wet[i] = Number(wading);
-        // High enough that the ground does not slice the puff in half.
-        positions[i * 3 + 1] = wading ? 0.05 : 0.6;
-        positions[i * 3 + 2] = axle.z - Math.sin(cart.cartHeading) * side + (Math.random() - 0.5) * 0.4;
-        drift[i * 2] = (Math.random() - 0.5) * 0.9;
-        drift[i * 2 + 1] = (Math.random() - 0.5) * 0.9;
-        age[i] = 0;
+      const { on = 'earth', mud } = cart;
+      const [wading, sand] = [on === 'water', on === 'sand'];
+      const [sin, cos] = [Math.sin(cart.cartHeading), Math.cos(cart.cartHeading)];
+      const wet = !sand && mud > 0.12;
+      const dusty = damp || wading || on === 'planks' ? 0 : (cart.offRoad ? 0.35 : 1) * (1 - Math.min(1, sand ? 0 : mud * 2));
+      const tone = sand ? PALE : SANDY;
+      const hurry = smoothstep(pace, 2, 11);
+
+      for (const { x, y, z } of deeds.steps) {
+        // A hoof throws the ground backwards.
+        if (dusty && pace > 1.5) {
+          const back = 0.6 + hurry * 2.2;
+          cloud(x, y + 0.1, z, [-sin * back + any(0.8), 0.5 + hurry * 0.9, -cos * back + any(0.8)], 0.3, 0.9 + hurry * 1.3, 0.7 + hurry * 0.9, (0.28 + 0.4 * hurry) * dusty, tone);
+        }
+        const crumbs = wet || wading ? 3 : hurry * dusty * Math.random() > 0.45 ? 2 : 0;
+        for (let i = 0; i < crumbs; i++) {
+          const back = 0.5 + Math.random() * pace * 0.35;
+          throwDrop(x, y + 0.08, z, -sin * back + any(1.8), 1.4 + Math.random() * (1.4 + hurry * 1.8), -cos * back + any(1.8), wading ? 0.09 : 0.05 + Math.random() * (wet ? 0.13 : 0.06), wading ? FOAMY : wet ? MUDDY : EARTHY);
+        }
       }
+
+      let debt = owed.get(deeds);
+      if (!debt) owed.set(deeds, (debt = { trail: 0, spray: 0 }));
+      debt.trail += dt * Math.max(0, pace - 2) * (sand ? 1.7 + 2.4 * mud : 1.7) * dusty;
+      debt.spray += wet || wading ? dt * mud * pace * 16 : 0;
+      for (; debt.trail >= 1; debt.trail--) {
+        const { x, y, z } = deeds.wheels[Math.random() < 0.5 ? 0 : 1];
+        // Rolls along behind the wheel for a moment, then hangs over the road.
+        cloud(x - sin * 0.4 + any(0.3), y + 0.16, z - cos * 0.4 + any(0.3), [sin * pace * 0.13 + any(0.7), 0.35 + hurry * 0.4, cos * pace * 0.13 + any(0.7)], 0.6, 1.8 + hurry * 2.6, 1.7 + hurry * 2.4, 0.24 + 0.32 * hurry, tone);
+      }
+      for (; debt.spray >= 1; debt.spray--) {
+        const side = Math.random() < 0.5 ? 0 : 1;
+        const { x, y, z } = deeds.wheels[side];
+        // The rim lifts it at the back, and lets go of it on the way up.
+        const [out, on] = [(side ? -1 : 1) * Math.random() * 1.9, pace * (Math.random() * 0.55 - 0.1)];
+        throwDrop(x - sin * 0.45, y + 0.12, z - cos * 0.45, cos * out + sin * on, 1.2 + Math.random() * (1 + pace * 0.33), -sin * out + cos * on, 0.05 + Math.random() * (wading ? 0.12 : 0.15), wading ? FOAMY : MUDDY);
+        if (wading && Math.random() < 0.25) cloud(x, y + 0.15, z, [any(1.6), 0.7, any(1.6)], 0.3, 1.1, 0.7, 0.3, FOAMY);
+      }
+      deeds.blows.forEach((force, i) => {
+        if (force < 0.22 || !dusty) return;
+        const { x, y, z } = deeds.wheels[i];
+        for (let k = 0; k < 2 + force * 4; k++) cloud(x + any(0.4), y + 0.12, z + any(0.4), [any(3), 0.4 + Math.random() * 0.7, any(3)], 0.3, 1 + force * 1.2, 0.9 + force * 0.5, 0.36 * dusty, tone);
+      });
     },
-    /** A cloud beaten out of an ox's hide. */
+    /** A cloud beaten out of an ox's hide, or out of the wood of two carts. */
     puff({ x, y, z }: THREE.Vector3) {
-      for (let i = 0; i < 3; i++) {
-        positions.set([x + (Math.random() - 0.5) * 0.3, y - 0.15, z + (Math.random() - 0.5) * 0.3], next * 3);
-        drift.set([(Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6], next * 2);
-        age[next] = LIFE * 0.35;
-        wet[next] = 0;
-        next = (next + 1) % PUFFS;
-      }
+      for (let i = 0; i < 3; i++) cloud(x + any(0.3), y - 0.15, z + any(0.3), [any(1.6), 0.5, any(1.6)], 0.4, 1.3, 0.85, 0.3, SANDY);
     },
     /** A little smoke from the end of a biri. Call often. */
     smoke({ x, y, z }: THREE.Vector3) {
-      whiffs.set([x, y, z], whiff * 3);
+      smoke.position.setXYZ(whiff, x, y, z);
       smoked[whiff] = 0;
       whiff = (whiff + 1) % WHIFFS;
     },
-    /** `breeze` is how fast the wind carries it all towards +z, in metres per second. At `night` there is little light on it. */
-    update(dt: number, breeze: number, night = false) {
-      points.material.color.setScalar(night ? 0.3 : 1);
+    /** `breeze` is how fast the wind carries it all towards +z, in metres per second. `light` has the colour of the sun, or of the moon. */
+    update(dt: number, breeze: number, light: number, night = false) {
+      sun.set(light).lerp(WHITE, 0.5);
+      dust.material.color.copy(sun).multiplyScalar(night ? 0.3 : 1);
+      drops.material.color.copy(sun).multiplyScalar(night ? 0.45 : 1);
       smoke.material.color.setScalar(night ? 0.55 : 1);
-      for (let i = 0; i < WHIFFS; i++) {
-        smoked[i] = Math.min(LINGER, smoked[i] + dt);
-        whiffs[i * 3 + 2] += breeze * dt;
-        whiffs[i * 3] += Math.sin(i * 2.4 + smoked[i] * 5) * 0.07 * dt;
-        whiffs[i * 3 + 1] += 0.34 * dt;
-        greys[i * 4 + 3] = 0.9 * (1 - smoked[i] / LINGER) ** 1.4;
-      }
-      haze.attributes.position.needsUpdate = true;
-      haze.attributes.color.needsUpdate = true;
-      for (let i = 0; i < PUFFS; i++) {
-        age[i] = Math.min(LIFE, age[i] + dt);
-        positions[i * 3] += drift[i * 2] * dt;
-        positions[i * 3 + 1] += 0.55 * dt;
-        positions[i * 3 + 2] += (drift[i * 2 + 1] + breeze) * dt;
-        const t = age[i] / LIFE;
-        const { r, g, b } = wet[i] ? foamy : sandy;
-        colors.set([r, g, b, (wet[i] ? 0.5 : 0.32) * (1 - t) ** 1.5], i * 4);
-      }
+      puffs.forEach((puff, i) => {
+        if (puff.age >= puff.life) return;
+        puff.age = Math.min(puff.life, puff.age + dt);
+        const t = puff.age / puff.life;
+        // Air stops it soon. After that only the wind moves it.
+        const slowed = Math.exp(-2.4 * dt);
+        puff.x *= slowed;
+        puff.z *= slowed;
+        puff.up = 0.16 + (puff.up - 0.16) * slowed;
+        dust.position.setXYZ(i, dust.position.getX(i) + puff.x * dt, dust.position.getY(i) + puff.up * dt, dust.position.getZ(i) + (puff.z + breeze * Math.min(1, t * 3)) * dt);
+        dust.shape.setX(i, puff.from + (puff.to - puff.from) * (1 - (1 - t) ** 2.2));
+        dust.color.setXYZW(i, puff.tone.r, puff.tone.g, puff.tone.b, puff.thick * Math.min(1, t * 9) * (1 - t) ** 1.4);
+      });
       for (let i = 0; i < DROPS * 3; i += 3) {
         // Fallen drops wait under the ground.
         if (flying[i + 1] <= GONE) continue;
         speeds[i + 1] -= FALL * dt;
         for (let k = 0; k < 3; k++) flying[i + k] += speeds[i + k] * dt;
       }
-      spray.attributes.position.needsUpdate = spray.attributes.color.needsUpdate = true;
-      geometry.attributes.position.needsUpdate = true;
-      geometry.attributes.color.needsUpdate = true;
+      for (let i = 0; i < WHIFFS; i++) {
+        smoked[i] = Math.min(LINGER, smoked[i] + dt);
+        const { position } = smoke;
+        position.setXYZ(i, position.getX(i) + Math.sin(i * 2.4 + smoked[i] * 5) * 0.07 * dt, position.getY(i) + 0.34 * dt, position.getZ(i) + breeze * dt);
+        // Darker than the sky, lighter than the trees.
+        smoke.color.setXYZW(i, 0.55, 0.55, 0.55, 1.5 * (1 - smoked[i] / LINGER) ** 1.4);
+        smoke.shape.setXY(i, 0.06 + smoked[i] * 0.05, i * 2.4);
+      }
+      for (const { position, color, shape } of [dust, drops, smoke]) position.needsUpdate = color.needsUpdate = shape.needsUpdate = true;
     },
   };
 }

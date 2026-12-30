@@ -14,7 +14,7 @@ import { groundAt } from '../sim/river.ts';
 import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
 import { createAnnouncer } from './announcer.ts';
 import { loadAssets } from './assets.ts';
-import { createCartFactory, trophyOf, type Shown, type Trophy } from './cartModel.ts';
+import { createCartFactory, trophyOf, type Deeds, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, roomNumber, type Connection, type Way } from './connection.ts';
@@ -30,6 +30,7 @@ import { createResults, NEAR, type Words } from './results.ts';
 import { createRiver } from './river.ts';
 import { wages } from './purse.ts';
 import { paintSigns } from './signs.ts';
+import { underfoot } from './rough.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
 import { digits, t, translatePage } from './text.ts';
@@ -112,7 +113,7 @@ world.scene.add(dust.object, finale.object);
 
 // Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
 // moment. They are kept, because shaders that nothing uses are thrown away.
-const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind)), createCartModel(PAINTS[0], 0, true)];
+const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind)), createCartModel(PAINTS[0], 0, 3, true)];
 for (const { object, update, sign } of samples) {
   sign('ক');
   update(createCart(ROADS[0].track), 0);
@@ -551,7 +552,8 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   const facing = view.cartHeading + wrapAngle(view.heading - view.cartHeading) * 0.6;
   cameraYaw += wrapAngle(facing - cameraYaw) * (1 - Math.exp(-4.5 * dt));
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
-  const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1) + Math.sin(performance.now() * 0.047) * 0.16 * view.jolt;
+  // The one who watches runs along beside the cart, and feels a part of what it does.
+  const jolt = thrown * 0.55 + Math.sin(performance.now() * 0.047) * 0.16 * view.jolt;
   const yaw = cameraYaw + front * mix(mix(2.45, 0.5, writing), orbit, film);
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   // From the front the cart stands in the half of the picture that the signs leave free.
@@ -575,6 +577,8 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
 /** What the player's own hands did last. */
 let own: CartInput = { ...NO_INPUT };
 const ember = new THREE.Vector3();
+/** How far the player's cart is thrown up by the road, in metres. */
+let thrown = 0;
 let puffing = 0;
 
 /** When each cart was last heard being hit, and how hard it was then. */
@@ -594,6 +598,22 @@ function feelKnock(id: string, view: CartState, mine: boolean) {
   if (mine && usingTouch()) navigator.vibrate?.(20 + 70 * view.jolt);
 }
 
+/** When each cart will next be heard at the fence. */
+const scrapes = new Map<string, number>();
+
+/** Lets the fence be heard, seen and felt, for as long as a cart scratches along it. */
+function feelFence(id: string, view: CartState, { scraping, wheels }: Deeds, mine: boolean) {
+  const now = performance.now();
+  if (!scraping) return void scrapes.delete(id);
+  const first = !scrapes.has(id);
+  if (!first && now < scrapes.get(id)!) return;
+  scrapes.set(id, now + 130 + Math.random() * 190);
+  const force = scraping * (first ? 1 : 0.55);
+  sound.scrape(view, force, mine);
+  dust.puff(ember.copy(wheels[Math.random() < 0.5 ? 0 : 1]).setY(0.7));
+  if (mine && first && usingTouch()) navigator.vibrate?.(15 + 45 * force);
+}
+
 /** What somebody has chosen to wear. Your own changes show at once. */
 const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? closet.look() : (latest?.riders.get(id)?.look ?? 0));
 
@@ -609,7 +629,7 @@ const prizeOf = (current: Prediction, id: string) =>
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, Shown>();
   const { track } = current;
-  const { heightAt, night = false } = lands[track.road] ?? {};
+  const { heightAt, rough, sunlight, night = false } = lands[track.road] ?? {};
   puffing += dt;
   const smoking = puffing > 0.11;
   if (smoking) puffing = 0;
@@ -622,7 +642,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
   for (const [id, rider] of current.riders) {
     let model = models.get(id);
     if (!model) {
-      model = createCartModel(PAINTS[rider.slot % PAINTS.length], rider.cart.kind);
+      model = createCartModel(PAINTS[rider.slot % PAINTS.length], rider.cart.kind, rider.slot);
       models.set(id, model);
       world.scene.add(model.object);
     }
@@ -640,16 +660,23 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     // Never from inside another cart.
     model.object.visible = id === current.selfId || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
     const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
-    const blow = model.update(view, dt, heightAt, calls, Number(finish !== null && current.heat.clock - finish < WAVING));
-    if (blow) {
-      sound.crack(blow);
-      dust.puff(blow);
+    const mine = id === current.selfId;
+    const deeds = model.update(view, dt, heightAt, rough && underfoot(rough, track, view), calls, Number(finish !== null && current.heat.clock - finish < WAVING));
+    if (deeds.crack) {
+      sound.crack(deeds.crack);
+      dust.puff(deeds.crack);
     }
+    deeds.steps.forEach(() => sound.hoof(id, view));
+    deeds.blows.forEach((force, i) => force && sound.thump(deeds.wheels[i], force, mine));
+    if (mine && deeds.air && (deeds.tired > 0.1 || view.speed > 6)) sound.breathe(deeds.air > 0, deeds.tired);
+    feelFence(id, view, deeds, mine);
+    view.shaking = deeds.shaking;
+    if (mine) thrown = deeds.bounce;
     if (smoking) dust.smoke(model.ember(ember));
-    dust.kick(view, dt, !!track.mud);
-    if (!paused) feelKnock(id, view, id === current.selfId);
+    dust.kick(view, deeds, dt, !!track.mud);
+    if (!paused) feelKnock(id, view, mine);
   }
-  dust.update(dt, track.bank ? BREEZE : 0, night);
+  dust.update(dt, track.bank ? BREEZE : 0, sunlight?.color ?? 0xffffff, night);
   lands[track.road]?.serve?.([...views.values()], dt);
   return views;
 }
@@ -668,10 +695,11 @@ function drawGhost(current: Prediction, own: CartState, t: number, dt: number, p
     ghostModel = null;
   }
   if (!ghost || left <= 0) return null;
-  if (!ghostModel) world.scene.add((ghostModel = createCartModel(PAINTS[0], ghost.kind, true)).object);
+  if (!ghostModel) world.scene.add((ghostModel = createCartModel(PAINTS[0], ghost.kind, 3, true)).object);
   const view = haunt(ghost, current.track, clock);
   if (paused) view.speed = 0;
-  ghostModel.update(view, dt, lands[current.track.road]?.heightAt);
+  const { heightAt, rough } = lands[current.track.road] ?? {};
+  ghostModel.update(view, dt, heightAt, rough && underfoot(rough, current.track, view));
   // Right around the player it would only be in the way.
   const near = Math.hypot(view.x - own.x, view.z - own.z);
   ghostModel.fade(Math.min(1, left) * Math.min(1, Math.max(0.3, (near - 2) / 5)));

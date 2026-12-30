@@ -1,5 +1,6 @@
 import { WIND } from '../sim/river.ts';
 import type { Shown } from './cartModel.ts';
+import { hoofbeat, huff, rattle } from './timber.ts';
 import type { Place, Places } from './village.ts';
 
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
@@ -18,13 +19,25 @@ type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
 
 const WHEEL_TURN = 4.9;
+/** How many different ones of each noise there are, so that no two in a row are the same. */
+const MADE = { hoof: 6, wood: 5, out: 3, in: 3 } as const;
+type Made = keyof typeof MADE;
+/** Samples per second. Nothing in them is higher than half of that. */
+const MADE_RATE = 24000;
 const HEARING = 45;
 /** How loud the loudspeakers are, over everything on the road. */
 const MIKE = 1.15;
 const between = (from: number, to: number) => from + Math.random() * (to - from);
 
+/** What a cart's hooves are heard through. One for each cart, because of every hoof there is a new sound to start. */
+interface Strip {
+  tone: BiquadFilterNode;
+  gain: GainNode;
+  pan: StereoPannerNode;
+}
+
 interface Steps {
-  hoof: number;
+  strip: Strip;
   wheel: number;
   lap: number;
   winded: boolean;
@@ -61,6 +74,9 @@ export function createSound() {
   let rumbleTone: BiquadFilterNode;
   let noise: AudioBuffer;
   let hiss: AudioBuffer;
+  /** Wind in the ears, from the player's own speed. */
+  let rush: GainNode;
+  const made = new Map<Made, AudioBuffer[]>();
   const sounds = new Map<Name, AudioBuffer>();
   const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
@@ -103,6 +119,26 @@ export function createSound() {
     rumble.gain.value = 0;
     source.connect(rumbleTone).connect(rumble).connect(around);
     source.start();
+    const air = c.createBiquadFilter();
+    [air.type, air.frequency.value, air.Q.value] = ['bandpass', 620, 0.4];
+    rush = c.createGain();
+    rush.gain.value = 0;
+    source.connect(air).connect(rush).connect(around);
+
+    const make = { hoof: hoofbeat, wood: rattle, out: (rate: number, random: () => number) => huff(rate, random, true), in: (rate: number, random: () => number) => huff(rate, random, false) };
+    const queue = (Object.entries(MADE) as [Made, number][]).flatMap(([name, count]) => Array<Made>(count).fill(name));
+    // One after the other, or the first touch would stop a slow phone for a moment.
+    const next = () => {
+      const name = queue.shift();
+      if (!name) return;
+      const samples = make[name](MADE_RATE, Math.random);
+      const buffer = c.createBuffer(1, samples.length, MADE_RATE);
+      buffer.getChannelData(0).set(samples);
+      if (name === 'hoof') blend(buffer);
+      made.set(name, [...(made.get(name) ?? []), buffer]);
+      setTimeout(next, 30);
+    };
+    next();
 
     for (const name of files.keys()) decode(c, name);
   }
@@ -110,6 +146,7 @@ export function createSound() {
   function decode(c: AudioContext, name: Name) {
     files.get(name)!.then((bytes) => c.decodeAudioData(bytes)).then((buffer) => {
       sounds.set(name, buffer);
+      if (name === 'hooves') made.get('hoof')?.forEach(blend);
       if (!(name in LOOPS)) return;
       const player = c.createBufferSource();
       player.buffer = buffer;
@@ -123,6 +160,24 @@ export function createSound() {
       player.start(0, LEAD);
       loops.set(name as Loop, { gain, pan });
     }).catch((error) => console.error('Missing sound', name, error));
+  }
+
+  /** Lays a recorded hoof, slowed down to the weight of an ox, over a made one. */
+  function blend(hoof: AudioBuffer) {
+    const recorded = sounds.get('hooves');
+    if (!recorded) return;
+    const from = recorded.getChannelData(0);
+    const [count, length] = SETS.hooves;
+    const start = Math.floor(Math.random() * count) * length * recorded.sampleRate;
+    const step = (0.65 * recorded.sampleRate) / MADE_RATE;
+    hoof.getChannelData(0).forEach((_, i, all) => (all[i] += 0.42 * (from[Math.floor(start + i * step)] ?? 0)));
+  }
+
+  function lay(c: AudioContext): Strip {
+    const [tone, gain, pan] = [c.createBiquadFilter(), c.createGain(), c.createStereoPanner()];
+    tone.type = 'lowpass';
+    tone.connect(gain).connect(pan).connect(around);
+    return { tone, gain, pan };
   }
 
   /** Browsers allow sound only after a touch or key press, and may stop it again later. */
@@ -155,6 +210,23 @@ export function createSound() {
       // MP3 files start with a few hundredths of silence.
       source.start(0, Math.floor(Math.random() * count) * length, length);
     } else source.start();
+  }
+  /** Starts one of the noises that were made at the start. Whoever calls it leads it on. */
+  function start(name: Made, rate: number) {
+    const source = context!.createBufferSource();
+    const list = made.get(name) ?? [];
+    source.buffer = list[Math.floor(Math.random() * list.length)] ?? null;
+    source.playbackRate.value = rate;
+    source.start();
+    return source;
+  }
+  function sound(name: Made, gain: number, pan: number, rate: number) {
+    if (gain < 0.01 || context?.state !== 'running') return;
+    const loudness = context.createGain();
+    loudness.gain.value = gain;
+    const side = context.createStereoPanner();
+    side.pan.value = Math.min(1, Math.max(-1, pan));
+    start(name, rate).connect(loudness).connect(side).connect(around);
   }
   const moo = (gain: number, pan = 0, rate = 1) =>
     play((['moo1', 'moo2', 'moo3'] as const)[Math.floor(Math.random() * 3)], gain, pan, rate * between(0.86, 1));
@@ -333,6 +405,39 @@ export function createSound() {
       skin.start(now);
       skin.stop(now + 0.15);
     },
+    /** A hoof of this cart has just come down. */
+    hoof(id: string, cart: Shown) {
+      const strip = steps.get(id)?.strip;
+      if (!strip || context?.state !== 'running') return;
+      const [loud, pan] = [strip.gain.gain.value, strip.pan.pan.value];
+      // Far away they all run into one.
+      if (loud < 0.02) return;
+      if (cart.on === 'water' && cart.mud > 0.3) play('wade', 1.1 * loud, pan, between(0.75, 1.05));
+      else if (cart.on === 'planks') play('hooves', 1.4 * loud, pan, between(0.8, 1));
+      else {
+        start('hoof', between(0.85, 1.15)).connect(strip.tone);
+        if (cart.on === 'earth' && cart.mud > 0.3) squelch(0.9 * loud, pan, between(0.12, 0.2));
+      }
+    },
+    /** A wheel that has just hit something. Light knocks are only part of the rumble. */
+    thump(at: { x: number; z: number }, force: number, mine: boolean) {
+      const { near, pan } = from(at, 7);
+      const loud = (mine ? 1 : near) * force;
+      if (loud < 0.08) return;
+      sound('wood', 0.75 * loud, pan * 0.7, between(0.7, 0.85) + 0.25 * force);
+      if (force > 0.5) play('creaks', 0.4 * loud, pan, between(0.6, 0.8));
+    },
+    /** The player's own oxen breathe. `tired` 0..1. */
+    breathe(out: boolean, tired: number) {
+      sound(out ? 'out' : 'in', (out ? 0.1 : 0.05) + (out ? 0.24 : 0.14) * tired, between(-0.25, 0.25), between(0.9, 1.1));
+    },
+    /** A cart along the fence: bamboo that bends and scratches. */
+    scrape(at: { x: number; z: number }, force: number, mine: boolean) {
+      const { near, pan } = from(at, 7);
+      const loud = (mine ? 1 : near) * force;
+      sound('wood', 0.5 * loud, pan, between(1.15, 1.5));
+      play('creaks', 0.45 * loud, pan, between(0.9, 1.25));
+    },
     /** Two carts knocking together: wood on wood, a deep thud, and now and then an ox that minds. */
     clash(at: { x: number; z: number }, force: number) {
       if (context?.state !== 'running') return;
@@ -405,7 +510,9 @@ export function createSound() {
 
       const pace = Math.abs(self.speed);
       // Bamboo rattles, sand and water swallow the noise of wheels.
-      ease(rumble.gain, Math.min(1, pace / 12) * (self.on === 'planks' ? 1 : river ? 0.34 : self.offRoad ? 0.75 : 0.5));
+      const rough = 0.75 + Math.min(1, (self.shaking ?? 0) * 1.6);
+      ease(rumble.gain, Math.min(1, pace / 12) * (self.on === 'planks' ? 1 : river ? 0.34 : self.offRoad ? 0.6 : 0.42) * rough, 0.06);
+      ease(rush.gain, 0.34 * Math.min(1, pace / 12) ** 2);
       ease(rumbleTone.frequency, (90 + pace * 26) * (1 - 0.5 * self.mud));
       const hear = (name: Loop, gain: number, pan = 0) => {
         const loop = loops.get(name);
@@ -440,10 +547,14 @@ export function createSound() {
       const shore = gather(places.shores ?? [], 13);
       hear('water', Math.min(0.8, shore.total * 0.75) * (1 - hushed), shore.pan);
 
-      for (const id of steps.keys()) if (!all.some(([other]) => other === id)) steps.delete(id);
+      for (const [id, { strip }] of steps) {
+        if (all.some(([other]) => other === id)) continue;
+        strip.pan.disconnect();
+        steps.delete(id);
+      }
       for (const [id, cart] of all) {
         let step = steps.get(id);
-        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded, deep: false, ate: cart.ate }));
+        if (!step) steps.set(id, (step = { strip: lay(context), wheel: 0, lap: cart.lap, winded: cart.winded, deep: false, ate: cart.ate }));
         const mine = id === selfId;
         const { near, pan, distance } = mine ? { near: 1, pan: 0, distance: 0 } : from(cart, 9);
         const speed = Math.abs(cart.speed);
@@ -458,21 +569,15 @@ export function createSound() {
         if (!step.deep && muddy) squelch(0.9 * near, pan, 0.45);
         if (!step.deep && wading) play('splash', 0.75 * near, pan, between(0.85, 1));
         step.deep = muddy || wading;
+        const { strip } = step;
+        const soft = cart.on === 'sand' ? 0.6 : 1 - 0.5 * cart.mud;
+        strip.gain.gain.value = distance > HEARING ? 0 : 0.36 * near * soft * (0.35 + 0.65 * Math.min(1, speed / 12));
+        strip.pan.pan.value = Math.min(1, Math.max(-1, pan));
+        // Sand and grass swallow everything but the thump.
+        strip.tone.frequency.value = cart.on === 'sand' || cart.offRoad ? 420 : 9000;
         if (distance > HEARING || speed < 0.3) continue;
 
-        // The same stride as the drawn oxen: four hoof beats each time, two of them per ox.
-        const strides = speed < 2.3 ? Math.max(0.35, speed / 1.2 / 0.92) : (1 + Math.max(0, speed - 3.3) * 0.13) / 0.63;
-        step.hoof += dt * strides * 4;
         step.wheel += (dt * speed) / WHEEL_TURN;
-        if (step.hoof >= 1) {
-          step.hoof %= 1;
-          const weight = 0.1 + 0.2 * Math.min(1, speed / 12);
-          const planks = cart.on === 'planks';
-          const loud = planks ? 1.9 : cart.on === 'sand' ? 0.6 : 1;
-          if (wading) play('wade', 0.42 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.75, 1.05));
-          else play('hooves', weight * loud * near * between(0.6, 1), pan + between(-0.15, 0.15), planks ? between(0.8, 1) : between(0.55, 0.75));
-          if (muddy) squelch(0.4 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.12, 0.2));
-        }
         if (step.wheel >= 0.5) {
           step.wheel %= 0.5;
           if (Math.random() < 0.75) play('creaks', (cart.on === 'planks' ? 0.6 : 0.2) * near * between(0.4, 1), pan, between(0.6, 0.95));

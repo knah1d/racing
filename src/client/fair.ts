@@ -7,7 +7,8 @@ import {
 import { card, scatter, type Spot } from './scenery.ts';
 import { bar, merge, model } from './shapes.ts';
 import { BAMBOO, createAudience, crowd, solid, tinHome, type Place } from './village.ts';
-import { addRoad, addStart, FENCE_GAP, middle, placesBeside, seeded, type Land } from './world.ts';
+import { createRough } from './rough.ts';
+import { addRoad, addStart, FENCE_GAP, gateSide, middle, placesBeside, seeded, type Land } from './world.ts';
 
 const HAZE = 0x221e2e;
 /** The moon in the picture of the sky. Its light comes from higher, or shadows would be too long. */
@@ -77,8 +78,9 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   const boards = createBoards();
 
   addGround(object, track, images);
-  const fence = addRoad(object, track, images);
-  addStart(object, track);
+  const rough = createRough(track, seeded(79));
+  const fence = addRoad(object, track, images, rough);
+  addStart(object, track, rough);
 
   // What can be seen from afar.
   const facing = (x: number, z: number, atX: number, atZ: number) => Math.atan2(atX - x, atZ - z);
@@ -130,7 +132,7 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   }
   // The start is the best lit of all. Its gate has bulbs of its own.
   for (const along of [-9, -1]) lamps.pool(beside(along, 0).x, beside(along, 0).z, 0xffc890, 12, 0.5);
-  const [gateLeft, gateRight] = [-1, 1].map((side) => beside(0, side * (track.halfWidth + 0.9)));
+  const [gateLeft, gateRight] = [-1, 1].map((side) => beside(0, side * gateSide(track)));
   for (const height of [4.35, 6.1]) lamps.string([gateLeft.x, height, gateLeft.z], [gateRight.x, height, gateRight.z], 0, 0.4, GLOWS, true);
   // Where oxen are fed, tube lights show it from afar.
   const feeders = createFeeders(treats, beside, clear);
@@ -246,7 +248,7 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   ];
 
   return {
-    object, patches, night: true,
+    object, patches, rough, night: true,
     places: { crowds: audience.crowds, drums: [...audience.drums, { ...place(GREAT.stage), size: 1.2 }], herds: [], homes: [], pans, horns: calls },
     sky, turn: MOON_WAY - Math.PI / 2, haze: HAZE, sun: MOON,
     sunlight: { color: 0xa8bcf0, intensity: 0.9 },

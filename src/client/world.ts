@@ -3,6 +3,7 @@ import type { CartState } from '../sim/cart.ts';
 import type { Patch } from '../sim/mud.ts';
 import { locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
+import { acrossPattern, createRough, HEIGHT, SLOPE, type Rough } from './rough.ts';
 import { card, leafy, scatter, stir, type CardLook, type Spot } from './scenery.ts';
 import { bar, model } from './shapes.ts';
 import { t } from './text.ts';
@@ -36,6 +37,8 @@ export interface Land {
   setMud?: (mud?: readonly Patch[]) => void;
   /** How high the ground is that carts go on. The village is flat. */
   heightAt?: (x: number, z: number) => number;
+  /** How uneven it is on top of that. */
+  rough: Rough;
   /** Night has fallen: carts light their lanterns. */
   night?: boolean;
   /** Feeds the oxen. Call once per frame with what is shown of the carts. */
@@ -144,7 +147,7 @@ function addGround(scene: THREE.Object3D, images: Assets['images']): void {
   scene.add(ground);
 }
 
-export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['images']): Patches {
+export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['images'], rough: Rough): Patches {
   const { halfWidth: w, wallDistance: wall, samples } = track;
   const n = samples.length;
   const random = seeded(11);
@@ -158,45 +161,47 @@ export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['ima
   const reach = w + 1.6;
   const tile = 3.2;
   const laps = Math.round(track.length / tile);
-  const positions = new Float32Array((n + 1) * 2 * 3);
-  const uvs = new Float32Array((n + 1) * 2 * 2);
-  const index: number[] = [];
+  const [positions, uvs, index]: number[][] = [[], [], []];
   for (let i = 0; i <= n; i++) {
     const s = samples[i % n];
-    [-reach, reach].forEach((d, k) => {
-      positions.set([s.x - s.tz * d, 0, s.z + s.tx * d], (i * 2 + k) * 3);
-      uvs.set([d / tile, (i / n) * laps], (i * 2 + k) * 2);
+    const along = (i / n) * track.length;
+    const row = rough.points(along, reach);
+    row.forEach((d, k) => {
+      const inside = Math.min(1, (reach - Math.abs(d)) / 1.2);
+      positions.push(s.x - s.tz * d, Math.max(-0.02, rough.at(along, d)) * inside, s.z + s.tx * d);
+      uvs.push(d / tile, (i / n) * laps);
+      const [a, b] = [i * row.length + k, (i + 1) * row.length + k];
+      if (i < n && k + 1 < row.length) index.push(a, a + 1, b + 1, a, b + 1, b);
     });
-    if (i < n) index.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
   }
   const strip = new THREE.BufferGeometry();
-  strip.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  strip.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  strip.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  strip.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  // The light on the ruts comes from the picture of them, which is finer.
+  strip.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, i) => Number(i % 3 === 1)), 3));
   strip.setIndex(index);
-  strip.computeVertexNormals();
   const dirt = new THREE.MeshStandardMaterial({
     map: images.road, normalMap: images['road-normal'], roughness: 1, transparent: true, depthWrite: false,
   });
+  const unevenness = { value: rough.picture() };
   dirt.onBeforeCompile = (shader) => {
     shader.uniforms.damp = damp;
-    shader.fragmentShader = `uniform float damp;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `#include <map_fragment>
+    shader.uniforms.unevenness = unevenness;
+    shader.fragmentShader = `uniform float damp;\nuniform sampler2D unevenness;\nvec3 uneven;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float across = vMapUv.x * ${tile.toFixed(2)};
         float along = vMapUv.y * ${((Math.PI * 2) / laps).toFixed(6)};
         float grain = diffuseColor.g;
-        float wander = 0.12 * sin(along * 61.0) + 0.09 * sin(along * 97.0 + 2.0);
-        // Ruts worn by years of cart wheels.
-        float ruts = 0.0;
-        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across - wander + 2.75));
-        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across - wander + 0.95));
-        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across + wander - 0.95));
-        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across + wander - 2.75));
-        diffuseColor.rgb *= 1.0 - (0.27 + 0.2 * damp) * ruts;
+        // Slopes and height, as the wheels feel them.
+        uneven = (texture2D(unevenness, vec2(${acrossPattern('across')}, vMapUv.y * ${(track.length / laps / rough.tile).toFixed(6)})).xyz - 0.502) * 2.008;
+        // Ruts and hollows stay darker, and what stands out is worn pale.
+        diffuseColor.rgb *= 1.0 - (0.34 + 0.24 * damp) * clamp(uneven.z * ${(-HEIGHT / 0.055).toFixed(2)}, -0.25, 1.0);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.68, 0.64), damp);
         diffuseColor.rgb *= 0.94 + 0.1 * sin(along * 43.0 + across * 0.6);
         float edge = ${w.toFixed(2)} + 0.25 * sin(along * 151.0) + 0.3 * sin(along * 67.0 + sign(across) * 2.0);
         diffuseColor.a = 1.0 - smoothstep(-0.7, 0.9, abs(across) - edge + (0.42 - grain) * 3.0);
-      }`);
+      }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      normal = normalize(normal - (tbn[0] * uneven.x + tbn[1] * uneven.y) * ${SLOPE.toFixed(2)});`);
   };
   const road = new THREE.Mesh(strip, dirt);
   // The mud goes on top of it.
@@ -290,23 +295,37 @@ function addMud(scene: THREE.Object3D, track: Track, images: Assets['images']) {
   };
 }
 
-export function addStart(scene: THREE.Object3D, track: Track): void {
+/** How far the posts of the start gate are from the middle. On a narrow road they would stand between a waiting cart and the camera. */
+export const gateSide = (track: Track) => Math.max(track.halfWidth + 0.9, 5.3);
+
+export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): void {
   const s = track.samples[0];
   const group = new THREE.Group();
   group.position.set(s.x, 0, s.z);
   group.rotation.y = Math.atan2(s.tx, s.tz);
 
-  const line = new THREE.Mesh(
-    new THREE.PlaneGeometry(track.halfWidth * 2, 0.5),
-    new THREE.MeshStandardMaterial({ color: 0xf6efe0, roughness: 1 }),
-  );
-  line.rotation.x = -Math.PI / 2;
-  line.position.y = 0.07;
+  // Lime powder, poured by hand over ruts and lumps.
+  const lime = canvasTexture(1024, 64, (c) => {
+    const random = seeded(5);
+    c.fillStyle = 'rgb(255 255 255 / 0.5)';
+    for (let i = 0; i < 5200; i++) {
+      const across = (random() + random() + random()) / 3;
+      c.beginPath();
+      c.arc(random() * 1024, across * 64, 1 + random() * 3.2, 0, Math.PI * 2);
+      c.fill();
+    }
+  });
+  const strip = new THREE.PlaneGeometry(track.halfWidth * 2, 0.62, 64, 4).rotateX(-Math.PI / 2);
+  const { position } = strip.attributes;
+  for (let i = 0; i < position.count; i++) position.setY(i, (rough?.at(position.getZ(i), -position.getX(i)) ?? 0) + 0.015);
+  const line = new THREE.Mesh(strip, new THREE.MeshStandardMaterial({
+    map: lime, color: 0xf6efe0, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  }));
   line.receiveShadow = true;
   group.add(line);
 
   // A bamboo gate with a cloth banner.
-  const side = track.halfWidth + 0.9;
+  const side = gateSide(track);
   group.add(model([-1, 1].flatMap((k) => [
     bar([k * side, 0, 0], [k * side, 6, 0], 0.09, 0xb98a42, 0.07),
     bar([k * (side + 0.5), 0, 0], [k * side, 3, 0], 0.06, 0x9a7236),
@@ -554,19 +573,20 @@ export function createVillage(track: Track, assets: Assets): Land {
   const clear = track.wallDistance + FENCE_GAP;
   const homes = yards(track);
   addGround(object, images);
-  addStart(object, track);
+  const rough = createRough(track, seeded(77));
+  addStart(object, track, rough);
   const setMud = addMud(object, track, images);
   setMud();
   const people = addPeople(object, track, clear, homes, assets, seeded);
   const patches = [
     ...people.patches,
-    ...addRoad(object, track, images),
+    ...addRoad(object, track, images, rough),
     ...addFields(object, track, clear, homes, images),
     ...addVerges(object, track, images),
     ...addVillage(object, track, clear, homes, assets),
   ];
   return {
-    object, patches, places: people.places, setMud,
+    object, patches, places: people.places, setMud, rough,
     sky: images.sky, turn: SKY_TURN, haze: HAZE, sun: SUN,
     sunlight: { color: 0xffdcae, intensity: 3.6 },
     daylight: { color: 0xc3d8ee, ground: 0xa58a5c, intensity: 1.9 },

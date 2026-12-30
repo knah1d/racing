@@ -74,11 +74,12 @@ export function glow(bulbs: Bulb[]): THREE.Points {
   return new THREE.Points(geometry, burning);
 }
 
-/** The storm lantern that hangs behind a cart at night, and the light it throws on the road. Its middle is where the handle is tied. */
+/** The storm lantern that hangs behind a cart at night, and the light it throws on the road. Its middle is where the handle is tied, and where the `lamp` in it swings. */
 export function createLantern(): THREE.Object3D {
   const lantern = model([
     disc([0, -0.5, 0], 0.1, 0.09, 0x9c2f24, 0.085), disc([0, -0.17, 0], 0.075, 0.07, 0x9c2f24, 0.04), disc([0, -0.33, 0], 0.062, 0.24, 0xffc871, 0.05),
     ...[-0.095, 0.095].map((x) => bar([x, -0.47, 0], [x * 0.75, -0.14, 0], 0.01, STEEL)), ring([0, -0.09, 0], 0.09, 0.008, STEEL),
+    bar([0, 0, 0], [0, 0.16, 0], 0.008, 0xb9a27a),
   ]);
   const light = canvasTexture(128, 128, (c) => {
     const soft = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -92,8 +93,10 @@ export function createLantern(): THREE.Object3D {
   );
   pool.name = 'pool';
   const flame = glow([{ at: [0, -0.33, 0], color: 0xffa040, size: 1.5 }]);
-  const group = new THREE.Group();
-  group.add(lantern, flame, pool);
+  const [group, lamp] = [new THREE.Group(), new THREE.Group()];
+  lamp.name = 'lamp';
+  lamp.add(lantern, flame);
+  group.add(lamp, pool);
   return group;
 }
 
