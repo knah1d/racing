@@ -14,6 +14,8 @@ export interface TrackSample {
 }
 
 export interface Track {
+  /** Which of the ROADS it is. */
+  road: number;
   samples: TrackSample[];
   /** Distance between neighbouring samples, in metres. */
   spacing: number;
@@ -24,6 +26,8 @@ export interface Track {
   wallDistance: number;
   /** Left out when the road is dry. */
   mud?: readonly Patch[];
+  /** Crosses a river bank, with all that river.ts says about sand, water and wind. */
+  bank?: boolean;
 }
 
 export interface TrackPosition {
@@ -40,18 +44,21 @@ export interface TrackPosition {
 
 type Point = readonly [x: number, z: number];
 
-const SCALE = 0.56;
-const CONTROL_POINTS: Point[] = [
+const VILLAGE: Point[] = [
   [0, -80], [0, 20], [0, 120], [35, 200], [110, 225], [165, 170], [150, 95],
   [190, 35], [265, 40], [315, -20], [290, -100], [215, -130], [160, -190],
   [80, -215], [15, -165],
+];
+const RIVER: Point[] = [
+  [0, -20], [0, 70], [8, 165], [42, 245], [105, 275], [165, 240], [180, 165],
+  [158, 85], [172, 0], [190, -85], [158, -155], [95, -175], [38, -150], [6, -90],
 ];
 
 function catmullRom(a: number, b: number, c: number, d: number, t: number): number {
   return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
 }
 
-function buildTrack(control: Point[], halfWidth: number, wallDistance: number, targetSpacing: number): Track {
+function buildTrack(road: number, control: Point[], scale: number, halfWidth: number, wallDistance: number, targetSpacing: number): Track {
   const at = (i: number) => control[(i + control.length) % control.length];
   const dense: Point[] = [];
   const STEPS = 200;
@@ -60,8 +67,8 @@ function buildTrack(control: Point[], halfWidth: number, wallDistance: number, t
     for (let s = 0; s < STEPS; s++) {
       const t = s / STEPS;
       dense.push([
-        catmullRom(a[0], b[0], c[0], d[0], t) * SCALE,
-        catmullRom(a[1], b[1], c[1], d[1], t) * SCALE,
+        catmullRom(a[0], b[0], c[0], d[0], t) * scale,
+        catmullRom(a[1], b[1], c[1], d[1], t) * scale,
       ]);
     }
   }
@@ -94,7 +101,7 @@ function buildTrack(control: Point[], halfWidth: number, wallDistance: number, t
     const turn = wrapAngle(Math.atan2(next[0] - x, next[1] - z) - Math.atan2(x - prev[0], z - prev[1]));
     return { x, z, tx: dx / len, tz: dz / len, curvature: turn / spacing };
   });
-  return { samples, spacing, length, halfWidth, wallDistance };
+  return { road, samples, spacing, length, halfWidth, wallDistance };
 }
 
 export function wrapAngle(a: number): number {
@@ -145,4 +152,11 @@ export function locate(track: Track, x: number, z: number): TrackPosition {
   };
 }
 
-export const track = buildTrack(CONTROL_POINTS, 4.5, 8.5, 1.5);
+/** The village road. */
+export const track = buildTrack(0, VILLAGE, 0.56, 4.5, 8.5, 1.5);
+
+/** The roads to choose from. */
+export const ROADS: readonly { name: string; trait: string; track: Track }[] = [
+  { name: 'গ্রামের রাস্তা', trait: 'বাঁক বেশি, কখনো কাদা', track },
+  { name: 'নদীর চর', trait: 'নরম বালি, সাঁকো, হাওয়া', track: { ...buildTrack(1, RIVER, 0.92, 7, 13, 1.5), bank: true } },
+];

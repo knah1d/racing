@@ -22,9 +22,9 @@ function shove(attacker: number, victim: number) {
   let [moved, slowest] = [0, 9];
   for (let i = 0; i < 90; i++) {
     stepCart(a, { ...GALLOP, steer: i < 30 ? 0.6 : 0 }, track);
-    stepCart(b, autopilot(b, 'never', { side: 0.6, effort: 1 }), track);
+    stepCart(b, autopilot(track, b, 'never', { side: 0.6, effort: 1 }), track);
     meet([a, b]);
-    moved = Math.max(moved, place(b).side - 0.6);
+    moved = Math.max(moved, place(track, b).side - 0.6);
     slowest = Math.min(slowest, b.speed);
   }
   return { moved, slowest };
@@ -58,7 +58,7 @@ test('carts never end up inside each other', () => {
   const carts = [onRoad(12, -1.5, 10), onRoad(12, 1.5, 10, 1), onRoad(20, 0, 7, 2), onRoad(28, 0.2, 7, 3)];
   let closest = Infinity;
   for (let i = 0; i < 40 * TICK_RATE; i++) {
-    for (const cart of carts) stepCart(cart, autopilot(cart), track);
+    for (const cart of carts) stepCart(cart, autopilot(track, cart), track);
     meet(carts);
     for (const [k, a] of carts.entries()) for (const b of carts.slice(k + 1)) closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
     for (const cart of carts) assert.ok([cart.x, cart.z, cart.speed, cart.cartSpin].every(Number.isFinite));
@@ -87,7 +87,7 @@ test('whoever drives the wrong way, or is already home, is in nobody\u2019s way'
 test('oxen tire more slowly close behind another cart', () => {
   const [lead, close, far] = [onRoad(40, 0, 10), onRoad(31, 0, 10), onRoad(12, 0, 10)];
   for (let i = 0; i < 2 * TICK_RATE; i++) {
-    for (const cart of [lead, close, far]) stepCart(cart, { ...autopilot(cart), urge: true }, track);
+    for (const cart of [lead, close, far]) stepCart(cart, { ...autopilot(track, cart), urge: true }, track);
     meet([lead, close, far]);
   }
   assert.ok(close.shelter > 0.9 && lead.shelter === 0 && far.shelter === 0, `${[lead, close, far].map((c) => c.shelter)}`);

@@ -3,16 +3,16 @@
 import { createCart, KINDS, TICK_RATE, TUNING, type CartState } from './cart.ts';
 import { progress } from './heat.ts';
 import { TOP_LEVEL } from './rivals.ts';
-import { locate, wrapAngle, type Track } from './track.ts';
+import { locate, ROADS, wrapAngle, type Track } from './track.ts';
 
-/** Count this up whenever the road or the letters change: old ghosts would drive through the fields. */
-const VERSION = 1;
+/** What a ghost on each of the ROADS starts with. Take a new number whenever that road or the letters change: old ghosts would drive through the fields. */
+const VERSIONS = [1, 2] as const;
 /** Ticks between two marks of the lap. */
 const EVERY = 45;
 /** Metres covered between two marks, at the least and at the most. */
 const STEP = [-1.5, 11.5] as const;
-/** Metres right of the middle of the road. */
-const SIDE = [-9, 9] as const;
+/** Metres right of the middle of each road. */
+const SIDES = [[-9, 9], [-13.5, 13.5]] as const;
 /** The race a ghost comes from may take this long, in ticks: less is impossible, more is not worth sending. */
 const SHORTEST = 60 * TICK_RATE;
 const LONGEST = 5 * 60 * TICK_RATE;
@@ -22,6 +22,8 @@ const NAME_BYTES = 90;
 
 /** What makes two races the same. */
 export interface Setting {
+  /** Which of the ROADS it is on. */
+  road: number;
   /** How good the computer's drivers are. */
   level: number;
   /** Decides their form of the day. */
@@ -130,11 +132,11 @@ const checksum = (bytes: Uint8Array) => bytes.reduce((sum, byte) => (sum * 31 + 
 const HEAD = 14;
 
 /** Packs a ghost into letters that every chat app leaves alone in a link. */
-export function encodeGhost({ level, form, mud, kind, time, name, marks }: Ghost): string {
+export function encodeGhost({ road, level, form, mud, kind, time, name, marks }: Ghost): string {
   const letters = new TextEncoder().encode(name);
   const bytes = new Uint8Array(HEAD + letters.length + marks.length * 2 + 2);
   const view = new DataView(bytes.buffer);
-  view.setUint8(0, VERSION);
+  view.setUint8(0, VERSIONS[road]);
   view.setUint8(1, kind);
   view.setUint8(2, level);
   view.setUint16(3, form);
@@ -150,7 +152,7 @@ export function encodeGhost({ level, form, mud, kind, time, name, marks }: Ghost
     const step = toByte(i ? mark.metres - metres : 0, STEP);
     if (i) metres += fromByte(step, STEP);
     bytes[at++] = step;
-    bytes[at++] = toByte(mark.side, SIDE);
+    bytes[at++] = toByte(mark.side, SIDES[road]);
   });
   view.setUint16(at, checksum(bytes.subarray(0, at)));
   // Chat apps read some signs as the end of a link, or as italics.
@@ -158,17 +160,20 @@ export function encodeGhost({ level, form, mud, kind, time, name, marks }: Ghost
 }
 
 /** Reads a ghost back, or gives null for anything else: the letters come from strangers. */
-export function decodeGhost(letters: string, track: Track): Ghost | null {
+export function decodeGhost(letters: string): Ghost | null {
   if (letters.length > 1600 || !/^[A-Za-z0-9.-]+g$/.test(letters)) return null;
   let bytes: Uint8Array;
   let name: string;
   try {
     bytes = Uint8Array.from(atob(letters.slice(0, -1).replaceAll('-', '+').replaceAll('.', '/')), (c) => c.charCodeAt(0));
-    if (bytes.length < HEAD + 2 || bytes[0] !== VERSION || bytes[13] > NAME_BYTES) return null;
+    if (bytes.length < HEAD + 2 || bytes[13] > NAME_BYTES) return null;
     name = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(HEAD, HEAD + bytes[13]));
   } catch {
     return null;
   }
+  const road = VERSIONS.findIndex((version) => version === bytes[0]);
+  if (road < 0) return null;
+  const { track } = ROADS[road];
   const view = new DataView(bytes.buffer);
   const [kind, level, form, mud, time, count] = [bytes[1], bytes[2], view.getUint16(3), view.getUint32(5), view.getUint16(9), view.getUint16(11)];
   const from = HEAD + bytes[13];
@@ -179,9 +184,9 @@ export function decodeGhost(letters: string, track: Track): Ghost | null {
   let metres = progress(track, createCart(track, SLOT));
   const marks = Array.from({ length: count }, (_, i): Mark => {
     if (i) metres += fromByte(bytes[from + i * 2], STEP);
-    return { metres, side: fromByte(bytes[from + i * 2 + 1], SIDE) };
+    return { metres, side: fromByte(bytes[from + i * 2 + 1], SIDES[road]) };
   });
   // It has to have driven the lap it claims.
   if (Math.abs(marks[count - 1].metres - track.length) > 12) return null;
-  return { level, form, mud, kind, time, name, marks };
+  return { road, level, form, mud, kind, time, name, marks };
 }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { TUNING, type CartState } from '../sim/cart.ts';
+import { axlePosition, TUNING, type CartState } from '../sim/cart.ts';
+import type { Ground } from '../sim/river.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { GARLAND, itemOf } from '../net/attire.ts';
@@ -15,6 +16,11 @@ const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
 /** Where the driver's feet are, on the front planks. */
 const STAND: Vec = [0, 1.02, -2.95];
+
+/** A cart as it is shown, with what is under it. */
+export interface Shown extends CartState {
+  on?: Ground;
+}
 
 export type Trophy = 'fridge' | 'calf' | 'bicycle' | 'television';
 /** What each kind of cart can bring home, and where it stands: on the planks beside the driver, on the straw, or on the roof. */
@@ -249,6 +255,9 @@ export function createCartFactory(assets: Assets) {
     let droop = 0;
     let dirt = 0;
     let shake = 0;
+    /** The height of the ground under the oxen and under the axle. */
+    let ground: [front: number, back: number] | null = null;
+    const across = new THREE.Vector3();
     const rump = (out: THREE.Vector3, ox: number) => team.localToWorld(out.set(ox ? -RUMP[0] : RUMP[0], RUMP[1], RUMP[2]));
     return {
       object: root,
@@ -293,11 +302,17 @@ export function createCartFactory(assets: Assets) {
       ember: driver.ember,
       /** Above the driver's head. */
       crown: (out: THREE.Vector3) => driver.object.localToWorld(out.set(0, 1.85, 0)),
-      /** `urge` is the call to gallop, `joy` 1 for a winner at the finish. Returns where the stick lands, in the frame in which it does. */
-      update(cart: CartState, dt: number, urge = false, joy = 0): THREE.Vector3 | null {
-        // Hooves and wheels sink in, and come out brown.
-        root.position.set(cart.x, -0.09 * cart.mud, cart.z);
-        dirt = clamp(dirt + dt * (cart.mud * 0.9 - 0.02), 0, 0.8);
+      /** `heightAt` tells how high the ground is where it is not flat, `urge` is the call to gallop, `joy` 1 for a winner at the finish. Returns where the stick lands, in the frame in which it does. */
+      update(cart: Shown, dt: number, heightAt?: (x: number, z: number) => number, urge = false, joy = 0): THREE.Vector3 | null {
+        const axle = axlePosition(cart);
+        const now = [cart, axle].map(({ x, z }) => heightAt?.(x, z) ?? 0) as [number, number];
+        // Not at once, or carts would jump where the bridge begins.
+        const settled = 1 - Math.exp(-13 * dt);
+        ground = ground ? [ground[0] + (now[0] - ground[0]) * settled, ground[1] + (now[1] - ground[1]) * settled] : now;
+        // Hooves and wheels sink in, and come out of mud brown. The river washes them.
+        root.position.set(cart.x, ground[0] - 0.09 * cart.mud, cart.z);
+        root.quaternion.setFromAxisAngle(across.set(Math.cos(cart.cartHeading), 0, -Math.sin(cart.cartHeading)), Math.asin((ground[1] - ground[0]) / -AXLE));
+        dirt = clamp(dirt + dt * (cart.on === 'earth' ? cart.mud * 0.9 - 0.02 : -0.4 * cart.mud), 0, 0.8);
         painted.color.copy(color).lerp(MUD, dirt);
         const fold = wrapAngle(cart.heading - cart.cartHeading);
         // The oxen lean a little towards the cart, which keeps the pole between them.

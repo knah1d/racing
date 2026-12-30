@@ -4,7 +4,7 @@ import { luck, Recorder, type Ghost, type Setting } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
-import type { Track } from '../sim/track.ts';
+import { ROADS } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 
 export class ComputerRace extends Prediction {
@@ -14,7 +14,8 @@ export class ComputerRace extends Prediction {
   private readonly recorder: Recorder;
 
   /** `kind` is the player's cart. `ghost` drives along, but touches nobody. */
-  constructor(track: Track, setting: Setting, kind = 0, ghost: Ghost | null = null) {
+  constructor(setting: Setting, kind = 0, ghost: Ghost | null = null) {
+    const { track } = ROADS[setting.road];
     super(withMud(track, setting.mud), 'you');
     this.setting = setting;
     this.ghost = ghost;
@@ -53,7 +54,7 @@ export class ComputerRace extends Prediction {
       const others = carts.filter((cart) => cart !== rider.cart);
       const rival = this.rivals.get(id);
       if (!rival) rider.input = input;
-      else if (started) rider.input = rival.drive(rider.cart, others, this.heat.laps, this.track.mud);
+      else if (started) rider.input = rival.drive(this.track, rider.cart, others, this.heat.laps);
     }
     for (const rider of this.riders.values()) {
       rider.previous = { ...rider.cart };

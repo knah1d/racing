@@ -15,6 +15,12 @@ const TIPS = [
   'অন্য গাড়ির ঠিক পেছনে ছুটলে গরুর দম কম যায়!',
 ];
 
+const RIVER_TIPS = [
+  'গাঢ় বালি ধরে চলো, সাদা বালিতে গাড়ি আটকায়!',
+  'উল্টা হাওয়ায় অন্য গাড়ির ঠিক পেছনে লুকাও!',
+  'সাঁকো থেকে পানিতে পড়লে ৩ সেকেন্ড শেষ!',
+];
+
 /** What there is to say about the ghost, in place of the usual words; and what the button to send this lap says. */
 export interface Words {
   verdict?: string;
@@ -79,7 +85,7 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       box.hidden = false;
     },
     /** Call every frame: the others may still be coming in. `outlook` is about the next race. */
-    update({ heat, names, riders, selfId, latest }: Prediction, outlook: string) {
+    update({ heat, names, riders, selfId, latest, track }: Prediction, outlook: string) {
       next.textContent = outlook;
       const left = `${purse.annas()} ${purse.offer().length}`;
       if (left !== paid) {
@@ -103,7 +109,7 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       const about = { name: t(names.get(other) ?? ''), gap: formatGap(gap ?? 0) };
       if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
       else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
-      else margin.textContent = t(TIPS[tip]);
+      else margin.textContent = t((track.bank ? RIVER_TIPS : TIPS)[tip]);
 
       // Between two it is a duel.
       if (latest && order.length === 2) verdict.textContent += ` ${digits(`${wins(selfId)}–${wins(other)}`)}`;

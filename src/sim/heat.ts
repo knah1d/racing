@@ -40,7 +40,7 @@ export function raceStep(cart: CartState, input: CartInput, clock: number, track
     cart.called = AWAY;
   }
   // Each keeps to their own side of the road, so nobody walks through anybody.
-  const home = () => autopilot(cart, 'never', { side: Math.min(3, Math.max(-3, place(cart).side)), effort: 0.6 });
+  const home = () => autopilot(track, cart, 'never', { side: Math.min(3, Math.max(-3, place(track, cart).side)), effort: 0.6 });
   stepCart(cart, cart.lap > laps ? home() : input, track);
 }
 

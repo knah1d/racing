@@ -4,7 +4,7 @@ import { createCart, NO_INPUT, type CartInput, type CartState } from '../sim/car
 import type { Ghost } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
-import { wrapAngle, type Track } from '../sim/track.ts';
+import { ROADS, wrapAngle, type Track } from '../sim/track.ts';
 import type { Snapshot } from './protocol.ts';
 
 /** Corrections larger than this jump instead of gliding, in metres. */
@@ -54,7 +54,8 @@ export class Prediction {
   }
 
   /** Your cart on the start line, to look at until the server answers. */
-  static waiting(track: Track, kind = 0, mud = 0, ghost: Ghost | null = null): Prediction {
+  static waiting(road: number, kind = 0, mud = 0, ghost: Ghost | null = null): Prediction {
+    const { track } = ROADS[road];
     const waiting = new Prediction(withMud(track, mud), 'waiting');
     waiting.ghost = ghost;
     // The same green cart that races the computer.
@@ -97,7 +98,7 @@ export class Prediction {
     const { clock, riders } = snapshot;
     const newRound = snapshot.round !== this.latest?.round;
     this.latest = snapshot;
-    if (newRound) this.track = withMud(this.track, snapshot.mud);
+    if (newRound) this.track = withMud(ROADS[snapshot.road].track, snapshot.mud);
     // Back on the grid everybody stands where the server says, without gliding there.
     for (const id of this.riders.keys()) if (newRound || !riders.has(id)) this.riders.delete(id);
 

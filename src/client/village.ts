@@ -25,7 +25,7 @@ export interface Place {
 }
 
 const WOOD = 0x5f4029;
-const BAMBOO = 0xb08a4a;
+export const BAMBOO = 0xb08a4a;
 const MUD = 0xb9976b;
 
 /** Metres along the road from a yard, and further away from the road. */
@@ -44,7 +44,7 @@ function clad(geometry: THREE.BufferGeometry, tile: number): THREE.BufferGeometr
 }
 
 /** A one-room home with a tin roof, its door towards +z. */
-function tinHome(roof: THREE.Texture, walls: THREE.Texture): THREE.Group {
+export function tinHome(roof: THREE.Texture, walls: THREE.Texture): THREE.Group {
   const [w, h, d] = [6.2, 2.3, 3.9];
   const base = 0.45;
   const slope = 0.5;
@@ -81,7 +81,7 @@ function tinHome(roof: THREE.Texture, walls: THREE.Texture): THREE.Group {
 }
 
 /** Rice straw stacked round a pole. */
-function haystack(straw: THREE.Texture): THREE.Group {
+export function haystack(straw: THREE.Texture): THREE.Group {
   const profile = [[1.5, 0], [1.85, 0.7], [1.95, 1.3], [1.6, 2], [0.95, 2.6], [0.2, 3], [0, 3.05]].map(([r, y]) => new THREE.Vector2(r, y));
   const stack = new THREE.LatheGeometry(profile, 14);
   const { uv } = stack.attributes;
@@ -95,7 +95,7 @@ function haystack(straw: THREE.Texture): THREE.Group {
 }
 
 /** Washing drying between two poles. */
-function washing(): THREE.Mesh {
+export function washing(): THREE.Mesh {
   const cloth = (x: number, w: number, h: number, color: number) => box([x, 1.95 - h / 2, 0], [w, h, 0.025], color, [0.06, 0, 0]);
   return model([
     bar([-2.7, 0, 0], [-2.7, 2.1, 0], 0.045, BAMBOO),
@@ -109,7 +109,7 @@ function washing(): THREE.Mesh {
 }
 
 /** The tea stall where the men of the village sit. */
-function teaStall(roof: THREE.Texture, walls: THREE.Texture): THREE.Group {
+export function teaStall(roof: THREE.Texture, walls: THREE.Texture): THREE.Group {
   const group = new THREE.Group();
   const sheet = clad(new THREE.BoxGeometry(4.2, 0.05, 3.4).rotateX(0.16).translate(0, 2.45, 0.1), 2.2);
   const back = clad(new THREE.BoxGeometry(3.6, 2.1, 0.05).translate(0, 1.15, -1.2), 1.8);
@@ -178,7 +178,7 @@ function sweptYard(earth: THREE.Texture): THREE.Mesh {
   return mesh;
 }
 
-const FLAGS = [0xd8342b, 0xf2b21c, 0x1f8a4c, 0xf4ead2, 0x2f6fc0];
+export const FLAGS = [0xd8342b, 0xf2b21c, 0x1f8a4c, 0xf4ead2, 0x2f6fc0];
 
 /** Paper flags on strings beside the start, and across the road. */
 function bunting(track: Track, clear: number): THREE.Mesh {
@@ -233,19 +233,33 @@ const PEOPLE = [
   { name: 'man-fist', tempo: 1.8, colors: KURTAS },
 ] as const;
 
-/** Everything people built and everyone who lives here. */
-export function addPeople(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], assets: Assets, seeded: (seed: number) => () => number) {
-  const { models, images } = assets;
-  const random = seeded(77);
+/** Throws a shadow, and takes those of others. */
+export function solid(object: THREE.Object3D): THREE.Object3D {
+  object.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
+  });
+  return object;
+}
+
+/** People or animals, detailed when close, simple when far. The simple ones make the shadows for both. */
+export function crowd(scene: THREE.Object3D, { people }: Assets['models'], name: string, spots: Spot[], mood: Mood): Patches {
+  const [near, far] = ['near', 'far'].map((how) => people.scene.getObjectByName(`${name}-${how}`) as THREE.Mesh);
+  return [
+    scatter(scene, figure(near, mood), spots, 0, 27),
+    scatter(scene, figure(far, mood), spots, 27, 130),
+    scatter(scene, figure(far, mood, true), spots, 0, 40),
+  ];
+}
+
+/** Those who watch the race from behind the fence, which stands `clear` metres from the middle of the road. */
+export function createAudience(track: Track, clear: number, random: () => number, heightAt?: (x: number, z: number) => number) {
   const between = (from: number, to: number) => from + random() * (to - from);
   const { samples } = track;
   const n = samples.length;
   const crowds: Place[] = [];
   const drums: Place[] = [];
-  const herds: Place[] = [];
   const watchers = PEOPLE.map((): Spot[] => []);
-  const [bamboo, tin, stacks, lines, ponds, yards, stalls, white, brown, drummers]: Spot[][] = Array.from({ length: 10 }, () => []);
-  const free = (x: number, z: number, gap: number) => locate(track, x, z).distance > clear + gap;
+  const drummers: Spot[] = [];
 
   /** Someone at the fence, facing the road. `i` counts track samples. */
   const watch = (i: number, side: number, back: number) => {
@@ -254,11 +268,11 @@ export function addPeople(scene: THREE.Scene, track: Track, clear: number, homes
     const d = side * (clear + back);
     const [x, z] = [s.x - s.tz * d + s.tx * slide, s.z + s.tx * d + s.tz * slide];
     // On the inside of a bend, the next stretch of road may be in the way.
-    if (!free(x, z, 0.3)) return;
+    if (locate(track, x, z).distance <= clear + 0.3) return;
     const who = Math.floor(random() * PEOPLE.length);
     const { colors } = PEOPLE[who];
     watchers[who].push({
-      x, z,
+      x, z, y: heightAt?.(x, z),
       // Some are youngsters.
       size: random() < 0.22 ? between(0.72, 0.86) : between(0.93, 1.06),
       turn: Math.atan2(side * s.tz, -side * s.tx) + between(-0.5, 0.5),
@@ -287,7 +301,31 @@ export function addPeople(scene: THREE.Scene, track: Track, clear: number, homes
     }
     drums.push({ x: s.x - s.tz * side * clear, z: s.z + s.tx * side * clear, size: 1 });
   }
-  for (let i = 48; i < n - 24; i += 17) group(i + between(-4, 4), random() < 0.5 ? -1 : 1, Math.round(between(3, 7)));
+
+  return {
+    crowds, drums,
+    /** A few people together. */
+    group,
+    show: (scene: THREE.Object3D, models: Assets['models']): Patches => [
+      ...PEOPLE.flatMap(({ name, tempo }, i) => crowd(scene, models, name, watchers[i], { tempo, lively: true })),
+      ...crowd(scene, models, 'drummer', drummers, { tempo: 4.4, lively: false }),
+    ],
+  };
+}
+
+/** Everything people built and everyone who lives here. */
+export function addPeople(scene: THREE.Object3D, track: Track, clear: number, homes: Yard[], assets: Assets, seeded: (seed: number) => () => number) {
+  const { models, images } = assets;
+  const random = seeded(77);
+  const between = (from: number, to: number) => from + random() * (to - from);
+  const { samples } = track;
+  const n = samples.length;
+  const herds: Place[] = [];
+  const [bamboo, tin, stacks, lines, ponds, yards, stalls, white, brown]: Spot[][] = Array.from({ length: 9 }, () => []);
+  const free = (x: number, z: number, gap: number) => locate(track, x, z).distance > clear + gap;
+
+  const audience = createAudience(track, clear, random);
+  for (let i = 48; i < n - 24; i += 17) audience.group(i + between(-4, 4), random() < 0.5 ? -1 : 1, Math.round(between(3, 7)));
 
   homes.forEach((home, i) => {
     const facing = Math.atan2(home.side * home.tz, -home.side * home.tx);
@@ -324,19 +362,6 @@ export function addPeople(scene: THREE.Scene, track: Track, clear: number, homes
 
   scene.add(bunting(track, clear));
 
-  const solid = (object: THREE.Object3D) => {
-    object.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
-    });
-    return object;
-  };
-  const part = (name: string) => models.people.scene.getObjectByName(name) as THREE.Mesh;
-  /** Detailed when close, simple when far. The simple one makes the shadows for both. */
-  const crowd = (name: string, spots: Spot[], mood: Mood): Patches => [
-    scatter(scene, figure(part(`${name}-near`), mood), spots, 0, 27),
-    scatter(scene, figure(part(`${name}-far`), mood), spots, 27, 130),
-    scatter(scene, figure(part(`${name}-far`), mood, true), spots, 0, 40),
-  ];
   const patches = [
     scatter(scene, sweptYard(images.road), yards, 0, 150),
     scatter(scene, solid(tinHome(images.tin, images.bamboo)), bamboo, 0, 190),
@@ -345,12 +370,19 @@ export function addPeople(scene: THREE.Scene, track: Track, clear: number, homes
     scatter(scene, solid(washing()), lines, 0, 110),
     scatter(scene, solid(teaStall(images.tin, images.bamboo)), stalls, 0, 150),
     scatter(scene, pond(images.grass, images.sky), ponds, 0, 190),
-    ...PEOPLE.flatMap(({ name, tempo }, i) => crowd(name, watchers[i], { tempo, lively: true })),
-    ...crowd('drummer', drummers, { tempo: 4.4, lively: false }),
-    ...crowd('cow-white', white, { tempo: 0.13, lively: false }),
-    ...crowd('cow-brown', brown, { tempo: 0.11, lively: false }),
+    ...audience.show(scene, models),
+    ...crowd(scene, models, 'cow-white', white, { tempo: 0.13, lively: false }),
+    ...crowd(scene, models, 'cow-brown', brown, { tempo: 0.11, lively: false }),
   ];
+  const { crowds, drums } = audience;
   return { patches, places: { crowds, drums, herds, homes: homes.map(({ x, z }): Place => ({ x, z, size: 1 })) } };
 }
 
-export type Places = ReturnType<typeof addPeople>['places'];
+export interface Places {
+  crowds: Place[];
+  drums: Place[];
+  herds: Place[];
+  homes: Place[];
+  /** Where water laps. */
+  shores?: Place[];
+}

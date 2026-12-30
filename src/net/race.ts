@@ -5,7 +5,7 @@ import { createCart, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState 
 import { COUNTDOWN, Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
-import type { Track } from '../sim/track.ts';
+import { ROADS, type Track } from '../sim/track.ts';
 import { cleanLook, prizes } from './attire.ts';
 import { CLOSING, SEATS, unpackInput, type Snapshot } from './protocol.ts';
 
@@ -72,6 +72,8 @@ export class Race {
   over = false;
   private heat: Heat;
   private wait = 0;
+  private road: number;
+  private nextRoad: number;
   /** The road, with the mud of this race. */
   private track: Track;
   private readonly weather: () => number;
@@ -87,13 +89,15 @@ export class Race {
   private readonly wins = new Map<string, number>();
 
   /** `weather` gives the mud seed for each new race. */
-  constructor(track: Track, seats: number = SEATS[0], weather: () => number = () => 0, laps: number = LAPS[1]) {
+  constructor(road = 0, seats: number = SEATS[0], weather: () => number = () => 0, laps: number = LAPS[1]) {
     this.weather = weather;
-    this.mud = this.nextMud = weather();
-    this.track = withMud(track, this.mud);
+    this.road = this.nextRoad = road;
+    this.nextMud = weather();
+    this.mud = this.mudAhead;
+    this.track = withMud(ROADS[road].track, this.mud);
     this.seats = seats;
     this.nextLaps = laps;
-    this.heat = new Heat(track, this.riders, laps);
+    this.heat = new Heat(this.track, this.riders, laps);
   }
 
   /** Gives a connection a cart. Returns false when the room is full. */
@@ -163,6 +167,13 @@ export class Race {
     if (LAPS.some((n) => n === laps) && this.mayChoose(session)) this.nextLaps = laps as number;
   }
 
+  setRoad(session: string, road: unknown): void {
+    if (typeof road !== 'number' || !ROADS[road] || road === this.nextRoad || this.find(session)?.[0] !== this.picker) return;
+    this.nextRoad = road;
+    // Nobody has raced yet, so everybody can move there at once.
+    if (!this.running) this.lineUp();
+  }
+
   receive(session: string, message: unknown): void {
     const rider = this.find(session)?.[1];
     if (!rider || !Array.isArray(message)) return;
@@ -184,7 +195,7 @@ export class Race {
     for (const rider of this.riders.values()) {
       if (rider.standIn) {
         const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
-        rider.held = rider.standIn.drive(rider.cart, others, this.heat.laps, this.track.mud);
+        rider.held = rider.standIn.drive(this.track, rider.cart, others, this.heat.laps);
         this.step(rider);
         continue;
       }
@@ -221,10 +232,13 @@ export class Race {
       running: this.running,
       over: this.over,
       clock: this.heat.clock,
+      road: this.road,
+      nextRoad: this.nextRoad,
+      picker: this.picker,
       mud: this.mud,
       laps: this.heat.laps,
       nextLaps: this.nextLaps,
-      rain: this.nextMud > 0,
+      rain: this.mudAhead > 0,
       seats: this.seats,
       host: this.host,
       wait: this.wait,
@@ -254,6 +268,17 @@ export class Race {
     return (here.find(([, r]) => r.key && r.key === this.opener) ?? here[0])?.[0] ?? '';
   }
 
+  /** Whoever came last picks the next road; before the first race it is the host. Nobody during a race. */
+  private get picker(): string {
+    if (!this.running) return this.host;
+    return this.over ? (this.heat.order().filter((id) => this.riders.get(id)!.session).at(-1) ?? '') : '';
+  }
+
+  /** The mud of the next race. The river bank drinks up all rain. */
+  private get mudAhead(): number {
+    return ROADS[this.nextRoad].track.bank ? 0 : this.nextMud;
+  }
+
   /** Only the host decides about the next race, and only between races. */
   private mayChoose(session: string): boolean {
     return (!this.running || this.over) && this.find(session)?.[0] === this.host;
@@ -278,8 +303,9 @@ export class Race {
     this.round++;
     this.over = false;
     this.wait = 0;
-    this.mud = this.nextMud;
-    this.track = withMud(this.track, this.mud);
+    this.mud = this.mudAhead;
+    this.road = this.nextRoad;
+    this.track = withMud(ROADS[this.road].track, this.mud);
     for (const [id, rider] of [...this.riders]) if (!rider.session) this.riders.delete(id);
     const grid = [...places.filter((id) => this.riders.has(id)), ...[...this.riders.keys()].filter((id) => !places.includes(id))];
     grid.forEach((id, row) => {

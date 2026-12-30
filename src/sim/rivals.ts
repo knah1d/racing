@@ -3,7 +3,8 @@
 import { autopilot, place } from './autopilot.ts';
 import type { CartInput, CartState } from './cart.ts';
 import { dryLine } from './mud.ts';
-import { track, type Track } from './track.ts';
+import { firmLine, nearBridge, sinkAt } from './river.ts';
+import type { Track } from './track.ts';
 
 export const TOP_LEVEL = 10;
 
@@ -33,7 +34,6 @@ export const CHARACTERS: readonly Character[] = [
 const EFFORT = [0.6, 0.915] as const;
 /** Two carts side by side need this much room, in metres. */
 const CART_WIDTH = 2.7;
-const EDGE = track.halfWidth - 1;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
@@ -53,24 +53,24 @@ export class Rival {
     this.dozing = Math.round(30 - 14 * skill);
   }
 
-  /** `mud` is what lies on the road in this race. */
-  drive(cart: CartState, others: Iterable<CartState>, laps: number, mud?: Track['mud']): CartInput {
+  drive(track: Track, cart: CartState, others: Iterable<CartState>, laps: number): CartInput {
     // Even the hasty ones have learnt by the last lap.
     const { from, until } = cart.lap < laps ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
     this.galloping = --this.dozing < 0 && !cart.winded && cart.stamina > (this.galloping ? until : from);
-    const { side, behind } = this.steerClear(cart, others, mud);
-    const input = autopilot(cart, 'smart', { side, effort: this.effort, gallop: this.galloping });
+    const { side, behind } = this.steerClear(track, cart, others);
+    const input = autopilot(track, cart, 'smart', { side, effort: this.effort, gallop: this.galloping });
     // No way round: keep to the pace of the one in front until there is one.
     if (behind === null || cart.speed < behind) return input;
     return { ...input, urge: false, throttle: 0, brake: Math.max(input.brake, cart.speed > behind + 1.5 ? 0.35 : 0) };
   }
 
   /** Keeps to their part of the road, or beside whoever is in the way. `behind` is the speed of a cart that cannot be passed. */
-  private steerClear(cart: CartState, others: Iterable<CartState>, mud: Track['mud']): { side: number; behind: number | null } {
-    const here = place(cart);
+  private steerClear(track: Track, cart: CartState, others: Iterable<CartState>): { side: number; behind: number | null } {
+    const edge = track.halfWidth - 1;
+    const here = place(track, cart);
     this.side ??= here.side;
     const near = [...others].map((other) => {
-      const there = place(other);
+      const there = place(track, other);
       const ahead = ((there.along - here.along + track.length * 1.5) % track.length) - track.length / 2;
       return { side: there.side, ahead, speed: other.speed };
       // Those further back must find their own way round.
@@ -78,12 +78,18 @@ export class Rival {
     const free = (side: number) => near.every((other) => Math.abs(other.side - side) > CART_WIDTH - 0.05);
     // Nobody crosses over through a cart beside them.
     const open = (side: number) => near.every((other) => other.ahead > 5 || (other.side - here.side) * (other.side - side) > 0);
-    const wish = dryLine(mud, here.along, this.character.side, track.halfWidth);
+    const next = (here.along + 4 + cart.speed * 0.5) % track.length;
+    const wish = track.bank ? firmLine(track, next) + this.character.side * 0.35 * (1 - nearBridge(next)) : dryLine(track.mud, here.along, this.character.side, track.halfWidth);
     const ways = [wish, ...near.flatMap(({ side }) => [side - CART_WIDTH, side + CART_WIDTH])]
-      .filter((side) => Math.abs(side) < EDGE + 0.5 && free(side) && open(side));
-    const wanted = free(wish) && open(wish) ? wish : ways.length ? ways.reduce((a, b) => (Math.abs(a - here.side) < Math.abs(b - here.side) ? a : b)) : here.side;
-    // Moves over within a second or two, not at once.
-    this.side += clamp(clamp(wanted, -EDGE, EDGE) - this.side, -0.04, 0.04);
+      .filter((side) => Math.abs(side) < edge + 0.5 && free(side) && open(side));
+    const cost = (side: number) => Math.abs(side - here.side) + (track.bank ? 6 * sinkAt(track, next, side) : 0);
+    const [best = here.side] = ways.sort((a, b) => cost(a) - cost(b));
+    // On the river bank it is better to stay behind somebody than to go round through deep sand.
+    const content = free(wish) || (track.bank && cost(best) > 4);
+    const wanted = content && open(wish) ? wish : best;
+    // Moves over within a second or two, not at once. The firm track swings faster than that.
+    const most = track.bank ? 0.07 : 0.04;
+    this.side += clamp(clamp(wanted, -edge, edge) - this.side, -most, most);
     const inFront = near.filter(({ side, ahead }) => ahead > 0 && ahead < 6 + Math.max(0, cart.speed - 5) && Math.abs(side - here.side) < CART_WIDTH * 0.75);
     return { side: this.side, behind: inFront.length ? Math.min(...inFront.map(({ speed }) => speed)) : null };
   }

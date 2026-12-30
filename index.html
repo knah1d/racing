@@ -111,9 +111,16 @@
         <button id="reset" type="button" class="tin" data-t>রাস্তায় ফেরো</button>
         <button id="home" type="button" class="tin" data-t>বাড়ি</button>
       </div>
-      <button id="dress" type="button" class="tin" hidden><span data-t>সাজ</span> <b id="owned"></b></button>
+      <div id="above">
+        <button id="dress" type="button" class="tin" hidden><span data-t>সাজ</span> <b id="owned"></b></button>
+        <div class="road chooser" hidden>
+          <button type="button" aria-label="◀"></button>
+          <p role="status"><b></b><span></span></p>
+          <button type="button" aria-label="▶"></button>
+        </div>
+      </div>
       <div id="side">
-        <div id="carts" hidden>
+        <div id="carts" class="chooser" hidden>
           <button id="cart-before" type="button" aria-label="◀"></button>
           <p role="status"><b id="cart-name"></b><span id="cart-trait"></span></p>
           <button id="cart-after" type="button" aria-label="▶"></button>
@@ -140,6 +147,13 @@
         <button id="again" type="button" class="tin main" data-t>আবার!</button>
       </div>
     </section>
+
+    <!-- Friends see here where the next race goes. Only while the results show. -->
+    <div class="road chooser" hidden>
+      <button type="button" aria-label="◀"></button>
+      <p role="status"><b></b><span></span></p>
+      <button type="button" aria-label="▶"></button>
+    </div>
 
     <!-- What the race paid, under your own cart. Only while the results show. -->
     <div id="wages">

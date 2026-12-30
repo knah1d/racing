@@ -1,12 +1,15 @@
-import type { CartState } from '../sim/cart.ts';
+import { WIND } from '../sim/river.ts';
+import type { Shown } from './cartModel.ts';
 import type { Place, Places } from './village.ts';
 
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
-const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices'] as const;
+const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19 } as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade'] as const;
+/** Not fetched before somebody goes to the river. */
+const RIVER: readonly string[] = ['wind', 'water', 'terns', 'wings', 'splash', 'wade'];
 /** Files with several short sounds in a row: how many, and seconds for each. */
-const SETS = { hooves: [6, 0.25], creaks: [4, 0.7] } as const;
+const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35] } as const;
 
 type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
@@ -20,20 +23,30 @@ interface Steps {
   wheel: number;
   lap: number;
   winded: boolean;
-  muddy: boolean;
+  deep: boolean;
 }
 
 /** Everything that can be heard. Silent until the player first touches the page, as browsers demand. */
-export function createSound(places: Places) {
+export function createSound() {
   let on = localStorage.getItem('sound') !== 'off';
-  const files = new Map([...Object.keys(LOOPS), ...ONCE].map((name) => [
-    name as Name,
-    fetch(`/sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${name}: ${r.status}`)))),
-  ]));
-  // Reported once, when decoding; an early failure must not count as unhandled.
-  for (const file of files.values()) file.catch(() => {});
-
+  /** What can be heard on the road where the player is. */
+  let places: Places = { crowds: [], drums: [], herds: [], homes: [] };
+  /** Whether that is the road by the river. */
+  let river = false;
+  const files = new Map<Name, Promise<ArrayBuffer>>();
   let context: AudioContext | null = null;
+  const all = [...Object.keys(LOOPS), ...ONCE] as Name[];
+  request(all.filter((name) => !RIVER.includes(name)));
+
+  function request(names: Name[]) {
+    for (const name of names) {
+      const file = fetch(`/sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${name}: ${r.status}`))));
+      // Reported once, when decoding; an early failure must not count as unhandled.
+      file.catch(() => {});
+      files.set(name, file);
+      if (context) decode(context, name);
+    }
+  }
   let master: GainNode;
   /** Everything but the voices, so that it can make way for them. */
   let around: GainNode;
@@ -44,7 +57,7 @@ export function createSound(places: Places) {
   const sounds = new Map<Name, AudioBuffer>();
   const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
-  const wait = { moo: 9, herd: 5, crow: 12, rooster: 20 };
+  const wait = { moo: 9, herd: 5, crow: 12, rooster: 20, tern: 3 };
   let quiet = true;
   /** Where the player is, and which way they look. */
   let ears = { x: 0, z: 0, yaw: 0 };
@@ -80,23 +93,25 @@ export function createSound(places: Places) {
     source.connect(rumbleTone).connect(rumble).connect(around);
     source.start();
 
-    for (const [name, file] of files) {
-      file.then((bytes) => c.decodeAudioData(bytes)).then((buffer) => {
-        sounds.set(name, buffer);
-        if (!(name in LOOPS)) return;
-        const player = c.createBufferSource();
-        player.buffer = buffer;
-        player.loop = true;
-        player.loopStart = LEAD;
-        player.loopEnd = LEAD + LOOPS[name as Loop];
-        const gain = c.createGain();
-        gain.gain.value = 0;
-        const pan = c.createStereoPanner();
-        player.connect(gain).connect(pan).connect(around);
-        player.start(0, LEAD);
-        loops.set(name as Loop, { gain, pan });
-      }).catch((error) => console.error('Missing sound', name, error));
-    }
+    for (const name of files.keys()) decode(c, name);
+  }
+
+  function decode(c: AudioContext, name: Name) {
+    files.get(name)!.then((bytes) => c.decodeAudioData(bytes)).then((buffer) => {
+      sounds.set(name, buffer);
+      if (!(name in LOOPS)) return;
+      const player = c.createBufferSource();
+      player.buffer = buffer;
+      player.loop = true;
+      player.loopStart = LEAD;
+      player.loopEnd = LEAD + LOOPS[name as Loop];
+      const gain = c.createGain();
+      gain.gain.value = 0;
+      const pan = c.createStereoPanner();
+      player.connect(gain).connect(pan).connect(around);
+      player.start(0, LEAD);
+      loops.set(name as Loop, { gain, pan });
+    }).catch((error) => console.error('Missing sound', name, error));
   }
 
   /** Browsers allow sound only after a touch or key press, and may stop it again later. */
@@ -165,6 +180,12 @@ export function createSound(places: Places) {
   }
 
   return {
+    /** Goes to another road. Cheap to call when nothing changes. */
+    visit(next: Places, byRiver: boolean) {
+      if (next === places) return;
+      [places, river] = [next, byRiver];
+      if (river && !files.has('wind')) request(RIVER as Name[]);
+    },
     isOn: () => on,
     toggle() {
       on = !on;
@@ -299,8 +320,16 @@ export function createSound(places: Places) {
       play('creaks', 0.7 * loud, pan, between(0.8, 1.1));
       if (force > 0.45 && Math.random() < 0.4) moo(0.5 * near, pan, 1.1);
     },
+    /** A flock of birds taking off. */
+    flutter(at: { x: number; z: number }) {
+      if (context?.state !== 'running') return;
+      const { near, pan } = from(at, 30);
+      play('wings', 0.8 * near, pan);
+      play('wings', 0.5 * near, pan, 0.88);
+      play('terns', 0.12 * near, pan, 0.8);
+    },
     /** Call once per frame. `resting` means the menu is open, `joy` 1 that the player has just won. */
-    update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, joy: number, dt: number) {
+    update(carts: Iterable<readonly [string, Shown]>, selfId: string, yaw: number, resting: boolean, joy: number, dt: number) {
       if (!context || context.state !== 'running') return;
       if (quiet !== resting) {
         quiet = resting;
@@ -322,7 +351,8 @@ export function createSound(places: Places) {
       };
 
       const pace = Math.abs(self.speed);
-      ease(rumble.gain, Math.min(1, pace / 12) * (self.offRoad ? 0.75 : 0.5));
+      // Bamboo rattles, sand and water swallow the noise of wheels.
+      ease(rumble.gain, Math.min(1, pace / 12) * (self.on === 'planks' ? 1 : river ? 0.34 : self.offRoad ? 0.75 : 0.5));
       ease(rumbleTone.frequency, (90 + pace * 26) * (1 - 0.5 * self.mud));
       const hear = (name: Loop, gain: number, pan = 0) => {
         const loop = loops.get(name);
@@ -338,12 +368,18 @@ export function createSound(places: Places) {
       hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5)), drums.pan * (1 - joy));
       // The crowd lets a winner finish what they are shouting, and then roars.
       ease(around.gain, joy && voice && voice.ends > context.currentTime ? 0.6 : 1);
-      hear('fields', 0.8 - 0.5 * Math.min(1, crowd.total / 26));
+      const hushed = 0.5 * Math.min(1, crowd.total / 26);
+      hear('fields', river ? 0 : 0.8 - hushed);
+      // The wind is loudest in the face, and falls silent behind another cart.
+      const against = -Math.cos(self.heading - WIND) * (0.4 + 0.6 * Math.min(1, pace / 8));
+      hear('wind', river ? (0.55 + 0.4 * against) * (1 - 0.75 * self.shelter * Math.max(0, against)) * (1 - hushed) : 0);
+      const shore = gather(places.shores ?? [], 13);
+      hear('water', Math.min(0.8, shore.total * 0.75) * (1 - hushed), shore.pan);
 
       for (const id of steps.keys()) if (!all.some(([other]) => other === id)) steps.delete(id);
       for (const [id, cart] of all) {
         let step = steps.get(id);
-        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded, muddy: false }));
+        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded, deep: false }));
         const mine = id === selfId;
         const { near, pan, distance } = mine ? { near: 1, pan: 0, distance: 0 } : from(cart, 9);
         const speed = Math.abs(cart.speed);
@@ -351,9 +387,11 @@ export function createSound(places: Places) {
         if (cart.winded && !step.winded) moo(0.5 * near, pan);
         step.lap = cart.lap;
         step.winded = cart.winded;
-        const muddy = cart.mud > 0.3;
-        if (muddy && !step.muddy) squelch(0.9 * near, pan, 0.45);
-        step.muddy = muddy;
+        const wading = cart.on === 'water' && cart.mud > 0.3;
+        const muddy = cart.on === 'earth' && cart.mud > 0.3;
+        if (!step.deep && muddy) squelch(0.9 * near, pan, 0.45);
+        if (!step.deep && wading) play('splash', 0.75 * near, pan, between(0.85, 1));
+        step.deep = muddy || wading;
         if (distance > HEARING || speed < 0.3) continue;
 
         // The same stride as the drawn oxen: four hoof beats each time, two of them per ox.
@@ -363,12 +401,15 @@ export function createSound(places: Places) {
         if (step.hoof >= 1) {
           step.hoof %= 1;
           const weight = 0.1 + 0.2 * Math.min(1, speed / 12);
-          play('hooves', weight * near * between(0.6, 1), pan + between(-0.15, 0.15), between(0.55, 0.75));
+          const planks = cart.on === 'planks';
+          const loud = planks ? 1.9 : cart.on === 'sand' ? 0.6 : 1;
+          if (wading) play('wade', 0.42 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.75, 1.05));
+          else play('hooves', weight * loud * near * between(0.6, 1), pan + between(-0.15, 0.15), planks ? between(0.8, 1) : between(0.55, 0.75));
           if (muddy) squelch(0.4 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.12, 0.2));
         }
         if (step.wheel >= 0.5) {
           step.wheel %= 0.5;
-          if (Math.random() < 0.75) play('creaks', 0.2 * near * between(0.4, 1), pan, between(0.6, 0.95));
+          if (Math.random() < 0.75) play('creaks', (cart.on === 'planks' ? 0.6 : 0.2) * near * between(0.4, 1), pan, between(0.6, 0.95));
         }
       }
 
@@ -388,7 +429,8 @@ export function createSound(places: Places) {
         const cow = pick(places.herds, 14);
         if (cow) moo(0.55 * cow.near, cow.pan, 0.95);
       }
-      if (due('crow', 9, 26)) play('crow', between(0.06, 0.16), between(-0.8, 0.8), between(0.95, 1.05));
+      if (river && due('tern', 3, 11)) play('terns', between(0.05, 0.15), between(-0.9, 0.9), between(0.92, 1.06));
+      if (!river && due('crow', 9, 26)) play('crow', between(0.06, 0.16), between(-0.8, 0.8), between(0.95, 1.05));
       if (due('rooster', 18, 45)) {
         const home = pick(places.homes, 24);
         if (home) play('rooster', 0.3 * home.near, home.pan, between(0.95, 1.03));

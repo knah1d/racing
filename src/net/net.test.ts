@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE, type CartInput } from '../sim/cart.ts';
-import { locate, track } from '../sim/track.ts';
+import { firmLine } from '../sim/river.ts';
+import { locate, ROADS, track } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 import { packInput, TICKS_PER_SNAPSHOT, unpackInput } from './protocol.ts';
 import { Race } from './race.ts';
@@ -27,6 +28,8 @@ interface Setup {
   ping: number[];
   /** Extra random delay each way, in ms. */
   jitter: number;
+  /** Which of the ROADS. */
+  road?: number;
   /** Seed of the mud on the road. */
   mud?: number;
   /** Everybody wants the same line, so they keep bumping. */
@@ -34,11 +37,14 @@ interface Setup {
 }
 
 /** Runs a server and its clients in simulated time. */
-function simulate({ ping, jitter, mud = 0, crowded = false }: Setup) {
+function simulate({ ping, jitter, road = 0, mud = 0, crowded = false }: Setup) {
+  const { track } = ROADS[road];
   let seed = 1;
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const ticks = (ms: number) => (ms * TICK_RATE) / 1000;
-  const race = new Race(track, 4, () => mud);
+  const race = new Race(road, 4, () => mud);
+  /** Metres right of the firm track, or of the middle of the village road. */
+  const line = (cart: { x: number; z: number }, side: number) => side + (track.bank ? firmLine(track, (locate(track, cart.x, cart.z).along + 9) % track.length) : 0);
   const clients = ping.map((ms, i) => {
     const id = `r${i}`;
     // Everybody in another cart.
@@ -46,7 +52,7 @@ function simulate({ ping, jitter, mud = 0, crowded = false }: Setup) {
     return {
       id, delay: ticks(ms / 2), extra: 0, frozen: false,
       view: new Prediction(track, id), up: new Wire<unknown>(), down: new Wire<ReturnType<Race['snapshot']>>(),
-      ride: (p: Prediction): CartInput => (p.self ? autopilot(p.self.cart, 'smart', { side: crowded ? 0 : i % 2 ? -2 : 2, effort: 1 }) : NO_INPUT),
+      ride: (p: Prediction): CartInput => (p.self ? autopilot(track, p.self.cart, 'smart', { side: line(p.self.cart, crowded ? 0 : i % 2 ? -2 : 2), effort: 1 }) : NO_INPUT),
       worst: { own: 0, others: 0 },
     };
   });
@@ -106,6 +112,19 @@ test('nor is it on a muddy road: every phone has the same mud as the server', ()
   let deepest = 0;
   sim.run(30, () => (deepest = Math.max(deepest, sim.clients[0].view.self!.cart.mud)));
   assert.ok(deepest > 0.5, 'never drove through any');
+  for (const c of sim.clients) assert.ok(c.worst.own < 1e-6, `corrected by ${c.worst.own}m`);
+});
+
+test('nor is it on the river bank, through sand, wind and the channel', () => {
+  const sim = simulate({ ping: [150, 80], jitter: 0, road: 1 });
+  sim.run(4);
+  sim.clearWorst();
+  const seen = new Set<string>();
+  sim.run(105, () => {
+    const { mud } = sim.clients[0].view.self!.cart;
+    seen.add(mud > 0.8 ? 'water' : mud > 0.4 ? 'sand' : mud > 0 ? 'edge' : 'firm');
+  });
+  assert.deepEqual([...seen].sort(), ['edge', 'firm', 'sand', 'water']);
   for (const c of sim.clients) assert.ok(c.worst.own < 1e-6, `corrected by ${c.worst.own}m`);
 });
 
@@ -197,7 +216,7 @@ test('a rider who stops sending coasts to a halt, then can ride again', () => {
 test('sending inputs faster than real time does not make a cart faster', () => {
   const go = packInput({ ...NO_INPUT, throttle: 1 });
   const ride = (inputsPerTick: number) => {
-    const race = new Race(track);
+    const race = new Race();
     race.join('a');
     race.start(0);
     for (let i = 0; i < 4 * TICK_RATE; i++) {
@@ -210,7 +229,7 @@ test('sending inputs faster than real time does not make a cart faster', () => {
 });
 
 test('a reset is not lost when its input arrives late', () => {
-  const race = new Race(track);
+  const race = new Race();
   race.join('a');
   race.start(0);
   const go = packInput({ ...NO_INPUT, throttle: 1 });
@@ -227,7 +246,7 @@ test('a reset is not lost when its input arrives late', () => {
 test('malformed input is made harmless', () => {
   assert.deepEqual(unpackInput([NaN, 99, -99, 'x']), { throttle: 0, brake: 1, steer: -1, urge: false, reset: false });
   assert.deepEqual(unpackInput('junk'), NO_INPUT);
-  const race = new Race(track);
+  const race = new Race();
   race.join('a');
   race.start(0);
   for (const junk of [null, 5, 'x', {}, [null], [[{}, [], 'a']]]) race.receive('a', junk);
@@ -237,7 +256,7 @@ test('malformed input is made harmless', () => {
 });
 
 test('riders appear and disappear with the server state', () => {
-  const race = new Race(track);
+  const race = new Race();
   const view = new Prediction(track, 'a');
   race.join('a');
   race.join('b');

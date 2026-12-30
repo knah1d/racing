@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE } from '../sim/cart.ts';
-import { track } from '../sim/track.ts';
+import { locate, ROADS, track } from '../sim/track.ts';
 import { GARLAND, POT } from './attire.ts';
 import { Prediction } from './prediction.ts';
 import { cleanName, CLOSING, packInput } from './protocol.ts';
@@ -10,14 +10,14 @@ import { PATIENCE, Race } from './race.ts';
 
 /** A room with these friends in it. */
 function room(seats: number, ...names: string[]) {
-  const race = new Race(track, seats);
+  const race = new Race(0, seats);
   for (const name of names) assert.ok(race.join(name, `key-${name}`, name));
   const ready = (...who: string[]) => who.forEach((name) => race.setReady(name, race.round, true));
   const wait = (ticks: number, driving: string[] = []) => {
     for (let i = 0; i < ticks; i++) {
       for (const name of driving) {
         const rider = [...race.riders.values()].find((r) => r.session === name)!;
-        race.receive(name, [packInput(autopilot(rider.cart))]);
+        race.receive(name, [packInput(autopilot(track, rider.cart))]);
       }
       race.tick();
     }
@@ -257,7 +257,7 @@ test('names are short, on one line, and never cut a Bangla letter in half', () =
 
 test('friends know the weather before they choose a cart, and get both in the next race', () => {
   const weather = [0, 5, 0, 0];
-  const race = new Race(track, 2, () => weather.shift()!);
+  const race = new Race(0, 2, () => weather.shift()!);
   race.join('a', 'key-a', 'a', 2);
   race.join('b', 'key-b', 'b');
   const kinds = () => [...race.riders.values()].map(({ cart }) => cart.kind);
@@ -275,6 +275,58 @@ test('friends know the weather before they choose a cart, and get both in the ne
   race.start();
   assert.deepEqual([race.snapshot().mud, race.snapshot().rain], [5, false]);
   assert.deepEqual(new Set(kinds()), new Set([1, 3]));
+});
+
+test('the host picks the first road, and whoever came last picks the next one', () => {
+  const { race, ready, wait } = room(3, 'a', 'b', 'c');
+  const roads = () => [race.snapshot().road, race.snapshot().nextRoad];
+  const bank = ROADS[1].track;
+  assert.equal(race.snapshot().picker, 'a');
+  race.setRoad('b', 1);
+  for (const wrong of [2, -1, 0.5, '1', null, 'length']) race.setRoad('a', wrong);
+  assert.deepEqual(roads(), [0, 0]);
+  race.setRoad('a', 1);
+  assert.deepEqual(roads(), [1, 1], 'not at once in the lobby');
+  for (const { cart } of race.riders.values()) assert.ok(locate(bank, cart.x, cart.z).distance < bank.halfWidth, 'somebody was left behind on the other road');
+  ready('a', 'b', 'c');
+  wait(1);
+  race.setRoad('a', 0);
+  assert.deepEqual([...roads(), race.snapshot().picker], [1, 1, ''], 'changed in the middle of a race');
+
+  // A phone that still shows the village follows. Only a drives to the end; c gets further than b.
+  const view = new Prediction(track, 'a');
+  view.receive(race.snapshot());
+  assert.equal(view.track.length, bank.length);
+  const go = (name: string) => race.receive(name, [packInput(autopilot(bank, race.riders.get(name)!.cart))]);
+  for (let i = 0; !race.over; i++) {
+    assert.ok(i < 400 * TICK_RATE, 'never over');
+    go('a');
+    if (i < 30 * TICK_RATE) go('c');
+    race.tick();
+  }
+  assert.equal(race.snapshot().picker, 'b');
+  race.setRoad('a', 0);
+  assert.deepEqual(roads(), [1, 1], 'the host has no say any more');
+  race.setRoad('b', 0);
+  assert.deepEqual(roads(), [1, 0], 'the results should stay where they are');
+  race.leave('b');
+  assert.equal(race.snapshot().picker, 'c', 'somebody who left cannot pick');
+  assert.ok(race.join('b again', 'key-b', 'b'));
+  ready('a', 'b again', 'c');
+  wait(1);
+  assert.deepEqual(roads(), [0, 0]);
+  for (const { cart } of race.riders.values()) assert.ok(locate(track, cart.x, cart.z).distance < track.halfWidth);
+});
+
+test('rain never reaches the river bank, but waits for the village road', () => {
+  const race = new Race(1, 2, () => 5);
+  race.join('a', 'key-a', 'a');
+  race.join('b', 'key-b', 'b');
+  assert.deepEqual([race.snapshot().mud, race.snapshot().rain], [0, false]);
+  race.setRoad('a', 0);
+  assert.equal(race.snapshot().rain, true);
+  race.start();
+  assert.deepEqual([race.snapshot().road, race.snapshot().mud], [0, 5]);
 });
 
 test('the winner starts the next race in flowers, the last one in a pot, and wins are kept through a lost connection', () => {

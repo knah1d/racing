@@ -5,11 +5,13 @@ import { autopilot } from './autopilot.ts';
 import { AWAY, TICK_RATE, type CartState } from './cart.ts';
 import { decodeGhost, encodeGhost, haunt, timeAt, type Ghost } from './ghost.ts';
 import { progress } from './heat.ts';
-import { track, wrapAngle } from './track.ts';
+import { firmLine } from './river.ts';
+import { locate, ROADS, track, wrapAngle } from './track.ts';
 
 /** Drives a whole race and keeps every position. */
-function drive(mud = 0, name = 'রহিম মিয়া') {
-  const race = new ComputerRace(track, { level: 3, form: 4321, mud }, 1);
+function drive(road: number, mud = 0, name = 'রহিম মিয়া') {
+  const { track } = ROADS[road];
+  const race = new ComputerRace({ road, level: 3, form: 4321, mud }, 1);
   const path: CartState[] = [];
   const done = () => race.heat.finished.get(race.selfId);
   // A little longer than the race itself, as in the game, which waits before it shows the results.
@@ -17,24 +19,39 @@ function drive(mud = 0, name = 'রহিম মিয়া') {
     const { cart } = race.self!;
     if (done() === undefined) assert.equal(race.recording(), null, 'not finished yet');
     if (race.heat.started) path[race.heat.clock] = { ...cart };
-    race.tick(autopilot(cart, 'smart', { side: 1.5 * Math.sin(race.heat.clock / 200), effort: 1 }));
+    const line = track.bank ? firmLine(track, (locate(track, cart.x, cart.z).along + 9) % track.length) : 1.5 * Math.sin(race.heat.clock / 200);
+    race.tick(autopilot(track, cart, 'smart', { side: line, effort: 1 }));
   }
   return { race, path, recording: race.recording(name)! };
 }
 
-const { path, recording, race } = drive(1234567 % 1e6);
+const village = drive(0, 1234567 % 1e6);
+const { path, recording, race } = village;
 const letters = encodeGhost(recording);
-const read = decodeGhost(letters, track)!;
+const read = decodeGhost(letters)!;
+const river = drive(1);
 
 test('a race fits in a link, and comes out as it went in', (t) => {
   t.diagnostic(`${letters.length} letters`);
   assert.ok(letters.length < 420, `${letters.length} letters`);
   assert.match(letters, /^[A-Za-z0-9.-]+[a-z]$/);
   const { marks: _, ...facts } = read;
-  assert.deepEqual(facts, { level: 3, form: 4321, mud: 234567, kind: 1, name: 'রহিম মিয়া', time: race.heat.finished.get('you') });
+  assert.deepEqual(facts, { road: 0, level: 3, form: 4321, mud: 234567, kind: 1, name: 'রহিম মিয়া', time: race.heat.finished.get('you') });
+  const there = decodeGhost(encodeGhost(river.recording))!;
+  assert.deepEqual([there.road, there.time], [1, river.race.heat.finished.get('you')]);
 });
 
-test('the ghost drives where the cart drove, and faces the same way', (t) => {
+test('a link sent when there was only the village road still brings the same race', () => {
+  const ghost = decodeGhost('AQIFAwkAAAAAE5gAcRLgpqjgpr7gprngpr.gpqbgpr4dYzBkUXBuf4uJpI65kMKQwo7Ci72HsoOnfJ54mnWTcY5vjm6Ob45xj3WOeo1-jYOMiI-Loo22jr-Oupqzl6mNoIOZe5F1knGRb4xqj2iRZZFlk2aTbZxxmXisg7-NwJvBl8OWs5Wii5WBjHiId4l5i3WLcY1vjm6QbpRulnSmert.wYXAiLeKqoyijpiOkI2MioyGjICOe490knGQcI9vjW-Tcad2u3rBfMCAtoSsh6CJlYyPj4yPjI2Mio2FjICOe491kHGRb5tusm7Db8RywXW2eqp.n4SViY6NjY-NkIqQ-9Yg')!;
+  const { marks: _, ...facts } = ghost;
+  assert.deepEqual(facts, { road: 0, level: 5, form: 777, mud: 0, kind: 2, name: 'নাহিদা', time: 5016 });
+  const { x, z } = haunt(ghost, track, 2000);
+  assert.ok(Math.hypot(x - 90.797, z - 80.625) < 0.01, `${x}, ${z}`);
+});
+
+for (const { path, recording } of [village, river]) test(`the ghost drives where the cart drove, and faces the same way: ${ROADS[recording.road].name}`, (t) => {
+  const read = decodeGhost(encodeGhost(recording))!;
+  const { track } = ROADS[read.road];
   let [sum, worst, astray, count] = [0, 0, 0, 0];
   for (let clock = 0; clock < read.time; clock += 7) {
     const [was, is] = [path[clock], haunt(read, track, clock)];
@@ -64,24 +81,24 @@ test('the gap to a ghost is the time it was in the same place', () => {
 
 test('a ghost drives along without touching anybody, and brings the same rivals', () => {
   const rerun = (ghost: Ghost | null) => {
-    const again = new ComputerRace(track, recording, 1, ghost);
-    while (again.heat.clock < 30 * TICK_RATE) again.tick(autopilot(again.self!.cart));
+    const again = new ComputerRace(recording, 1, ghost);
+    while (again.heat.clock < 30 * TICK_RATE) again.tick(autopilot(track, again.self!.cart));
     return JSON.stringify([...again.riders.values()].map(({ cart }) => cart));
   };
   assert.equal(rerun(read), rerun(null));
-  assert.equal(new ComputerRace(track, read).riders.size, 4);
+  assert.equal(new ComputerRace(read).riders.size, 4);
   assert.ok(path.at(-1)!.called === AWAY);
 });
 
 test('links that were cut off, mistyped or made up are refused', () => {
-  assert.equal(decodeGhost('', track), null);
-  for (const junk of ['g', 'abc123', 'AAAAg', 'A'.repeat(5000) + 'g', '<script>g', '=====g', 'বাংলাg']) assert.equal(decodeGhost(junk, track), null, junk.slice(0, 20));
+  assert.equal(decodeGhost(''), null);
+  for (const junk of ['g', 'abc123', 'AAAAg', 'A'.repeat(5000) + 'g', '<script>g', '=====g', 'বাংলাg']) assert.equal(decodeGhost(junk), null, junk.slice(0, 20));
   for (let i = 0; i < letters.length; i += 5) {
-    assert.equal(decodeGhost(letters.slice(0, i), track), null, `cut after ${i}`);
+    assert.equal(decodeGhost(letters.slice(0, i)), null, `cut after ${i}`);
     const other = letters[i] === 'B' ? 'C' : 'B';
-    assert.equal(decodeGhost(letters.slice(0, i) + other + letters.slice(i + 1), track), null, `changed letter ${i}`);
+    assert.equal(decodeGhost(letters.slice(0, i) + other + letters.slice(i + 1)), null, `changed letter ${i}`);
   }
   // Made with care, but impossible.
   const forged: Partial<Ghost>[] = [{ time: 60 }, { level: 99 }, { kind: 9 }, { mud: 4e9 }, { time: read.time + 900 }, { marks: read.marks.slice(0, 50) }, { name: 'x'.repeat(200) }];
-  for (const lie of forged) assert.equal(decodeGhost(encodeGhost({ ...recording, ...lie }), track), null, JSON.stringify(lie).slice(0, 40));
+  for (const lie of forged) assert.equal(decodeGhost(encodeGhost({ ...recording, ...lie })), null, JSON.stringify(lie).slice(0, 40));
 });

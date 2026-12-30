@@ -5,7 +5,7 @@ import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
 import { pickWeather } from '../sim/mud.ts';
-import { track } from '../sim/track.ts';
+import { ROADS } from '../sim/track.ts';
 
 // Full-precision floats: the client replays inputs from these exact numbers.
 const RiderState = schema({
@@ -52,6 +52,9 @@ const RaceState = schema({
   running: t.boolean(),
   over: t.boolean(),
   clock: t.int32(),
+  road: t.uint8(),
+  nextRoad: t.uint8(),
+  picker: t.string(),
   mud: t.uint32(),
   laps: t.uint8(),
   nextLaps: t.uint8(),
@@ -72,9 +75,10 @@ interface JoinOptions {
   kind?: unknown;
   /** What they wear. */
   look?: unknown;
-  /** How many friends to wait for, and how far to race. Only count for whoever opens the room. */
+  /** How many friends to wait for, how far to race and where. Only count for whoever opens the room. */
   seats?: unknown;
   laps?: unknown;
+  road?: unknown;
 }
 
 export class RaceRoom extends Room {
@@ -91,13 +95,14 @@ export class RaceRoom extends Room {
     return typeof options.code === 'string' && ROOM_CODE.test(options.code);
   }
 
-  onCreate({ seats, laps }: JoinOptions): void {
-    this.race = new Race(track, SEATS.find((n) => n === seats), () => pickWeather(Math.random), LAPS.find((n) => n === laps));
+  onCreate({ seats, laps, road }: JoinOptions): void {
+    this.race = new Race(typeof road === 'number' && ROADS[road] ? road : 0, SEATS.find((n) => n === seats), () => pickWeather(Math.random), LAPS.find((n) => n === laps));
     this.onMessage('input', (client: Client, message: unknown) => this.race.receive(client.sessionId, message));
     this.onMessage('ready', (client: Client, message: { round?: unknown; ready?: unknown } | null) =>
       this.race.setReady(client.sessionId, message?.round, message?.ready));
     this.onMessage('seats', (client: Client, seats: unknown) => this.race.setSeats(client.sessionId, seats));
     this.onMessage('laps', (client: Client, laps: unknown) => this.race.setLaps(client.sessionId, laps));
+    this.onMessage('road', (client: Client, road: unknown) => this.race.setRoad(client.sessionId, road));
     this.onMessage('kind', (client: Client, kind: unknown) => this.race.setKind(client.sessionId, kind));
     this.onMessage('look', (client: Client, look: unknown) => this.race.setLook(client.sessionId, look));
     this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, cleanName(name)));

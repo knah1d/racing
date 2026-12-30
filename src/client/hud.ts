@@ -2,7 +2,7 @@ import type { PredictedRider, Prediction } from '../net/prediction.ts';
 import { TICK_RATE, type CartState } from '../sim/cart.ts';
 import { timeAt } from '../sim/ghost.ts';
 import { progress } from '../sim/heat.ts';
-import type { Patch } from '../sim/mud.ts';
+import { FORD, WIND } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { el, usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
@@ -24,9 +24,13 @@ const ENDINGS = { bn: ['ম', 'য়', 'য়', 'র্থ'], en: ['st', 'nd',
 /** ১ম, ২য়, ৩য়, ৪র্থ */
 export const formatPlace = (place: number) => digits(place) + ENDINGS[language][place - 1];
 
+/** The longer side of a map, in its own units: metres in the village. */
+const MAP = 246;
+
 /** Drawn on a map of this road: the line where the race starts and ends, a flag outside of it, and an arrow the way everybody goes. */
-function markStart(track: Track, middleX: number, middleY: number): string {
-  const [{ x, z, tx, tz }] = track.samples;
+function markStart(track: Track, scale: number, middleX: number, middleY: number): string {
+  const [{ tx, tz }] = track.samples;
+  const [x, z] = [track.samples[0].x * scale, track.samples[0].z * scale];
   // Along the arrow is to the right here, before it is turned.
   const out = (middleX + x) * tz - (middleY + z) * tx > 0 ? -1 : 1;
   const checks = Array.from({ length: 12 }, (_, i) => (i + Math.floor(i / 4)) % 2 ? '' : `M${(i % 4) * 10} ${Math.floor(i / 4) * 9 - 48}h10v9h-10z`);
@@ -39,21 +43,36 @@ function write(on: HTMLElement, text: string): void {
   if (on.textContent !== text) on.textContent = text;
 }
 
-export function createHud(track: Track) {
+export function createHud() {
   const [lap, time, kmh, gap, ghostGap, place, count, notice, map, gallop, gallopLabel] =
     ['lap', 'time', 'kmh', 'gap', 'ghost-gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map((id) => el(id));
   const breath = gallop.querySelector<SVGCircleElement>('.breath')!;
 
-  // Seen from above with +z up the screen, +x points left, so both axes flip.
-  const xs = track.samples.map((s) => -s.x);
-  const ys = track.samples.map((s) => -s.z);
-  const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
-  const [wide, high] = [Math.max(...xs) - minX, Math.max(...ys) - minY];
-  map.setAttribute('viewBox', `${minX} ${minY} ${wide} ${high}`);
-  const path = `M${xs.map((x, i) => `${x.toFixed(1)} ${ys[i].toFixed(1)}`).join('L')}Z`;
-  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="mud"/>${markStart(track, minX + wide / 2, minY + high / 2)}<circle class="ghost" r="8"/>`;
-  const ghostDot = map.querySelector<SVGCircleElement>('.ghost')!;
+  let track: Track;
+  let scale = 1;
+  let ghostDot: SVGCircleElement;
   const dots = new Map<string, SVGCircleElement>();
+
+  function drawMap() {
+    // Seen from above with +z up the screen, +x points left, so both axes flip.
+    const [xs, ys] = [track.samples.map((s) => -s.x), track.samples.map((s) => -s.z)];
+    const [left, top] = [Math.min(...xs), Math.min(...ys)];
+    const [wide, high] = [Math.max(...xs) - left, Math.max(...ys) - top];
+    scale = MAP / Math.max(wide, high);
+    const [x, y, w, h] = [left, top, wide, high].map((n) => n * scale);
+    map.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+    const line = (from: number, to: number) => `M${xs.slice(from, to).map((x, i) => `${(x * scale).toFixed(1)} ${(ys[from + i] * scale).toFixed(1)}`).join('L')}`;
+    const stretch = ({ along, length }: { along: number; length: number }) => line(Math.round((along - length) / track.spacing), Math.round((along + length) / track.spacing) + 1);
+    const path = `${line(0, xs.length)}Z`;
+    // Three streaks the way the wind blows, where the arrow of the start is not in the way.
+    const streaks = 'M0 40V-34M-13 -22L0 -38L13 -22M-20 30V-4M20 30V-4';
+    const wind = `<g transform="translate(${x + w / 2} ${y + h * 0.27}) rotate(${(-WIND * 180) / Math.PI}) scale(0.8)"><path class="edge" d="${streaks}"/><path class="wind" d="${streaks}"/></g>`;
+    map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/>`
+      + (track.bank ? `<path class="ford" d="${stretch({ along: FORD.along, length: FORD.half * 1.6 })}"/>${wind}` : `<path class="mud" d="${(track.mud ?? []).map(stretch).join('')}"/>`)
+      + `${markStart(track, scale, x + w / 2, y + h / 2)}<circle class="ghost" r="8"/>`;
+    ghostDot = map.querySelector('.ghost')!;
+    dots.clear();
+  }
 
   function updateMap(riders: Map<string, PredictedRider>, selfId: string) {
     for (const [id, dot] of dots) {
@@ -73,8 +92,8 @@ export function createHud(track: Track) {
         else map.insertBefore(dot, map.querySelector('.self'));
         dots.set(id, dot);
       }
-      dot.setAttribute('cx', String(-cart.x));
-      dot.setAttribute('cy', String(-cart.z));
+      dot.setAttribute('cx', String(-cart.x * scale));
+      dot.setAttribute('cy', String(-cart.z * scale));
     }
   }
 
@@ -82,8 +101,8 @@ export function createHud(track: Track) {
   function updateGhost({ heat, ghost, selfId, self }: Prediction, spirit: CartState | null) {
     ghostDot.style.display = spirit ? '' : 'none';
     if (spirit) {
-      ghostDot.setAttribute('cx', String(-spirit.x));
-      ghostDot.setAttribute('cy', String(-spirit.z));
+      ghostDot.setAttribute('cx', String(-spirit.x * scale));
+      ghostDot.setAttribute('cy', String(-spirit.z * scale));
     }
     // The first metres say nothing yet.
     ghostGap.hidden = !ghost || heat.clock < 3 * TICK_RATE;
@@ -120,13 +139,10 @@ export function createHud(track: Track) {
   };
 
   return {
-    /** Marks the muddy stretches on the map. */
-    setMud(mud: readonly Patch[] = []) {
-      const stretches = mud.map(({ along, length }) => {
-        const [from, to] = [along - length, along + length].map((m) => Math.round(m / track.spacing));
-        return `M${xs.slice(from, to + 1).map((x, i) => `${x.toFixed(1)} ${ys[from + i].toFixed(1)}`).join('L')}`;
-      });
-      map.querySelector('.mud')!.setAttribute('d', stretches.join(''));
+    /** Draws the map of the road, with its mud or its ford. */
+    setTrack(next: Track) {
+      track = next;
+      drawMap();
     },
     /** Shows a message for a few seconds. */
     toast,

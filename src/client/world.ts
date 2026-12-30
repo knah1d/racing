@@ -5,20 +5,47 @@ import type { Assets } from './assets.ts';
 import { card, leafy, scatter, stir, type CardLook, type Spot } from './scenery.ts';
 import { bar, model } from './shapes.ts';
 import { t } from './text.ts';
-import { addPeople, inYard, type Yard } from './village.ts';
+import { addPeople, inYard, type Places, type Yard } from './village.ts';
 
-/** The colour of the sky image at the horizon. */
 const HAZE = 0xe2d0b2;
-/** Towards the sun. The sky image is turned to match. */
 const SUN = new THREE.Vector3(38, 25, -26).normalize();
 const SKY_TURN = 1.229;
 /** The fence stands back from the physics limit, so wheels do not clip through. */
-const FENCE_GAP = 1.3;
+export const FENCE_GAP = 1.3;
 
 type Patches = ReturnType<typeof scatter>[];
 
+/** Everything round one road, and the light it lies in. */
+export interface Land {
+  object: THREE.Object3D;
+  /** Plants and people. Only those near the player are drawn. */
+  patches: Patches;
+  /** Where sounds come from. */
+  places: Places;
+  sky: THREE.Texture;
+  /** How far the sky image is turned, to have its sun where the light comes from. */
+  turn: number;
+  /** The colour of the sky image at the horizon. */
+  haze: number;
+  /** Towards the sun. */
+  sun: THREE.Vector3;
+  sunlight: Light;
+  /** From above, and thrown back by the ground. */
+  daylight: Light & { ground: number };
+  setMud?: (mud?: readonly Patch[]) => void;
+  /** How high the ground is that carts go on. The village is flat. */
+  heightAt?: (x: number, z: number) => number;
+  /** Moves what is alive or afloat. The player is at `x`, `z`. Returns where birds have just taken off. */
+  update?: (dt: number, x: number, z: number) => { x: number; z: number } | null;
+}
+
+interface Light {
+  color: number;
+  intensity: number;
+}
+
 /** Small seeded generator, so every player sees the same scenery. */
-function seeded(seed: number) {
+export function seeded(seed: number) {
   return () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 2 ** 32;
@@ -42,7 +69,7 @@ interface Edge {
 }
 
 /** A strip following the track between two edges, coloured per segment. */
-function ribbon(track: Track, left: Edge, right: Edge, colorAt: (i: number) => THREE.Color | null): THREE.Mesh {
+export function ribbon(track: Track, left: Edge, right: Edge, colorAt: (i: number) => THREE.Color | null): THREE.Mesh {
   const positions: number[] = [];
   const colors: number[] = [];
   const n = track.samples.length;
@@ -70,20 +97,16 @@ function ribbon(track: Track, left: Edge, right: Edge, colorAt: (i: number) => T
   return mesh;
 }
 
-function addSky(scene: THREE.Scene, map: THREE.Texture): THREE.Mesh {
+function addSky(scene: THREE.Scene) {
   const geometry = new THREE.SphereGeometry(900, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2);
   // Seen from the inside, the picture would be mirrored.
   const { uv } = geometry.attributes;
   for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
   const dome = new THREE.Mesh(
     geometry,
-    new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false }),
   );
-  dome.rotation.y = SKY_TURN;
   scene.add(dome);
-  scene.background = new THREE.Color(HAZE);
-  // Winter mist over flat land.
-  scene.fog = new THREE.Fog(HAZE, 45, 380);
   return dome;
 }
 
@@ -97,7 +120,7 @@ function mapInMetres(geometry: THREE.BufferGeometry, tile: number): THREE.Buffer
   return geometry;
 }
 
-function addGround(scene: THREE.Scene, images: Assets['images']): void {
+function addGround(scene: THREE.Object3D, images: Assets['images']): void {
   const geometry = mapInMetres(new THREE.PlaneGeometry(1000, 1000, 50, 50).rotateX(-Math.PI / 2), 3.4);
   const { position } = geometry.attributes;
   const colors = new Float32Array(position.count * 3);
@@ -116,7 +139,7 @@ function addGround(scene: THREE.Scene, images: Assets['images']): void {
   scene.add(ground);
 }
 
-function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Patches {
+function addRoad(scene: THREE.Object3D, track: Track, images: Assets['images']): Patches {
   const { halfWidth: w, wallDistance: wall, samples } = track;
   const n = samples.length;
   const random = seeded(11);
@@ -196,7 +219,7 @@ function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Pa
 const damp = { value: 0 };
 
 /** Pools of mud. The returned function lays them out for a race. */
-function addMud(scene: THREE.Scene, track: Track, images: Assets['images']) {
+function addMud(scene: THREE.Object3D, track: Track, images: Assets['images']) {
   const material = new THREE.MeshStandardMaterial({
     map: images.road, normalMap: images['road-normal'], transparent: true, depthWrite: false,
   });
@@ -262,7 +285,7 @@ function addMud(scene: THREE.Scene, track: Track, images: Assets['images']) {
   };
 }
 
-function addStart(scene: THREE.Scene, track: Track): void {
+export function addStart(scene: THREE.Object3D, track: Track): void {
   const s = track.samples[0];
   const group = new THREE.Group();
   group.position.set(s.x, 0, s.z);
@@ -329,14 +352,14 @@ function yards(track: Track): Yard[] {
   }).filter((yard) => locate(track, yard.x, yard.z).distance > 18);
 }
 
-function middle(track: Track): { x: number; z: number } {
+export function middle(track: Track): { x: number; z: number } {
   const xs = track.samples.map((s) => s.x);
   const zs = track.samples.map((s) => s.z);
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
 }
 
 /** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
-function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], images: Assets['images']): Patches {
+function addFields(scene: THREE.Object3D, track: Track, clear: number, homes: Yard[], images: Assets['images']): Patches {
   const random = seeded(5);
   const bloom = canvasTexture(256, 256, (c) => {
     c.fillStyle = '#8d8a2c';
@@ -408,7 +431,7 @@ function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[
 }
 
 /** Grass on both verges, thickest away from the wheels. */
-function addVerges(scene: THREE.Scene, track: Track, images: Assets['images']): Patches {
+function addVerges(scene: THREE.Object3D, track: Track, images: Assets['images']): Patches {
   const random = seeded(23);
   const spots: Spot[] = [];
   const inner = track.halfWidth - 0.1;
@@ -431,7 +454,7 @@ function addVerges(scene: THREE.Scene, track: Track, images: Assets['images']): 
 }
 
 /** Homes with banana plants and coconut palms, trees along the road, and hazy tree lines far away. */
-function addVillage(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], { models, images }: Assets): Patches {
+function addVillage(scene: THREE.Object3D, track: Track, clear: number, homes: Yard[], { models, images }: Assets): Patches {
   const random = seeded(42);
   const mid = middle(track);
   const between = (from: number, to: number) => from + random() * (to - from);
@@ -513,52 +536,83 @@ function addVillage(scene: THREE.Scene, track: Track, clear: number, homes: Yard
   ];
 }
 
-export function createWorld(track: Track, assets: Assets) {
+export function createVillage(track: Track, assets: Assets): Land {
   const { images } = assets;
-  const scene = new THREE.Scene();
+  const object = new THREE.Group();
   const clear = track.wallDistance + FENCE_GAP;
   const homes = yards(track);
-  const sky = addSky(scene, images.sky);
-  addGround(scene, images);
-  addStart(scene, track);
-  const setMud = addMud(scene, track, images);
+  addGround(object, images);
+  addStart(object, track);
+  const setMud = addMud(object, track, images);
   setMud();
-  const people = addPeople(scene, track, clear, homes, assets, seeded);
+  const people = addPeople(object, track, clear, homes, assets, seeded);
   const patches = [
     ...people.patches,
-    ...addRoad(scene, track, images),
-    ...addFields(scene, track, clear, homes, images),
-    ...addVerges(scene, track, images),
-    ...addVillage(scene, track, clear, homes, assets),
+    ...addRoad(object, track, images),
+    ...addFields(object, track, clear, homes, images),
+    ...addVerges(object, track, images),
+    ...addVillage(object, track, clear, homes, assets),
   ];
+  return {
+    object, patches, places: people.places, setMud,
+    sky: images.sky, turn: SKY_TURN, haze: HAZE, sun: SUN,
+    sunlight: { color: 0xffdcae, intensity: 3.6 },
+    daylight: { color: 0xc3d8ee, ground: 0xa58a5c, intensity: 1.9 },
+  };
+}
 
-  scene.add(new THREE.HemisphereLight(0xc3d8ee, 0xa58a5c, 1.9));
-  const sun = new THREE.DirectionalLight(0xffdcae, 3.6);
-  const sunOffset = SUN.clone().multiplyScalar(75);
+/** The sky and the light, shared by all roads. */
+export function createWorld() {
+  const scene = new THREE.Scene();
+  const sky = addSky(scene);
+  const haze = new THREE.Color();
+  scene.background = haze;
+  // Winter mist over flat land.
+  scene.fog = new THREE.Fog(0, 45, 380);
+  const daylight = new THREE.HemisphereLight();
+  const sun = new THREE.DirectionalLight();
+  const sunOffset = new THREE.Vector3();
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 160 });
   sun.shadow.normalBias = 0.05;
   sun.shadow.bias = -0.0005;
-  scene.add(sun, sun.target);
+  scene.add(daylight, sun, sun.target);
+  let land: Land | undefined;
 
   return {
     scene,
-    /** Where sounds come from. */
-    places: people.places,
-    setMud,
+    /** Goes to another road. Until its surroundings are here, there is nothing but mist. */
+    show(next: Land | undefined) {
+      if (next === land) return;
+      land?.object.removeFromParent();
+      land = next;
+      if (!land) return;
+      scene.add(land.object);
+      sky.material.map = land.sky;
+      sky.rotation.y = land.turn;
+      haze.set(land.haze);
+      scene.fog!.color.set(land.haze);
+      sun.color.set(land.sunlight.color);
+      sun.intensity = land.sunlight.intensity;
+      sunOffset.copy(land.sun).multiplyScalar(75);
+      daylight.color.set(land.daylight.color);
+      daylight.groundColor.set(land.daylight.ground);
+      daylight.intensity = land.daylight.intensity;
+    },
     setShadows(on: boolean) {
       // Not castShadow: that rebuilds every shader, which freezes a slow phone for seconds.
       sun.shadow.autoUpdate = on;
       sun.shadow.intensity = on ? 1 : 0;
     },
-    /** Keeps the shadow area, sky and nearby plants around the player. `joy` 1 when somebody has won. */
+    /** Keeps the shadow area, sky and nearby plants around the player. `joy` 1 when somebody has won. Returns where birds have just taken off. */
     follow(x: number, z: number, yaw: number, dt: number, joy = 0) {
       sun.target.position.set(x, 0, z);
       sun.position.copy(sun.target.position).add(sunOffset);
       sky.position.set(x, 0, z);
       stir(x, z, dt, joy);
-      for (const patch of patches) patch.follow(x, z, Math.sin(yaw), Math.cos(yaw));
+      for (const patch of land?.patches ?? []) patch.follow(x, z, Math.sin(yaw), Math.cos(yaw));
+      return land?.update?.(dt, x, z) ?? null;
     },
   };
 }

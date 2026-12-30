@@ -7,6 +7,7 @@ export interface Connection {
   setReady(round: number, ready: boolean): void;
   setSeats(seats: number): void;
   setLaps(laps: number): void;
+  setRoad(road: number): void;
   setKind(kind: number): void;
   setLook(look: number): void;
   setName(name: string): void;
@@ -51,7 +52,7 @@ function delayLine(): (deliver: () => void) => void {
 type FlatRider = CartState & CartInput & Omit<RiderSnapshot, 'input' | 'cart'>;
 type FlatRace = Omit<Snapshot, 'riders'> & { riders: Map<string, FlatRider> };
 
-function readSnapshot({ round, running, over, clock, mud, laps, nextLaps, rain, seats, host, wait, riders: flat }: FlatRace): Snapshot {
+function readSnapshot({ round, running, over, clock, road, nextRoad, picker, mud, laps, nextLaps, rain, seats, host, wait, riders: flat }: FlatRace): Snapshot {
   const riders: Snapshot['riders'] = new Map();
   flat.forEach((r, id) => {
     riders.set(id, {
@@ -76,13 +77,13 @@ function readSnapshot({ round, running, over, clock, mud, laps, nextLaps, rain, 
       },
     });
   });
-  return { round, running, over, clock, mud, laps, nextLaps, rain, seats, host, wait, riders };
+  return { round, running, over, clock, road, nextRoad, picker, mud, laps, nextLaps, rain, seats, host, wait, riders };
 }
 
 export async function connect(
   code: string,
-  /** `seats` and `laps` only count for whoever opens the room. */
-  player: { name: string; seats: number; laps: number; kind: number; look: number },
+  /** `seats`, `laps` and `road` only count for whoever opens the room. */
+  player: { name: string; seats: number; laps: number; road: number; kind: number; look: number },
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {
@@ -110,6 +111,7 @@ export async function connect(
     setReady: (round, ready) => open && room.send('ready', { round, ready }),
     setSeats: (seats) => open && room.send('seats', seats),
     setLaps: (laps) => open && room.send('laps', laps),
+    setRoad: (road) => open && room.send('road', road),
     setName: (name) => open && room.send('name', name),
     setLook: (look) => open && room.send('look', look),
     setKind: (kind) => open && room.send('kind', kind),

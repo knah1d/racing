@@ -7,6 +7,8 @@ const CARD = 'card';
 export interface Spot {
   x: number;
   z: number;
+  /** How high the ground is. */
+  y?: number;
   size: number;
   /** Radians. Cards ignore it, as they always face the camera. */
   turn?: number;
@@ -14,7 +16,7 @@ export interface Spot {
 }
 
 /** Shared by all plants and people, so one update moves them everywhere. */
-const wind = { value: 0 };
+export const wind = { value: 0 };
 const player = { value: new THREE.Vector2() };
 const feast = { value: 0 };
 /** `joy` 1 makes everybody jump. */
@@ -25,7 +27,7 @@ export function stir(x: number, z: number, dt: number, joy: number): void {
 }
 
 /** Stands a flat picture upright and turns it to the viewer, or to the sun when drawing shadows. */
-function faceViewer(material: THREE.Material, sway: number, shadow: boolean): void {
+function faceViewer(material: THREE.Material, sway: number, shadow: boolean, lean = 0): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wind = wind;
     const facing = shadow
@@ -42,9 +44,10 @@ function faceViewer(material: THREE.Material, sway: number, shadow: boolean): vo
       .replace('#include <begin_vertex>', `
         ${shadow ? `vec3 cardFacing = normalize(${facing}); vec3 cardRight = vec3(cardFacing.z, 0.0, -cardFacing.x);` : ''}
         vec3 transformed = cardRight * position.x + vec3(0.0, position.y, 0.0);
-        transformed.x += sin(wind * 1.7 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.3) * ${sway.toFixed(3)} * uv.y * uv.y;`);
+        transformed.x += sin(wind * 1.7 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.3) * ${sway.toFixed(3)} * uv.y * uv.y;
+        ${lean ? `transformed.z += (0.7 + 0.3 * sin(wind * 2.3 + instanceMatrix[3].x * 0.21 + instanceMatrix[3].z * -0.34)) * ${lean.toFixed(3)} * uv.y * uv.y;` : ''}`);
   };
-  material.customProgramCacheKey = () => `card ${sway} ${shadow}`;
+  material.customProgramCacheKey = () => `card ${sway} ${shadow} ${lean}`;
 }
 
 export interface CardLook {
@@ -53,13 +56,15 @@ export interface CardLook {
   /** How far the picture's bottom edge is below the ground. */
   sink?: number;
   sway: number;
+  /** How far a steady wind bends the top towards +z. */
+  lean?: number;
   /** Lit from above like the ground it grows on, instead of like a round crown. */
   low?: boolean;
   shadow?: boolean;
 }
 
 /** A plant drawn as one picture that always faces the camera. */
-export function card(map: THREE.Texture, { width, height, sink = 0, sway, low, shadow }: CardLook): THREE.Mesh {
+export function card(map: THREE.Texture, { width, height, sink = 0, sway, lean, low, shadow }: CardLook): THREE.Mesh {
   const geometry = new THREE.PlaneGeometry(width, height, low ? 1 : 2, low ? 1 : 2).translate(0, height / 2 - sink, 0);
   const { normal, uv } = geometry.attributes;
   for (let i = 0; i < normal.count; i++) {
@@ -67,14 +72,14 @@ export function card(map: THREE.Texture, { width, height, sink = 0, sway, low, s
     else normal.setXYZ(i, (uv.getX(i) - 0.5) * 2.4, uv.getY(i) * 1.1 - 0.1, 0.75);
   }
   const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.35 });
-  faceViewer(material, sway, false);
+  faceViewer(material, sway, false, lean);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = CARD;
   mesh.receiveShadow = !!low;
   if (shadow) {
     mesh.castShadow = true;
     const depth = new THREE.MeshDepthMaterial({ map, alphaTest: 0.35 });
-    faceViewer(depth, sway, true);
+    faceViewer(depth, sway, true, lean);
     mesh.customDepthMaterial = depth;
   }
   return mesh;
@@ -147,7 +152,7 @@ interface Block {
 }
 
 /** Many copies of a model. Only those within reach of the player are sent to the graphics chip. */
-export function scatter(scene: THREE.Scene, source: THREE.Object3D, spots: Spot[], from: number, to: number) {
+export function scatter(scene: THREE.Object3D, source: THREE.Object3D, spots: Spot[], from: number, to: number) {
   const cells = new Map<string, Spot[]>();
   for (const spot of spots) {
     const key = `${Math.floor(spot.x / CELL)} ${Math.floor(spot.z / CELL)}`;
@@ -162,9 +167,9 @@ export function scatter(scene: THREE.Scene, source: THREE.Object3D, spots: Spot[
   const blocks = [...cells.values()].map((cell): Block => {
     const matrices = new Float32Array(cell.length * 16);
     const colors = new Float32Array(cell.length * 3);
-    cell.forEach(({ x, z, size, turn: angle = 0, color = white }, i) => {
+    cell.forEach(({ x, y = 0, z, size, turn: angle = 0, color = white }, i) => {
       turn.setFromAxisAngle(up, source.name === CARD ? 0 : angle);
-      matrix.compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(size, size, size)).toArray(matrices, i * 16);
+      matrix.compose(new THREE.Vector3(x, y, z), turn, new THREE.Vector3(size, size, size)).toArray(matrices, i * 16);
       color.toArray(colors, i * 3);
     });
     const [first] = cell;

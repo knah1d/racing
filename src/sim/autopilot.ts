@@ -1,7 +1,7 @@
 // Drives a cart like a person would, through the same controls. Used by the
 // computer's drivers, and by the tests to cover realistic laps.
 import { tuningOf, type CartInput, type CartState } from './cart.ts';
-import { locate, track, wrapAngle } from './track.ts';
+import { locate, wrapAngle, type Track } from './track.ts';
 
 type Pacing = 'smart' | 'always' | 'never';
 
@@ -15,13 +15,13 @@ export interface Style {
 }
 
 /** Metres right of the middle of the road, and along the lap. */
-export function place(cart: CartState) {
-  const at = locate(track, cart.x, cart.z);
-  return { side: (cart.z - at.z) * at.tx - (cart.x - at.x) * at.tz, along: at.along };
+export function place(track: Track, { x, z }: { x: number; z: number }) {
+  const at = locate(track, x, z);
+  return { side: (z - at.z) * at.tx - (x - at.x) * at.tz, along: at.along };
 }
 
 /** `pacing` is how it spends the oxen's breath. */
-export function autopilot(cart: CartState, pacing: Pacing = 'smart', style: Style = { side: 0, effort: 1 }): CartInput {
+export function autopilot(track: Track, cart: CartState, pacing: Pacing = 'smart', style: Style = { side: 0, effort: 1 }): CartInput {
   const { samples, spacing } = track;
   const T = tuningOf(cart);
   const here = Math.floor(locate(track, cart.x, cart.z).along / spacing);

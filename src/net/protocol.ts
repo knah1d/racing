@@ -46,6 +46,10 @@ export interface Snapshot {
   /** The results stand; only the next race is still to come. */
   over: boolean;
   clock: number;
+  /** Which of the ROADS this race is on, and the next one; and the rider who may pick that. */
+  road: number;
+  nextRoad: number;
+  picker: string;
   /** The seed of the mud on the road; 0 when it is dry. */
   mud: number;
   /** How many laps this race has, and the next one. */

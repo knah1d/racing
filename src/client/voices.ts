@@ -3,13 +3,21 @@ import * as THREE from 'three';
 import { GARLAND, POT } from '../net/attire.ts';
 import type { Prediction } from '../net/prediction.ts';
 import type { CartInput, CartState } from '../sim/cart.ts';
+import type { Shown } from './cartModel.ts';
 import { el } from './input.ts';
 import type { createSound } from './sound.ts';
 import { t } from './text.ts';
 import lines from './voices.json';
 
-type Event = keyof (typeof lines)['me'];
 type Clip = [text: string, start: number, seconds: number];
+const spoken = Object.values(lines.me).flat() as Clip[];
+/** The driver's lines. On the river some of them fit other moments. */
+const MINE = {
+  ...(lines.me as unknown as Record<keyof (typeof lines)['me'], Clip[]>),
+  water: spoken.filter(([text]) => text === 'আমার লুঙ্গি শেষ!' || text === 'ওরে বাবা রে!'),
+  sand: spoken.filter(([text]) => text === 'চল রে বাপ, চল!'),
+};
+type Event = keyof typeof MINE;
 
 /** Who speaks for the others, by the slot of their cart. */
 const CAST = ['kalu', 'jomidar', 'rahim'] as const;
@@ -22,7 +30,7 @@ const MANNERS: Record<Event, readonly [weight: number, rest: number]> = {
   start: [6, 0],
   garland: [6, 0], pot: [6, 0],
   bump: [5, 5], bumped: [5, 5],
-  tired: [5, 6], mud: [5, 7], tilt: [5, 9],
+  tired: [5, 6], mud: [5, 7], water: [5, 7], sand: [3, 14], tilt: [5, 9],
   left: [4, 7], right: [4, 7], stop: [4, 6],
   pass: [3, 9], passed: [3, 9], field: [3, 12],
   haat: [2, 2.4],
@@ -93,7 +101,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     if (time < busy && matters < weight) return false;
     if (time - (said.get(event) ?? -Infinity) < rest) return false;
     said.set(event, time);
-    const [text, start, seconds] = pick(lines.me[event] as Clip[]);
+    const [text, start, seconds] = pick(MINE[event]);
     // Over the noise of the crowd.
     sound.speak(start, seconds, null, event === 'win' ? 1.5 : 1);
     mine.say(text, Math.max(1.3, seconds + 0.2), toLeft);
@@ -136,10 +144,11 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     /** For something new to wear. */
     boast: () => say('fresh'),
     /** Call once per frame while the race goes on. `input` is what the player does with their own hands, `prize` what the last race left them with. */
-    update(race: Prediction, carts: ReadonlyMap<string, CartState>, input: CartInput, prize: number, dt: number) {
+    update(race: Prediction, carts: ReadonlyMap<string, Shown>, input: CartInput, prize: number, dt: number) {
       const { heat, self, selfId } = race;
       if (!self) return;
       const { cart } = self;
+      const under = carts.get(selfId)?.on;
       time += dt;
       const now = {
         winded: cart.winded, muddy: cart.mud > 0.35, tilted: Math.abs(cart.tilt) > 0.55, field: cart.offRoad,
@@ -164,9 +173,9 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
         if (now.lap === heat.laps && now.lap > was.lap && heat.laps > 1) say('last');
         if (now.winded && !was.winded) say('tired');
         if (now.jolt > 0.2 && now.jolt > was.jolt + 0.08) quarrel(race, carts);
-        if (now.muddy && !was.muddy) say('mud');
+        if (now.muddy && !was.muddy) say(under === 'sand' || under === 'water' ? under : 'mud');
         if (now.tilted && !was.tilted) say('tilt');
-        if (now.field && !was.field) say('field');
+        if (now.field && !was.field && !race.track.bank) say('field');
         if (at !== place && time - placeSince > SETTLED && heat.clock > 180) {
           const [event, back] = at < place ? (['pass', 'passed'] as const) : (['passed', 'pass'] as const);
           // Either the driver has something to say about it, or the other one does.

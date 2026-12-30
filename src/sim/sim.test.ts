@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import { autopilot } from './autopilot.ts';
 import { axlePosition, createCart, KINDS, NO_INPUT, stepCart, TICK_RATE, TUNING, type CartInput } from './cart.ts';
 import { dryLine, mudAt, pickWeather, withMud } from './mud.ts';
-import { locate, track, wrapAngle } from './track.ts';
+import { locate, ROADS, track, wrapAngle } from './track.ts';
 
 const GO: CartInput = { ...NO_INPUT, throttle: 1 };
 
-test('fences never fold over themselves or cross another part of the track', () => {
+for (const { name, track } of ROADS) test(`fences never fold over themselves or cross another part of the track: ${name}`, () => {
   const { samples, spacing, wallDistance, length } = track;
   for (let i = 0; i < samples.length; i++) {
     assert.ok(1 / Math.abs(samples[i].curvature) > wallDistance + 3, `corner too tight at sample ${i}`);
@@ -20,7 +20,7 @@ test('fences never fold over themselves or cross another part of the track', () 
   }
 });
 
-test('the starting grid puts eight carts on the road, apart, behind the line', () => {
+for (const { name, track } of ROADS) test(`the starting grid puts eight carts on the road, apart, behind the line: ${name}`, () => {
   const grid = Array.from({ length: 8 }, (_, slot) => createCart(track, slot));
   grid.forEach((cart, i) => {
     const at = locate(track, cart.x, cart.z);
@@ -43,7 +43,7 @@ function lapTime(pacing: 'smart' | 'always' | 'never') {
   const cart = createCart(track);
   let fieldTicks = 0;
   for (let ticks = 0; cart.lap < 3 && ticks < 400 * TICK_RATE; ticks++) {
-    stepCart(cart, autopilot(cart, pacing), track);
+    stepCart(cart, autopilot(track, cart, pacing), track);
     if (cart.offRoad) fieldTicks++;
   }
   assert.equal(cart.lap, 3, `${pacing}: never finished`);
@@ -166,7 +166,7 @@ function twoLaps(kind: number, seed = 0, careful = false): number {
     galloping = !cart.winded && cart.stamina > (galloping ? 0.06 : 0.6);
     const line = careful ? dryLine(road.mud, locate(track, cart.x, cart.z).along, 0, track.halfWidth) : 0;
     side += Math.min(0.04, Math.max(-0.04, line - side));
-    stepCart(cart, autopilot(cart, 'smart', { side, effort: 1, gallop: galloping }), road);
+    stepCart(cart, autopilot(track, cart, 'smart', { side, effort: 1, gallop: galloping }), road);
   }
   return ticks / TICK_RATE;
 }

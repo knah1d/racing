@@ -2,9 +2,12 @@ import type { Prediction } from '../net/prediction.ts';
 import { cleanName, SEATS } from '../net/protocol.ts';
 import { KINDS } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
+import { ROADS } from '../sim/track.ts';
+import { ownBest } from './challenge.ts';
 import { el, pressReset, setActive, setArrows, usingArrows, usingTouch } from './input.ts';
 import { formatTime } from './hud.ts';
 import { cssPaint } from './paint.ts';
+import { createRoadSigns } from './roadSign.ts';
 import { share } from './share.ts';
 import { digits, language, switchLanguage, t } from './text.ts';
 
@@ -34,32 +37,35 @@ export function createMenu(toast: (text: string) => void, on: {
   home: () => void;
   seats: (seats: number) => void;
   laps: (laps: number) => void;
+  road: (road: number) => void;
   name: (name: string) => void;
   kind: (kind: number) => void;
 }) {
   const menu = el<HTMLDialogElement>('menu');
   const [status, list, invite, restart, reset, home, turn, record, loading] =
     ['status', 'riders', 'invite', 'restart', 'reset', 'home', 'turn', 'record', 'loading'].map((id) => el(id));
-  const [play, computer] = [el<HTMLButtonElement>('play'), el<HTMLButtonElement>('computer')];
+  const [play, computer, friends] = [el<HTMLButtonElement>('play'), el<HTMLButtonElement>('computer'), el<HTMLButtonElement>('friends')];
   const [title, modes, room, actions, extras, level] = [el('title'), el('modes'), el('room'), el('actions'), el('extras'), el('level')];
   /** The last choices made on this phone. */
   const remembered = () => {
     const kept = (key: string) => (n: number) => n === Number(localStorage.getItem(key));
-    return { seats: SEATS.find(kept('seats')) ?? SEATS[0], laps: LAPS.find(kept('laps')) ?? LAPS[1] };
+    return { seats: SEATS.find(kept('seats')) ?? SEATS[0], laps: LAPS.find(kept('laps')) ?? LAPS[1], road: Math.max(0, ROADS.findIndex((_, i) => kept('road')(i))) };
   };
-  /** How many carts and laps the room has. A room that is lost is opened again with the same. */
-  let choices: { seats: number; laps: number } = remembered();
+  /** How many carts and laps the room has, and on which road. A room that is lost is opened again with the same. */
+  let choices: { seats: number; laps: number; road: number } = remembered();
   /** Until when the player's own choice counts, whatever the room says. Without end while there is no room to tell. */
   let trusted = 0;
+  const choose = (id: keyof typeof choices, n: number) => {
+    choices = { ...choices, [id]: n };
+    localStorage.setItem(id, String(n));
+    trusted = invite.hidden ? Infinity : performance.now() + ANSWER;
+    on[id](n);
+  };
+  const roadSigns = createRoadSigns((road) => choose('road', road));
   const numbered = (id: 'seats' | 'laps', numbers: readonly number[]) =>
     [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)].map((button, i) => {
       button.textContent = digits(numbers[i]);
-      button.addEventListener('click', () => {
-        choices = { ...choices, [id]: numbers[i] };
-        localStorage.setItem(id, String(numbers[i]));
-        trusted = invite.hidden ? Infinity : performance.now() + ANSWER;
-        on[id](numbers[i]);
-      });
+      button.addEventListener('click', () => choose(id, numbers[i]));
       return button;
     });
   const seatButtons = numbered('seats', SEATS);
@@ -116,7 +122,7 @@ export function createMenu(toast: (text: string) => void, on: {
   play.addEventListener('click', () => (mode === 'challenge' && !started ? takeChallenge() : menu.close()));
   computer.addEventListener('click', raceComputer);
   restart.addEventListener('click', () => (mode === 'challenge' ? takeChallenge() : raceComputer()));
-  el('friends').addEventListener('click', () => {
+  friends.addEventListener('click', () => {
     setMode('friends');
     on.friends();
   });
@@ -198,9 +204,14 @@ export function createMenu(toast: (text: string) => void, on: {
     isHome: () => mode === 'home',
     open,
     close: () => menu.close(),
+    goHome() {
+      open();
+      home.click();
+    },
     playerName: () => name.value,
     setName,
     playerKind: () => kind,
+    road: () => choices.road,
     choices: () => choices,
     addSwitch,
     setLevel: (n: number, mud: boolean) => (level.textContent = [t('লেভেল {n}', { n }), mud && t('কাদার দৌড়')].filter(Boolean).join(' · ')),
@@ -235,6 +246,7 @@ export function createMenu(toast: (text: string) => void, on: {
         trusted = performance.now() + ANSWER;
         on.seats(choices.seats);
         on.laps(choices.laps);
+        on.road(choices.road);
       }
       if (started) toast(text);
     },
@@ -244,13 +256,13 @@ export function createMenu(toast: (text: string) => void, on: {
       if (el('best').textContent !== best) el('best').textContent = best;
       if (el('picture').textContent !== picture) el('picture').textContent = picture;
     },
-    /** Shows who is here, and in a room of friends how far along everybody is. */
-    showRace({ riders, names: now, latest, running, selfId, heat, ghost }: Prediction, news: string) {
+    /** Shows who is here, and in a room of friends how far along everybody is. `arriving` is how much of a road's surroundings has been downloaded, or null when nothing is missing. */
+    showRace({ riders, names: now, latest, running, selfId, heat, ghost, track }: Prediction, news: string, arriving: (road: number) => number | null) {
       reset.hidden = !running;
       // In the middle of a race there is no changing carts or clothes.
       carts.hidden = dress.hidden = running && !latest?.over && !heat.finished.has(selfId);
       if (mode === 'friends') {
-        if (latest && performance.now() > trusted) choices = { seats: latest.seats, laps: latest.nextLaps };
+        if (latest && performance.now() > trusted) choices = { seats: latest.seats, laps: latest.nextLaps, road: latest.nextRoad };
         const present = [...(latest?.riders.values() ?? [])].filter((r) => r.session).length;
         const mine = !latest || (latest.host === selfId && (!running || latest.over));
         seatButtons.forEach((button, i) => {
@@ -262,6 +274,18 @@ export function createMenu(toast: (text: string) => void, on: {
           button.setAttribute('aria-pressed', String(LAPS[i] === choices.laps));
         });
       }
+      // A challenge comes with its road.
+      const road = mode === 'challenge' ? track.road : choices.road;
+      const share = arriving(road);
+      if (mode === 'home') computer.disabled = friends.disabled = share !== null;
+      if (mode === 'challenge') play.disabled = share !== null;
+      const mayPick = mode === 'home' || (mode === 'friends' && (!latest || latest.picker === selfId));
+      const best = mode === 'home' ? ownBest(road) : null;
+      const note = share !== null ? t('আসছে {n}%', { n: Math.floor(share * 100) })
+        : latest?.over ? (mayPick ? t('পরের রাস্তা তুমি বাছো!') : t('রাস্তা বাছবে {name}', { name: t(now.get(latest.picker) ?? '') }))
+        : best ? t('সেরা {time}', { time: formatTime(best.time) }) : t(ROADS[road].trait);
+      roadSigns.show(road, note, mayPick);
+      roadSigns.hang(mode !== 'computer' && (!running || !!latest?.over), !!latest?.over);
       if (latest) {
         play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
         if (news || running) status.textContent = news || t('দৌড় চলছে');

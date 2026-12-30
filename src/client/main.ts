@@ -3,15 +3,17 @@ import { GARLAND, prizeNow, prizes } from '../net/attire.ts';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING } from '../net/protocol.ts';
-import { broken, challenge, keepBest, ownBest, sendChallenge } from './challenge.ts';
+import { broken, challenge, keepBest, ownBest, sendChallenge, shelf } from './challenge.ts';
 import { AWAY, axlePosition, createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { place } from '../sim/autopilot.ts';
 import { haunt, type Ghost, type Setting } from '../sim/ghost.ts';
 import { leap } from '../sim/heat.ts';
 import { pickWeather } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
-import { locate, track, wrapAngle } from '../sim/track.ts';
+import { groundAt } from '../sim/river.ts';
+import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
-import { createCartFactory, trophyOf, type Trophy } from './cartModel.ts';
+import { createCartFactory, trophyOf, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
@@ -23,15 +25,18 @@ import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
 import { createResults, NEAR, type Words } from './results.ts';
+import { createRiver } from './river.ts';
 import { wages } from './purse.ts';
 import { paintSigns } from './signs.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
 import { digits, t, translatePage } from './text.ts';
 import { createVoices } from './voices.ts';
-import { createWorld } from './world.ts';
+import { createVillage, createWorld, type Land } from './world.ts';
 
 const STEP = 1 / TICK_RATE;
+/** How fast the wind on the river carries dust and smoke, in metres per second. */
+const BREEZE = 2.6;
 /** How long a winner waves to the crowd, in ticks. */
 const WAVING = 6 * TICK_RATE;
 const TROPHIES: Record<Trophy, string> = { fridge: 'একটা ফ্রিজ', calf: 'একটা বাছুর', bicycle: 'একটা সাইকেল', television: 'একটা টেলিভিশন' };
@@ -52,7 +57,7 @@ new ResizeObserver(() => {
 translatePage();
 paintSigns();
 listenForInput();
-const hud = createHud(track);
+const hud = createHud();
 const menu = createMenu(hud.toast, {
   computer: raceComputer,
   challenge: raceChallenge,
@@ -60,6 +65,7 @@ const menu = createMenu(hud.toast, {
   home: goHome,
   seats: (seats) => connection?.setSeats(seats),
   laps: (laps) => connection?.setLaps(laps),
+  road: chooseRoad,
   name: (name) => connection?.setName(name),
   kind: chooseCart,
 });
@@ -70,17 +76,24 @@ const closet = createCloset({
     voices.boast();
   },
 });
-const results = createResults({ again, menu: menu.open, choose: closet.choose, send });
+const results = createResults({ again, menu: toMenu, choose: closet.choose, send });
 const coach = createCoach();
-const assets = await loadAssets(menu.setLoading).catch((error) => {
+/** The road to show first, and the share of the first loading that its surroundings take. */
+const first = challenge?.road ?? menu.road();
+const extra = first ? 0.08 : 0;
+const assets = await loadAssets((share) => menu.setLoading(share * (1 - extra))).catch((error) => {
   menu.setFailed(t('গেমটা আসেনি। ইন্টারনেট দেখে আবার খোলো।'));
   throw error;
 });
 // The banner over the road is painted once, so its lettering has to be here first.
 await document.fonts.load('700 74px Atma', t('গরুর গাড়ি দৌড়')).catch(() => {});
-const world = createWorld(track, assets);
+const world = createWorld();
+/** The surroundings of each road, once they are here; and how much of them has been downloaded. */
+const lands: (Land | undefined)[] = [createVillage(ROADS[0].track, assets)];
+const arrived = ROADS.map(() => 0);
+const fetching = new Set<number>();
 const quality = createQuality(renderer, world.setShadows);
-const sound = createSound(world.places);
+const sound = createSound();
 const voices = createVoices(sound);
 menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ: আছে' : 'শব্দ: নেই'), sound.toggle);
 let helping = localStorage.getItem('help') !== 'off';
@@ -97,25 +110,32 @@ world.scene.add(dust.object, finale.object);
 // moment. They are kept, because shaders that nothing uses are thrown away.
 const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind)), createCartModel(PAINTS[0], 0, true)];
 for (const { object, update } of samples) {
-  update(createCart(track), 0);
+  update(createCart(ROADS[0].track), 0);
   world.scene.add(object);
 }
-const [start] = track.samples;
-world.follow(start.x, start.z, 0, 0);
-camera.position.set(start.x + 1, 30, start.z);
-camera.lookAt(start.x, 0, start.z);
-renderer.render(world.scene, camera);
+/** The same for the surroundings of a road. */
+function rehearse(road: number) {
+  const [start] = ROADS[road].track.samples;
+  world.show(lands[road]);
+  world.follow(start.x, start.z, 0, 0);
+  camera.position.set(start.x + 1, 30, start.z);
+  camera.lookAt(start.x, 0, start.z);
+  renderer.render(world.scene, camera);
+}
+rehearse(0);
 for (const { object } of samples) world.scene.remove(object);
+await fetchLand(first);
 
 const models = new Map<string, ReturnType<typeof createCartModel>>();
-/** How good the computer's drivers are. Kept between visits. */
-let level = nextLevel(Number(localStorage.getItem('level')) || 1, 2, 4);
+/** How good the computer's drivers are on each road. Kept between visits. */
+const levels = ROADS.map((_, road) => nextLevel(Number(localStorage.getItem(shelf('level', road))) || 1, 2, 4));
 /** The mud of the next race against the computer. Known beforehand, to choose a cart for it; the very first race is dry. */
 let weather = localStorage.getItem('taught') ? pickWeather(Math.random) : 0;
-menu.setLevel(level, weather > 0);
-let race: Prediction = Prediction.waiting(track, menu.playerKind(), weather);
-/** The mud now drawn on the road. */
-let laid: Prediction['track']['mud'];
+/** The river bank drinks up all rain. */
+const mudOn = (road: number) => (ROADS[road].track.bank ? 0 : weather);
+let race: Prediction = Prediction.waiting(menu.road(), menu.playerKind(), mudOn(menu.road()));
+/** The road now on show. */
+let laid: Track | null = null;
 let connection: Connection | null = null;
 /** Counts visits to rooms, so an answer that comes after leaving is ignored. */
 let visit = 0;
@@ -136,6 +156,8 @@ let raffle = 0;
 /** What the last race against the computer left everybody with. */
 let won: ReadonlyMap<string, number> = new Map();
 let cameraYaw = 0;
+/** How high the ground is for the camera, which rides over the worst. */
+let floor = 0;
 /** 1 while the camera shows the cart from the front, beside the menu or the results; 0 while driving. */
 let pose = 1;
 /** How high the camera looks from the front, on an upright phone. */
@@ -158,6 +180,7 @@ function lineUp() {
   if (race.running && score) hud.toast(score);
   else if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
   else if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
+  else if (race.running && race.track.bank) hud.toast(t('গাঢ় বালি ধরে চলো, ওটাই শক্ত!'));
 }
 lineUp();
 
@@ -176,6 +199,42 @@ function show(next: Prediction) {
   lineUp();
 }
 
+/** Fetches the surroundings of a road when it is needed for the first time. */
+async function fetchLand(road: number) {
+  if (lands[road] || fetching.has(road)) return;
+  fetching.add(road);
+  try {
+    const land = await createRiver(ROADS[road].track, assets, (share) => {
+      arrived[road] = share;
+      menu.setLoading(1 - extra + extra * share);
+    });
+    await renderer.compileAsync(land.object, camera, world.scene);
+    lands[road] = land;
+    rehearse(road);
+  } catch (error) {
+    console.warn('Could not fetch the road', error);
+    // Tried again as long as somebody wants to go there.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+  }
+  fetching.delete(road);
+}
+
+/** How much of a road has been downloaded, 0..1, or null when it is all here. */
+const arriving = (road: number) => (lands[road] ? null : arrived[road]);
+
+/** The road for the next race. In a room the server has the last word. */
+function chooseRoad(road: number) {
+  showLevel();
+  if (connection) connection.setRoad(road);
+  else if (menu.isHome()) show(Prediction.waiting(road, menu.playerKind(), mudOn(road)));
+}
+
+function showLevel() {
+  const road = menu.road();
+  menu.setLevel(levels[road], mudOn(road) > 0);
+}
+showLevel();
+
 /** For the next race. In a room the server passes it on to everybody. */
 function chooseCart(kind: number) {
   if (connection) connection.setKind(kind);
@@ -188,6 +247,12 @@ function again() {
   results.hide();
 }
 
+/** From the results. Against the computer everything there is to choose hangs at home. */
+function toMenu() {
+  if (race instanceof ComputerRace && !(challenge && race.ghost === challenge)) menu.goHome();
+  else menu.open();
+}
+
 function leaveRoom() {
   visit++;
   connection?.leave();
@@ -197,19 +262,21 @@ function leaveRoom() {
 
 function goHome() {
   leaveRoom();
-  show(Prediction.waiting(track, menu.playerKind(), weather));
+  const road = menu.road();
+  show(Prediction.waiting(road, menu.playerKind(), mudOn(road)));
 }
 
 function raceComputer() {
   leaveRoom();
-  const setting: Setting = { level, form: Math.floor(Math.random() * 65536), mud: weather };
-  show(new ComputerRace(track, setting, menu.playerKind(), weather ? null : ownBest()));
-  menu.setStatus(t('লেভেল {n}', { n: level }), false);
+  const road = menu.road();
+  const setting: Setting = { road, level: levels[road], form: Math.floor(Math.random() * 65536), mud: mudOn(road) };
+  show(new ComputerRace(setting, menu.playerKind(), setting.mud ? null : ownBest(road)));
+  menu.setStatus(t('লেভেল {n}', { n: setting.level }), false);
 }
 
 /** The same road, mud and rivals as the friend had, with the friend's ghost among them. */
 function raceChallenge() {
-  if (challenge) show(new ComputerRace(track, challenge, menu.playerKind(), challenge));
+  if (challenge) show(new ComputerRace(challenge, menu.playerKind(), challenge));
 }
 
 /** Sends the lap just driven to a friend. */
@@ -236,13 +303,13 @@ function compare(ghost: Ghost | null, time: number): Words {
 /** Goes to the room of friends, and back in whenever the connection drops. */
 async function join() {
   const mine = ++visit;
-  show(Prediction.waiting(track, menu.playerKind()));
+  show(Prediction.waiting(menu.road(), menu.playerKind()));
   menu.setStatus(t('ঘরে ঢুকছে…'), false);
   while (mine === visit) {
     try {
       await stay(mine);
       if (mine !== visit) return;
-      if (!race.running) show(Prediction.waiting(track, menu.playerKind()));
+      if (!race.running) show(Prediction.waiting(menu.road(), menu.playerKind()));
       menu.setStatus(t('লাইন কেটে গেছে। আবার ঢুকছে…'), false);
     } catch (error) {
       if (mine !== visit) return;
@@ -264,7 +331,7 @@ async function stay(mine: number) {
     (snapshot, selfId) => {
       if (mine !== visit) return;
       const round = race.latest?.round;
-      view ??= new Prediction(track, selfId);
+      view ??= new Prediction(ROADS[snapshot.road].track, selfId);
       view.receive(snapshot);
       race = view;
       if (snapshot.round === round) return;
@@ -287,9 +354,9 @@ async function stay(mine: number) {
 }
 
 /** What friends are waiting for, if anything. */
-function news({ latest, heat, selfId, self }: Prediction): string {
+function news({ latest, heat, selfId, self, track }: Prediction): string {
   if (!latest) return '';
-  const { running, over, seats, wait, riders, rain, nextLaps } = latest;
+  const { running, over, seats, wait, riders, rain, nextLaps, nextRoad } = latest;
   const seconds = (ticks: number) => ({ n: Math.ceil(ticks / TICK_RATE) });
   if (running && !over) {
     if (heat.finished.has(selfId)) return t('বাকিরা এখনো দৌড়াচ্ছে');
@@ -297,8 +364,11 @@ function news({ latest, heat, selfId, self }: Prediction): string {
     return left < CLOSING - 3 * TICK_RATE && self ? t('আর {n} সেকেন্ড!', seconds(left)) : '';
   }
   // The menu has buttons that say how many laps.
-  const next = (menu.isOpen() ? '' : ` · ${t('{n} পাক', { n: nextLaps })}`) + (rain ? ` · ${t('কাদার দৌড়')}` : '');
+  const elsewhere = nextRoad !== track.road ? ` · ${t(ROADS[nextRoad].name)}` : '';
+  const next = (menu.isOpen() ? '' : `${elsewhere} · ${t('{n} পাক', { n: nextLaps })}`) + (rain ? ` · ${t('কাদার দৌড়')}` : '');
   const missing = seats - [...riders.values()].filter((r) => r.session).length;
+  const share = arriving(nextRoad);
+  if (share !== null && !menu.isOpen()) return t('আসছে {n}%', { n: Math.floor(share * 100) }) + next;
   if (missing > 0) return t('আরও {n} জন বাকি', { n: missing }) + next;
   return (wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু')) + next;
 }
@@ -306,7 +376,7 @@ function news({ latest, heat, selfId, self }: Prediction): string {
 /** Lets the server know whether this player is waiting at the line or busy with a menu. */
 function reportReady({ latest }: Prediction) {
   if (!latest || !connection) return;
-  const ready = !menu.isOpen() && (!latest.running || seen === latest.round);
+  const ready = !menu.isOpen() && (!latest.running || seen === latest.round) && arriving(latest.nextRoad) === null;
   const now = `${latest.round} ${ready}`;
   if (now === told) return;
   told = now;
@@ -371,13 +441,15 @@ function followRace(current: Prediction, view: CartState, text: string) {
     if (lap) keepBest(lap);
     outlook = '';
     if (current instanceof ComputerRace && !(challenge && current.ghost === challenge)) {
+      const road = current.track.road;
+      const level = levels[road];
       const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
       const change = next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
       weather = pickWeather(Math.random);
-      outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ') + (weather ? ` · ${t('কাদার দৌড়')}` : '');
-      level = next;
-      menu.setLevel(level, weather > 0);
-      localStorage.setItem('level', String(level));
+      outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ') + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');
+      levels[road] = next;
+      showLevel();
+      localStorage.setItem(shelf('level', road), String(next));
     }
     results.show(words, !!menu.playerName(), pay);
   }
@@ -387,7 +459,7 @@ function followRace(current: Prediction, view: CartState, text: string) {
 menu.ready(invited() ? 'friends' : challenge ? 'challenge' : 'home');
 if (invited()) void join();
 else if (challenge) {
-  show(Prediction.waiting(track, menu.playerKind(), challenge.mud, challenge));
+  show(Prediction.waiting(challenge.road, menu.playerKind(), challenge.mud, challenge));
   const mud = challenge.mud ? ` · ${t('কাদার দৌড়')}` : '';
   menu.setStatus(t('{name} চ্যালেঞ্জ দিয়েছে!', { name: t(challenge.name) }) + mud, false);
 } else if (broken) menu.warn(t('লিংকটা পুরো আসেনি। আবার পাঠাতে বলো।'));
@@ -398,6 +470,8 @@ const mix = (a: number, b: number, share: number) => a + (b - a) * share;
 
 /** Follows the cart. Returns which way the camera looks. */
 function updateCamera(view: CartState, posing: boolean, dt: number): number {
+  const ground = lands[race.track.road]?.heightAt?.(view.x, view.z) ?? 0;
+  floor += (ground * 0.6 - floor) * (1 - Math.exp(-4 * dt));
   pose += (Number(posing) - pose) * (1 - Math.exp(-3.2 * dt));
   if (finale.isOn()) {
     // A cut, because the gate and the crowd stand in the way of a swing.
@@ -422,8 +496,8 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   const reach = mix(5, 0, front);
   const x = view.x - Math.sin(view.cartHeading) * middle;
   const z = view.z - Math.cos(view.cartHeading) * middle;
-  camera.position.set(x - sin * back - cos * aside, mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
-  camera.lookAt(x + sin * reach - cos * aside, mix(1.2, mix(wide ? 1.25 : low, wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
+  camera.position.set(x - sin * back - cos * aside, floor + mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
+  camera.lookAt(x + sin * reach - cos * aside, floor + mix(1.2, mix(wide ? 1.25 : low, wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
   camera.rotateZ((Math.sin(performance.now() * 0.033) * 0.022 * view.jolt - view.tilt * 0.06) * (1 - front));
   camera.fov = mix(52 + pace * pace * 16, wide ? 42 : 68, front);
   camera.updateProjectionMatrix();
@@ -461,7 +535,9 @@ const prizeOf = (current: Prediction, id: string) =>
 
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
-  const views = new Map<string, CartState>();
+  const views = new Map<string, Shown>();
+  const { track } = current;
+  const heightAt = lands[track.road]?.heightAt;
   puffing += dt;
   const smoking = puffing > 0.11;
   if (smoking) puffing = 0;
@@ -481,23 +557,25 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     const prize = prizeOf(current, id);
     const finish = prize === GARLAND ? arrival(current, id) : null;
     model.dress(lookOf(current, id), prize, finish && winnings(current));
-    const view = current.view(rider, t);
+    const view: Shown = current.view(rider, t);
+    const { along, side } = place(track, view);
+    view.on = groundAt(track, along, side);
     // The oxen stand while a race is paused, instead of running on the spot.
     if (paused) view.speed = view.turn = 0;
     views.set(id, view);
     // Never from inside another cart.
     model.object.visible = id === current.selfId || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
     const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
-    const blow = model.update(view, dt, calls, Number(finish !== null && current.heat.clock - finish < WAVING));
+    const blow = model.update(view, dt, heightAt, calls, Number(finish !== null && current.heat.clock - finish < WAVING));
     if (blow) {
       sound.crack(blow);
       dust.puff(blow);
     }
     if (smoking) dust.smoke(model.ember(ember));
-    dust.kick(view, dt, !!current.track.mud);
+    dust.kick(view, dt, !!track.mud);
     if (!paused) feelKnock(id, view, id === current.selfId);
   }
-  dust.update(dt);
+  dust.update(dt, track.bank ? BREEZE : 0);
   return views;
 }
 
@@ -518,7 +596,7 @@ function drawGhost(current: Prediction, own: CartState, t: number, dt: number, p
   if (!ghostModel) world.scene.add((ghostModel = createCartModel(PAINTS[0], ghost.kind, true)).object);
   const view = haunt(ghost, current.track, clock);
   if (paused) view.speed = 0;
-  ghostModel.update(view, dt);
+  ghostModel.update(view, dt, lands[current.track.road]?.heightAt);
   // Right around the player it would only be in the way.
   const near = Math.hypot(view.x - own.x, view.z - own.z);
   ghostModel.fade(Math.min(1, left) * Math.min(1, Math.max(0.3, (near - 2) / 5)));
@@ -531,11 +609,14 @@ renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
-  if (race.track.mud !== laid) {
-    laid = race.track.mud;
-    world.setMud(laid);
-    hud.setMud(laid);
+  if (race.track !== laid) {
+    laid = race.track;
+    hud.setTrack(laid);
+    lands[laid.road]?.setMud?.(laid.mud);
   }
+  world.show(lands[laid.road]);
+  if (lands[laid.road]) sound.visit(lands[laid.road]!.places, !!laid.bank);
+  for (const road of [race.track.road, race.latest?.nextRoad ?? 0]) if (!lands[road]) void fetchLand(road);
   if (race.self) {
     // Friends keep racing while one of them reads the menu; the computer waits.
     const paused = race instanceof ComputerRace && menu.isOpen();
@@ -543,8 +624,8 @@ renderer.setAnimationLoop((now: number) => {
     const inputs: CartInput[] = [];
     while (pending >= STEP) {
       own = readInput();
-      if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= race.heat.laps) coach.tick(race.self.cart, own, race.heat.clock);
-      const input = helping && usingTouch() ? steady(own, race.self.cart) : own;
+      if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= race.heat.laps) coach.tick(race.self.cart, own, race.heat.clock, race.track);
+      const input = helping && usingTouch() ? steady(race.track, own, race.self.cart) : own;
       const { clock } = race.heat;
       const waiting = race.self.cart.called !== AWAY;
       race.tick(input);
@@ -571,13 +652,14 @@ renderer.setAnimationLoop((now: number) => {
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
     if (posing) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
-    world.follow(view.x, view.z, yaw, dt, finale.joy());
-    const at = locate(track, self.cart.x, self.cart.z);
+    const startled = world.follow(view.x, view.z, yaw, dt, finale.joy());
+    if (startled) sound.flutter(startled);
+    const at = locate(race.track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     const text = news(race);
     hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, own.urge, spirit);
     if (race.running && !paused) followRace(race, view, text);
-    menu.showRace(race, text);
+    menu.showRace(race, text, arriving);
     reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);
     const best = self.cart.bestLapTicks ? t('সেরা পাক {time}', { time: formatTime(self.cart.bestLapTicks) }) : '';

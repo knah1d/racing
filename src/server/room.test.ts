@@ -104,6 +104,21 @@ test('a room for a number of people or laps that does not exist is an ordinary o
   await until('the state arrives', () => room.state.seats === 2 && room.state.nextLaps === 2);
 });
 
+test('a room opens on the road that was chosen, and the host can change it before the first race', async () => {
+  const [a, b] = [await join('nnnnnn', { road: 1 }), await join('nnnnnn', { road: 0 })];
+  await until('both are at the river', () => [a, b].every((r) => r.state.road === 1 && r.state.nextRoad === 1));
+  assert.equal(b.state.picker, a.sessionId);
+  b.send('road', 0);
+  for (const wrong of [7, -1, '0', null]) a.send('road', wrong);
+  await sleep(150);
+  assert.equal(b.state.nextRoad, 1);
+  a.send('road', 0);
+  await until('both are in the village', () => [a, b].every((r) => r.state.road === 0));
+  const odd = await join('oooooo', { road: 'constructor' });
+  await until('the state arrives', () => odd.state.seats === 2);
+  assert.equal(odd.state.road, 0);
+});
+
 test('the chosen cart and the weather reach everybody in the room', async () => {
   const [a, b] = [await join('mmmmmm', { kind: 2 }), await join('mmmmmm', { kind: 99 })];
   await until('b sees the cart of a', () => b.state.riders?.get(a.sessionId)?.kind === 2);
