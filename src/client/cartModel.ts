@@ -9,6 +9,7 @@ import { GARLAND, itemOf } from '../net/attire.ts';
 import { createDriverFactory } from './driver.ts';
 import { createLantern } from './fairground.ts';
 import { createNeckwear, createTrophies, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
+import { createNameBoard } from './nameBoard.ts';
 import { ball, bar, bone, model, paintedMaterial, shape, type Vec } from './shapes.ts';
 
 const WHEEL_RADIUS = 0.78;
@@ -37,6 +38,8 @@ const RUMP: Vec = [0.62, 1.4, -1.14];
 const MOUTH = 0.16;
 /** How high the lantern is tied under the end of the planks. */
 const HOOK = 0.98;
+/** Where the name hangs: on the end of the planks, above the lantern. */
+const BOARD: Vec = [0, 1.3, -5.12];
 
 /** Speeds in m/s at which the hooves of each recorded gait stay put on the ground. */
 const WALK_PACE = 1.2;
@@ -239,6 +242,9 @@ export function createCartFactory(assets: Assets) {
       flags.castShadow = true;
       tipping.add(flags);
     }
+    const board = createNameBoard(paint);
+    board.object.position.set(...BOARD);
+    tipping.add(board.object);
     root.add(team, hinge);
     const lamp = lantern.clone();
     lamp.position.set(0, HOOK, -4.95);
@@ -275,7 +281,12 @@ export function createCartFactory(assets: Assets) {
       /** Only for a ghost: 0 (gone) .. 1. */
       fade: (strength: number) => (mist.opacity = 0.45 * strength),
       /** Lights the lantern when it is dark. */
-      light: (night: boolean) => (lamp.visible = night && !ghostly),
+      light(night: boolean) {
+        lamp.visible = night && !ghostly;
+        board.light(night);
+      },
+      /** Writes the driver's name on the back of the cart. */
+      sign: board.write,
       /** Puts on what the driver has chosen, and what the last race left. `won` picks what the cart carries home, if anything. Cheap to call when nothing changes. */
       dress(look: number, prize: number, won: number | null = null) {
         const now = `${look} ${prize} ${won}`;
@@ -338,6 +349,8 @@ export function createCartFactory(assets: Assets) {
         tipping.rotation.z = angle;
         tipping.position.set(pivot * (1 - Math.cos(angle)), -pivot * Math.sin(angle), 0);
 
+        board.swing(beat * 1.3, Math.min(1, Math.abs(cart.speed) / 9) + cart.jolt);
+
         spin += (cart.speed * dt) / WHEEL_RADIUS;
         for (const w of wheels) w.rotation.x = spin;
 
@@ -397,6 +410,7 @@ export function createCartFactory(assets: Assets) {
       dispose() {
         freeBones(root);
         painted.dispose();
+        board.dispose();
         for (const rein of reins) rein.geometry.dispose();
         driver.dispose();
       },

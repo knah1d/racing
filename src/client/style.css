@@ -231,6 +231,17 @@ html:not(.friends) #lobby { display: none; }
 /* Smaller text would make iPhones zoom in on the field. */
 #name, #challenger { flex: 1 0 130px; min-width: 0; height: 44px; padding: 0 12px; font: inherit; font-weight: 700; color: var(--night); background: var(--cream); border: 2px solid var(--night); border-radius: 5px; user-select: text; -webkit-user-select: text; }
 #name::placeholder, #challenger::placeholder { color: #7d6a5a; }
+/* Once written it looks like the board on the cart. */
+#name:not(:placeholder-shown, :focus) { text-align: center; font: 700 22px/1 var(--lettering); color: var(--cream); text-shadow: var(--edge); background: var(--paint); box-shadow: inset 0 0 0 3px var(--yellow); }
+#ask { display: none; flex: 1 0 100%; font: 700 23px/1.3 var(--lettering); color: var(--yellow); }
+/* The keyboard of a phone takes the lower half, so whatever is typed goes to the top. */
+@media (pointer: coarse) {
+  #menu:has(input:focus) > :not(#meet, #room) { visibility: hidden; }
+  #menu:has(input:focus) :is(#meet, #room) { grid-area: auto; position: absolute; top: var(--edge-top); right: var(--edge-right); }
+  #room:has(#name:focus) > :not(#lobby), #lobby:has(#name:focus) > p { display: none; }
+  #lobby:has(#name:focus) { margin-top: 0; }
+  #lobby:has(#name:focus) #ask { display: block; }
+}
 #record { margin-top: 4px; }
 #best { display: block; font: 700 24px/1.35 var(--lettering); color: var(--yellow); font-variant-numeric: tabular-nums; }
 #picture { display: block; font-size: 13px; line-height: 1.3; }

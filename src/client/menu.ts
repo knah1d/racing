@@ -74,6 +74,8 @@ export function createMenu(toast: (text: string) => void, on: {
   const seatButtons = numbered('seats', SEATS);
   const lapButtons = numbered('laps', LAPS);
   const name = el<HTMLInputElement>('name');
+  /** Among friends everybody races under a name. It is on the back of their cart. */
+  const nameless = () => mode === 'friends' && !name.value;
   const [carts, dress] = [el('carts'), el('dress')];
   let kind = Number(localStorage.getItem('cart'));
   if (!KINDS[kind]) kind = 0;
@@ -126,7 +128,14 @@ export function createMenu(toast: (text: string) => void, on: {
     menu.close();
   };
 
-  play.addEventListener('click', () => (mode === 'challenge' && !started ? takeChallenge() : menu.close()));
+  play.addEventListener('click', () => {
+    if (mode === 'challenge' && !started) return takeChallenge();
+    // On an iPhone the name may still be being written.
+    name.blur();
+    if (!nameless()) return menu.close();
+    name.focus();
+    name.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, 380);
+  });
   computer.addEventListener('click', raceComputer);
   restart.addEventListener('click', () => (mode === 'challenge' ? takeChallenge() : raceComputer()));
   const meet = (trouble = '') => {
@@ -162,13 +171,16 @@ export function createMenu(toast: (text: string) => void, on: {
     localStorage.setItem('name', name.value);
   };
   name.addEventListener('change', () => {
-    setName(name.value);
+    // It can be changed, but not taken away.
+    setName(cleanName(name.value) || (localStorage.getItem('name') ?? ''));
     on.name(name.value);
   });
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
   // Esc would close the menu before there is a road to drive on.
-  menu.addEventListener('cancel', (e) => (mode === 'home' || play.hidden || play.disabled || (mode === 'challenge' && !started)) && e.preventDefault());
+  menu.addEventListener('cancel', (e) => (mode === 'home' || play.hidden || play.disabled || nameless() || (mode === 'challenge' && !started)) && e.preventDefault());
   menu.addEventListener('close', () => {
+    // The back button of a phone closes it without asking.
+    if (nameless()) return open();
     started = true;
     if (usingTouch()) void fillScreen();
     update();
@@ -228,7 +240,10 @@ export function createMenu(toast: (text: string) => void, on: {
     isOpen: () => menu.open,
     isHome: () => mode === 'home',
     open,
-    close: () => menu.close(),
+    /** Does nothing while there is still a name to give. */
+    close: () => void (nameless() || menu.close()),
+    /** Whether the player is writing their name. */
+    isNaming: () => menu.open && document.activeElement === name,
     goHome() {
       open();
       home.click();
@@ -329,6 +344,7 @@ export function createMenu(toast: (text: string) => void, on: {
         return { name: `${t(now.get(id)!)}${rider?.ready ? ' ✓' : ''}`, note, paint: cssPaint(slot) };
       });
       if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
+      name.style.setProperty('--paint', cssPaint(riders.get(selfId)?.slot ?? 0));
       const seen = JSON.stringify(drivers);
       if (seen === shown) return;
       shown = seen;

@@ -113,7 +113,8 @@ world.scene.add(dust.object, finale.object);
 // Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
 // moment. They are kept, because shaders that nothing uses are thrown away.
 const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind)), createCartModel(PAINTS[0], 0, true)];
-for (const { object, update } of samples) {
+for (const { object, update, sign } of samples) {
+  sign('ক');
   update(createCart(ROADS[0].track), 0);
   world.scene.add(object);
 }
@@ -169,6 +170,8 @@ let floor = 0;
 let pose = 1;
 /** How high the camera looks from the front, on an upright phone. */
 let low = -0.1;
+/** 1 while the camera shows the back of the cart, where the player's name is being written. */
+let writing = 0;
 /** 1 while the camera goes round the cart at the finish, then soon back to 0. */
 let film = 0;
 /** Where on its way round it is, in radians from behind the cart; and which way it goes, 1 or -1. */
@@ -542,26 +545,27 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
     pose = film = 1;
     orbit = Math.PI + sweep * (0.36 - finale.time() * 0.2);
   } else film *= Math.exp(-2.6 * dt);
+  writing += (Number(menu.isNaming()) - writing) * (1 - Math.exp(-4 * dt));
   const front = pose * pose * (3 - 2 * pose);
   // Look mostly where the oxen are going, but swing with the cart a little.
   const facing = view.cartHeading + wrapAngle(view.heading - view.cartHeading) * 0.6;
   cameraYaw += wrapAngle(facing - cameraYaw) * (1 - Math.exp(-4.5 * dt));
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
   const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1) + Math.sin(performance.now() * 0.047) * 0.16 * view.jolt;
-  const yaw = cameraYaw + front * mix(2.45, orbit, film);
+  const yaw = cameraYaw + front * mix(mix(2.45, 0.5, writing), orbit, film);
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   // From the front the cart stands in the half of the picture that the signs leave free.
   const wide = camera.aspect > 1;
-  const back = mix(9.4 + pace * 0.8, mix(wide ? 6.6 : 7.6, wide ? 7.3 : 8.4, film), front);
+  const back = mix(9.4 + pace * 0.8, mix(mix(wide ? 6.6 : 7.6, wide ? 3.6 : 4.4, writing), wide ? 7.3 : 8.4, film), front);
   // Upright, the list of drivers takes more room than the home signs do.
   low += ((menu.isHome() ? -0.1 : -1.3) - low) * (1 - Math.exp(-5 * dt));
-  const middle = (wide ? 1.1 : 1.8) * front;
-  const aside = front * (wide ? 2.45 : 0) * (1 - film);
+  const middle = mix(wide ? 1.1 : 1.8, 4.9, writing) * front;
+  const aside = front * (wide ? mix(2.45, 1.5, writing) : 0) * (1 - film);
   const reach = mix(5, 0, front);
   const x = view.x - Math.sin(view.cartHeading) * middle;
   const z = view.z - Math.cos(view.cartHeading) * middle;
   camera.position.set(x - sin * back - cos * aside, floor + mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
-  camera.lookAt(x + sin * reach - cos * aside, floor + mix(1.2, mix(wide ? 1.25 : low, wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
+  camera.lookAt(x + sin * reach - cos * aside, floor + mix(1.2, mix(mix(wide ? 1.25 : low, wide ? 0.5 : 0.7, writing), wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
   camera.rotateZ((Math.sin(performance.now() * 0.033) * 0.022 * view.jolt - view.tilt * 0.06) * (1 - front));
   camera.fov = mix(52 + pace * pace * 16, wide ? 42 : 68, front);
   camera.updateProjectionMatrix();
@@ -593,6 +597,10 @@ function feelKnock(id: string, view: CartState, mine: boolean) {
 /** What somebody has chosen to wear. Your own changes show at once. */
 const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? closet.look() : (latest?.riders.get(id)?.look ?? 0));
 
+/** The name on the back of a cart. Nobody has to give one before a race against the computer. */
+const signOf = ({ selfId, latest, names }: Prediction, id: string) =>
+  id === selfId ? menu.playerName() : latest ? (latest.riders.get(id)?.name ?? '') : t(names.get(id) ?? '');
+
 /** Flowers, a pot or nothing. */
 const prizeOf = (current: Prediction, id: string) =>
   id === current.selfId && hasWon(current) ? GARLAND : prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0);
@@ -621,6 +629,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     const prize = prizeOf(current, id);
     const finish = prize === GARLAND ? arrival(current, id) : null;
     model.light(night);
+    model.sign(signOf(current, id));
     model.dress(lookOf(current, id), prize, finish && winnings(current));
     const view: Shown = current.view(rider, t);
     const { along, side } = place(track, view);

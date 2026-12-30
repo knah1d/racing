@@ -29,6 +29,7 @@ const ENGLISH: Record<string, string> = {
   'লিংক কপি হয়েছে': 'Link copied',
   'জন': 'carts',
   'তোমার নাম': 'Your name',
+  'গাড়ির পেছনে কী নাম লিখবে?': 'What name goes on your cart?',
   'শব্দ: আছে': 'Sound: on',
   'শব্দ: নেই': 'Sound: off',
   'স্টিয়ারিং: লাগাম': 'Steering: reins',
