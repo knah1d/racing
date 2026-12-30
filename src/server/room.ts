@@ -3,6 +3,7 @@ import { schema, t } from '@colyseus/schema';
 import { cleanName, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
+import { LAPS } from '../sim/heat.ts';
 import { pickWeather } from '../sim/mud.ts';
 import { track } from '../sim/track.ts';
 
@@ -61,8 +62,8 @@ const RaceState = schema({
   riders: t.map(RiderState),
 }, 'RaceState');
 
-/** How long an empty room is kept: sending the invite link can cost the host their connection. */
-const KEEP_EMPTY = 3 * 60 * TICK_RATE;
+/** How long an empty room is kept: sending the invite link can cost the host their connection, and friends take their time. */
+const KEEP_EMPTY = 15 * 60 * TICK_RATE;
 
 interface JoinOptions {
   key?: unknown;
@@ -71,8 +72,9 @@ interface JoinOptions {
   kind?: unknown;
   /** What they wear. */
   look?: unknown;
-  /** How many friends to wait for. Only counts for whoever opens the room. */
+  /** How many friends to wait for, and how far to race. Only count for whoever opens the room. */
   seats?: unknown;
+  laps?: unknown;
 }
 
 export class RaceRoom extends Room {
@@ -89,8 +91,8 @@ export class RaceRoom extends Room {
     return typeof options.code === 'string' && ROOM_CODE.test(options.code);
   }
 
-  onCreate({ seats }: JoinOptions): void {
-    this.race = new Race(track, SEATS.find((n) => n === seats), () => pickWeather(Math.random));
+  onCreate({ seats, laps }: JoinOptions): void {
+    this.race = new Race(track, SEATS.find((n) => n === seats), () => pickWeather(Math.random), LAPS.find((n) => n === laps));
     this.onMessage('input', (client: Client, message: unknown) => this.race.receive(client.sessionId, message));
     this.onMessage('ready', (client: Client, message: { round?: unknown; ready?: unknown } | null) =>
       this.race.setReady(client.sessionId, message?.round, message?.ready));

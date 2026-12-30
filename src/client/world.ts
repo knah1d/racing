@@ -552,12 +552,12 @@ export function createWorld(track: Track, assets: Assets) {
       sun.shadow.autoUpdate = on;
       sun.shadow.intensity = on ? 1 : 0;
     },
-    /** Keeps the shadow area, sky and nearby plants around the player. */
-    follow(x: number, z: number, yaw: number, dt: number) {
+    /** Keeps the shadow area, sky and nearby plants around the player. `joy` 1 when somebody has won. */
+    follow(x: number, z: number, yaw: number, dt: number, joy = 0) {
       sun.target.position.set(x, 0, z);
       sun.position.copy(sun.target.position).add(sunOffset);
       sky.position.set(x, 0, z);
-      stir(x, z, dt);
+      stir(x, z, dt, joy);
       for (const patch of patches) patch.follow(x, z, Math.sin(yaw), Math.cos(yaw));
     },
   };

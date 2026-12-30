@@ -24,6 +24,16 @@ const ENDINGS = { bn: ['ম', 'য়', 'য়', 'র্থ'], en: ['st', 'nd',
 /** ১ম, ২য়, ৩য়, ৪র্থ */
 export const formatPlace = (place: number) => digits(place) + ENDINGS[language][place - 1];
 
+/** Drawn on a map of this road: the line where the race starts and ends, a flag outside of it, and an arrow the way everybody goes. */
+function markStart(track: Track, middleX: number, middleY: number): string {
+  const [{ x, z, tx, tz }] = track.samples;
+  // Along the arrow is to the right here, before it is turned.
+  const out = (middleX + x) * tz - (middleY + z) * tx > 0 ? -1 : 1;
+  const checks = Array.from({ length: 12 }, (_, i) => (i + Math.floor(i / 4)) % 2 ? '' : `M${(i % 4) * 10} ${Math.floor(i / 4) * 9 - 48}h10v9h-10z`);
+  return `<g transform="translate(${-x} ${-z}) rotate(${(Math.atan2(-tz, -tx) * 180) / Math.PI})"><path class="line" d="M0 -15V15"/><path class="way" d="M-2 ${-28 * out}m0 -5h20v-8l22 13l-22 13v-8h-20z"/></g>`
+    + `<g class="flag" transform="translate(${-x + tz * 20 * out} ${-z - tx * 20 * out}) scale(${tz * out < 0 ? -1 : 1} 1)"><path class="pole" d="M0 4V-48"/><path class="cloth" d="M0 -48h40v27h-40z"/><path class="checks" d="${checks.join('')}"/></g>`;
+}
+
 /** Painted lettering is slow to draw, so only when it changes. */
 function write(on: HTMLElement, text: string): void {
   if (on.textContent !== text) on.textContent = text;
@@ -38,9 +48,10 @@ export function createHud(track: Track) {
   const xs = track.samples.map((s) => -s.x);
   const ys = track.samples.map((s) => -s.z);
   const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
-  map.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) - minX} ${Math.max(...ys) - minY}`);
+  const [wide, high] = [Math.max(...xs) - minX, Math.max(...ys) - minY];
+  map.setAttribute('viewBox', `${minX} ${minY} ${wide} ${high}`);
   const path = `M${xs.map((x, i) => `${x.toFixed(1)} ${ys[i].toFixed(1)}`).join('L')}Z`;
-  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="mud"/><circle class="ghost" r="8"/>`;
+  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="mud"/>${markStart(track, minX + wide / 2, minY + high / 2)}<circle class="ghost" r="8"/>`;
   const ghostDot = map.querySelector<SVGCircleElement>('.ghost')!;
   const dots = new Map<string, SVGCircleElement>();
 
@@ -127,8 +138,8 @@ export function createHud(track: Track) {
       place.hidden = gap.hidden = !race.running;
       updateRace(race);
       updateGhost(race, spirit);
-      // A single lap needs no counting.
-      lap.parentElement!.hidden = heat.laps === 1;
+      // A single lap needs no counting. While waiting, the last race says nothing about the next.
+      lap.parentElement!.hidden = heat.laps === 1 || !race.running || !!race.latest?.over;
       write(lap, digits(`${Math.min(heat.laps, Math.max(1, cart.lap))}/${heat.laps}`));
       write(time, formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock)));
       write(kmh, digits(Math.round(Math.abs(cart.speed) * 3.6)));

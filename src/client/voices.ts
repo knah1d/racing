@@ -94,7 +94,8 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     if (time - (said.get(event) ?? -Infinity) < rest) return false;
     said.set(event, time);
     const [text, start, seconds] = pick(lines.me[event] as Clip[]);
-    sound.speak(start, seconds, null);
+    // Over the noise of the crowd.
+    sound.speak(start, seconds, null, event === 'win' ? 1.5 : 1);
     mine.say(text, Math.max(1.3, seconds + 0.2), toLeft);
     [busy, weight, speaker] = [time + seconds, matters, ''];
     return true;

@@ -81,8 +81,8 @@ function readSnapshot({ round, running, over, clock, mud, laps, nextLaps, rain, 
 
 export async function connect(
   code: string,
-  /** `seats` only counts for whoever opens the room. */
-  player: { name: string; seats: number; kind: number; look: number },
+  /** `seats` and `laps` only count for whoever opens the room. */
+  player: { name: string; seats: number; laps: number; kind: number; look: number },
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {

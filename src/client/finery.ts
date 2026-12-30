@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Assets } from './assets.ts';
 import { CLOTHS, HORNS, paintCloth, RAINBOW } from './items.ts';
-import { ball, bar, bone, model, shape, type Vec } from './shapes.ts';
+import { ball, bar, bone, box, model, shape, type Vec } from './shapes.ts';
 
 const BRASS = 0xe0a526;
 const RED = 0xc81e28;
@@ -99,8 +99,8 @@ export function createCloths(images: Assets['images']) {
   };
 }
 
-/** What hangs round the neck of an ox, in the order of the items. `joint` is a bone of the ox as it was loaded. */
-export function createBells(joint: THREE.Object3D): (THREE.Mesh | null)[] {
+/** What hangs round the neck of an ox: the bells, in the order of the items, and the flowers of a winner. `joint` is a bone of the ox as it was loaded. */
+export function createNeckwear(joint: THREE.Object3D) {
   // The neck is a tall oval that leans forward.
   const middle = new THREE.Vector3(0, 1.2, 0.79);
   const up = new THREE.Vector3(0, 0.856, -0.516);
@@ -121,7 +121,65 @@ export function createBells(joint: THREE.Object3D): (THREE.Mesh | null)[] {
     [cord(RED, 0.02), ...around(22, (p, i) => shape(new THREE.ConeGeometry(0.034, 0.13, 6), i % 2 ? 0xffc42e : RED, { at: [p[0], p[1] - 0.05, p[2]] })), ...bell(0.06)],
     [cord(0x3b2a1c), ...around(26, (p) => bead(p, [0.02, 0.032, 0.024], 0xfff4e0))],
   ];
-  return [null, ...sets.map((parts) => hold(model(parts), joint))];
+  // Two ropes of marigolds, longer and further out than any bell, with a red tuft at the bottom.
+  const flowers = [0, 1].flatMap((row) => Array.from({ length: 30 }, (_, i) => {
+    const p = at((i + row / 2) / 30, 0.05 + row * 0.035);
+    // They hang down in front of the neck.
+    const low = Math.max(0, Math.cos(turn((i + row / 2) / 30)));
+    return bead([p.x, p.y - low * 0.13, p.z + 0.03 + row * 0.07], [0.052, 0.052, 0.052], i % 6 === 0 ? 0xfff3d6 : (i + row) % 2 ? 0xff8c10 : 0xffc42e);
+  }));
+  const garland = hold(model([...flowers, bead([x, y - 0.26, z + 0.1], [0.075, 0.1, 0.075], RED)]), joint);
+  const bells: (THREE.Mesh | null)[] = [null, ...sets.map((parts) => hold(model(parts), joint))];
+  return { bells, garland };
+}
+
+/** What a village gives the winner, each tied with a red ribbon. They stand on y = 0 and look ahead. */
+export function createTrophies() {
+  /** A ribbon over the top and down the sides of a box, with a bow. */
+  const ribbon = (height: number, depth: number, wide: number) => [
+    box([0, height / 2, 0], [wide, height + 0.012, depth + 0.012], RED),
+    ...[-1, 1].flatMap((side) => [
+      ball([side * wide * 1.1, height + wide * 0.55, 0], [wide * 1.05, wide * 0.6, wide * 0.45], RED),
+      bar([side * wide * 0.3, height + wide * 0.4, 0.02], [side * wide * 2, height - wide * 1.1, depth / 2 + 0.03], wide * 0.2, RED),
+    ]),
+    ball([0, height + wide * 0.5, 0], [wide * 0.42, wide * 0.42, wide * 0.5], 0xf04a52),
+  ];
+  const television = model([
+    box([0, 0.27, 0], [0.74, 0.54, 0.44], 0x5a3a22),
+    box([0, 0.27, 0.215], [0.7, 0.5, 0.03], 0x1c1a1c),
+    // A bulging screen that shows the sky.
+    shape(new THREE.SphereGeometry(1, 20, 14), 0x9fb7bd, { scale: [0.24, 0.195, 0.05], at: [-0.08, 0.28, 0.225] }),
+    ...[0.38, 0.27].map((y) => shape(new THREE.CylinderGeometry(0.032, 0.032, 0.03, 12).rotateX(Math.PI / 2), 0xd8d2c4, { at: [0.265, y, 0.24] })),
+    ...[0.18, 0.15, 0.12].map((y) => box([0.265, y, 0.234], [0.09, 0.012, 0.01], 0x8b8579)),
+    ...[-1, 1].map((side) => bar([0.02 * side, 0.56, -0.05], [0.34 * side, 1.08, -0.12], 0.009, 0xd9dde0)),
+    ...[-0.28, 0.28].map((x) => box([x, -0.02, 0], [0.06, 0.05, 0.4], 0x2a1c12)),
+    // Only the bow, to leave the screen free.
+    ...ribbon(0.55, 0.45, 0.075).slice(1),
+  ]);
+  const fridge = model([
+    box([0, 0.72, 0], [0.62, 1.44, 0.56], 0xe9eef0),
+    box([0, 0.99, 0.29], [0.6, 0.012, 0.02], 0x9aa4a8),
+    ...[[1.02, 1.3], [0.55, 0.92]].map(([from, to]) => bar([0.24, from, 0.32], [0.24, to, 0.32], 0.016, 0x8d979b)),
+    box([-0.16, 1.34, 0.285], [0.16, 0.05, 0.01], 0x2f5fb0),
+    ...ribbon(1.44, 0.58, 0.1),
+  ]);
+  const [back, pedals, saddle, front, handle, neck]: Vec[] = [[0, 0.34, -0.54], [0, 0.31, -0.05], [0, 0.88, -0.2], [0, 0.34, 0.56], [0, 0.92, 0.35], [0, 0.76, 0.4]];
+  const wheel = ([x, y, z]: Vec) => [
+    shape(new THREE.TorusGeometry(0.32, 0.02, 6, 26).rotateY(Math.PI / 2), 0x1d1b1d, { at: [x, y, z] }),
+    ...Array.from({ length: 10 }, (_, i) => bar([x, y, z], [x, y + Math.cos(turn(i / 10)) * 0.31, z + Math.sin(turn(i / 10)) * 0.31], 0.004, 0xd9dde0)),
+    ball([x, y, z], [0.05, 0.03, 0.03], 0xd9dde0),
+  ];
+  const bicycle = model([
+    ...wheel(back), ...wheel(front),
+    ...[[pedals, back], [saddle, back], [pedals, saddle], [saddle, handle], [pedals, neck], [handle, front]].map(([from, to]) => bar(from, to, 0.02, 0x1f4fb8)),
+    ball([0, 0.95, -0.24], [0.09, 0.04, 0.15], 0x3a2216),
+    bar([-0.27, 1.02, 0.3], [0.27, 1.02, 0.3], 0.013, 0xd9dde0), bar(handle, [0, 1.02, 0.3], 0.014, 0xd9dde0),
+    ...[-0.27, 0.27].map((x) => bar([x, 1.02, 0.3], [x * 0.96, 0.99, 0.14], 0.019, 0x1d1b1d)),
+    shape(new THREE.TorusGeometry(0.09, 0.012, 5, 16).rotateY(Math.PI / 2), 0xd9dde0, { at: [0.05, 0.31, -0.05] }),
+    bar([0, 0.7, -0.75], [0, 0.7, -0.35], 0.05, 0x8d979b, 0.05),
+    ...ribbon(1, 0.1, 0.08).slice(1).map((part) => part.translate(0, 0.02, 0.36)),
+  ]);
+  return { television, fridge, bicycle };
 }
 
 /** What is tied to the outside of a wheel of this radius. */

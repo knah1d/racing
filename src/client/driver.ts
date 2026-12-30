@@ -85,6 +85,12 @@ export function createDriverFactory({ models, images }: Assets) {
     left: pose(left, [[0.5, -0.8, -0.35], [0.12, 0.05, 1]]),
   };
 
+  // Both arms up, swinging the stick from side to side over his head.
+  const cheers = {
+    right: [poseStick([[-0.5, 0.8, 0.2], [-0.2, 0.95, 0.15]], [-0.8, 0.6, 0.1]), poseStick([[-0.3, 0.9, 0.2], [0.3, 0.9, 0.15]], [0.75, 0.65, 0.1])],
+    left: [pose(left, [[0.55, 0.75, 0.25], [0.3, 0.95, 0.1]]), pose(left, [[0.35, 0.9, 0.2], [-0.15, 0.95, 0.2]])],
+  };
+
   const stick = model([bar([0, -0.13, 0], [0, STICK / SIZE, 0], 0.013, 0x9a7236, 0.007)]);
   stick.position.copy(GRIP);
   stick.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), STICK_WAY.normalize());
@@ -125,6 +131,7 @@ export function createDriverFactory({ models, images }: Assets) {
     const ember = bone(object, 'biri');
     const [shoulder, elbow, way] = [vector(), vector(), vector()];
     const struck = arm.map(() => new THREE.Quaternion());
+    const waved = new THREE.Quaternion();
 
     /** Seconds since the last blow began. */
     let since = Infinity;
@@ -178,10 +185,10 @@ export function createDriverFactory({ models, images }: Assets) {
       /** Where the biri burns. */
       ember: (out: THREE.Vector3) => ember.localToWorld(out.set(0, BIRI, 0)),
       /**
-       * `urge` is the call to gallop, `pace` the speed in m/s, `turning` -1 (left) .. 1 (right).
+       * `urge` is the call to gallop, `pace` the speed in m/s, `turning` -1 (left) .. 1 (right), `joy` 1 for a winner at the finish.
        * `target` gives the place to hit on either ox. Returns which one, in the frame in which the stick lands.
        */
-      update(dt: number, urge: boolean, pace: number, turning: number, target: (out: THREE.Vector3, ox: number) => THREE.Vector3): number | null {
+      update(dt: number, urge: boolean, pace: number, turning: number, joy: number, target: (out: THREE.Vector3, ox: number) => THREE.Vector3): number | null {
         time += dt;
         const before = since;
         since += dt;
@@ -215,6 +222,16 @@ export function createDriverFactory({ models, images }: Assets) {
           joint.quaternion.slerpQuaternions(resting[i], raised[i], lift);
           if (blow > 0) joint.quaternion.slerp(struck[i], blow);
         });
+        if (joy > 0) {
+          const beat = time * 8;
+          arm.forEach((joint, i) => joint.quaternion.slerp(waved.slerpQuaternions(cheers.right[0][i], cheers.right[1][i], 0.5 + 0.5 * Math.sin(beat)), joy));
+          reinArm.forEach((joint, i) => joint.quaternion.slerp(waved.slerpQuaternions(cheers.left[0][i], cheers.left[1][i], 0.5 + 0.5 * Math.cos(beat)), joy));
+          chest.joint.rotateY(Math.sin(beat) * 0.22 * joy);
+          head.joint.rotateX(-0.22 * joy);
+          object.rotation.x -= 0.1 * joy;
+          // He hops on the planks.
+          object.position.y += Math.abs(Math.cos(beat)) * 0.13 * joy;
+        }
 
         // The end of the gamcha flies up behind him.
         loose.quaternion.copy(hang);

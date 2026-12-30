@@ -4,15 +4,12 @@ import type { Place, Places } from './village.ts';
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
 const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'bells', 'voices'] as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices'] as const;
 /** Files with several short sounds in a row: how many, and seconds for each. */
-const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], bells: [3, 1.15] } as const;
+const SETS = { hooves: [6, 0.25], creaks: [4, 0.7] } as const;
 
 type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
-
-/** How often a hoof beat rings the bells, how loud and how high: with nothing round the neck, and with each of the things to buy. */
-const BELLS = [[0.16, 0.13, 1], [0.28, 0.34, 0.72], [0.5, 0.2, 1.5], [0.34, 0.24, 1.1], [0.45, 0.14, 2.1]] as const;
 
 const WHEEL_TURN = 4.9;
 const HEARING = 45;
@@ -38,6 +35,8 @@ export function createSound(places: Places) {
 
   let context: AudioContext | null = null;
   let master: GainNode;
+  /** Everything but the voices, so that it can make way for them. */
+  let around: GainNode;
   let rumble: GainNode;
   let rumbleTone: BiquadFilterNode;
   let noise: AudioBuffer;
@@ -50,7 +49,7 @@ export function createSound(places: Places) {
   /** Where the player is, and which way they look. */
   let ears = { x: 0, z: 0, yaw: 0 };
   /** Whoever is speaking now. */
-  let voice: { source: AudioBufferSourceNode; loudness: GainNode } | null = null;
+  let voice: { source: AudioBufferSourceNode; loudness: GainNode; ends: number } | null = null;
 
   const volume = () => (on ? (quiet ? 0.25 : 1) : 0);
   /** Moves a setting smoothly, without clicks. */
@@ -61,6 +60,8 @@ export function createSound(places: Places) {
     master.gain.value = 0;
     // Keeps a full field of carts from distorting.
     master.connect(c.createDynamicsCompressor()).connect(c.destination);
+    around = c.createGain();
+    around.connect(master);
 
     // Iron tyres on dirt: deep noise that gets louder and brighter with speed.
     noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
@@ -76,7 +77,7 @@ export function createSound(places: Places) {
     rumbleTone.type = 'lowpass';
     rumble = c.createGain();
     rumble.gain.value = 0;
-    source.connect(rumbleTone).connect(rumble).connect(master);
+    source.connect(rumbleTone).connect(rumble).connect(around);
     source.start();
 
     for (const [name, file] of files) {
@@ -91,7 +92,7 @@ export function createSound(places: Places) {
         const gain = c.createGain();
         gain.gain.value = 0;
         const pan = c.createStereoPanner();
-        player.connect(gain).connect(pan).connect(master);
+        player.connect(gain).connect(pan).connect(around);
         player.start(0, LEAD);
         loops.set(name as Loop, { gain, pan });
       }).catch((error) => console.error('Missing sound', name, error));
@@ -122,7 +123,7 @@ export function createSound(places: Places) {
     loudness.gain.value = gain;
     const side = c.createStereoPanner();
     side.pan.value = Math.min(1, Math.max(-1, pan));
-    source.connect(loudness).connect(side).connect(master);
+    source.connect(loudness).connect(side).connect(around);
     if (name in SETS) {
       const [count, length] = SETS[name as keyof typeof SETS];
       // MP3 files start with a few hundredths of silence.
@@ -159,7 +160,7 @@ export function createSound(places: Places) {
     loudness.gain.exponentialRampToValueAtTime(0.001, now + length);
     const side = c.createStereoPanner();
     side.pan.value = Math.min(1, Math.max(-1, pan));
-    source.connect(tone).connect(loudness).connect(side).connect(master);
+    source.connect(tone).connect(loudness).connect(side).connect(around);
     source.start(now, Math.random() * 2, length);
   }
 
@@ -181,7 +182,7 @@ export function createSound(places: Places) {
       const hit = context.createGain();
       hit.gain.setValueAtTime(0.9, now);
       hit.gain.exponentialRampToValueAtTime(0.001, now + length);
-      skin.connect(hit).connect(master);
+      skin.connect(hit).connect(around);
       skin.start(now);
       skin.stop(now + length);
       if (last) play('roar', 0.5);
@@ -199,7 +200,7 @@ export function createSound(places: Places) {
           fade.gain.setValueAtTime(0.0001, at);
           fade.gain.exponentialRampToValueAtTime(gain, at + 0.004);
           fade.gain.exponentialRampToValueAtTime(0.0001, at + 0.32);
-          ring.connect(fade).connect(master);
+          ring.connect(fade).connect(around);
           ring.start(at);
           ring.stop(at + 0.34);
         }
@@ -208,7 +209,7 @@ export function createSound(places: Places) {
     /** People are glad about something new. */
     applaud: () => context?.state === 'running' && play('roar', 0.9),
     /** Plays one line from the file of voices. `who` is the cart it comes from; null for the player's own driver. */
-    speak(start: number, seconds: number, who: { x: number; z: number } | null) {
+    speak(start: number, seconds: number, who: { x: number; z: number } | null, loud = 1) {
       const buffer = sounds.get('voices');
       if (!buffer || context?.state !== 'running') return;
       const now = context.currentTime;
@@ -221,12 +222,12 @@ export function createSound(places: Places) {
       const source = context.createBufferSource();
       source.buffer = buffer;
       const loudness = context.createGain();
-      loudness.gain.value = 1.15 * near;
+      loudness.gain.value = 1.15 * near * loud;
       const side = context.createStereoPanner();
       side.pan.value = pan;
       source.connect(loudness).connect(side).connect(master);
       source.start(now, Math.max(0, start - 0.03), seconds + 0.1);
-      voice = { source, loudness };
+      voice = { source, loudness, ends: now + seconds };
     },
     /** The stick on the rump of an ox: a dry crack with a thud under it. */
     crack(at: { x: number; z: number }) {
@@ -236,7 +237,7 @@ export function createSound(places: Places) {
       const now = context.currentTime;
       const side = context.createStereoPanner();
       side.pan.value = pan;
-      side.connect(master);
+      side.connect(around);
       const snap = context.createBufferSource();
       snap.buffer = hiss;
       const tone = context.createBiquadFilter();
@@ -267,7 +268,7 @@ export function createSound(places: Places) {
       const now = context.currentTime;
       const side = context.createStereoPanner();
       side.pan.value = pan;
-      side.connect(master);
+      side.connect(around);
       const ring = (type: OscillatorType, pitch: number, to: number, gain: number, start: number, length: number) => {
         const wood = context!.createOscillator();
         wood.type = type;
@@ -298,8 +299,8 @@ export function createSound(places: Places) {
       play('creaks', 0.7 * loud, pan, between(0.8, 1.1));
       if (force > 0.45 && Math.random() < 0.4) moo(0.5 * near, pan, 1.1);
     },
-    /** Call once per frame. `resting` means the menu is open. `necks` says what hangs round the necks of somebody's oxen. */
-    update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number, necks: (id: string) => number) {
+    /** Call once per frame. `resting` means the menu is open, `joy` 1 that the player has just won. */
+    update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, joy: number, dt: number) {
       if (!context || context.state !== 'running') return;
       if (quiet !== resting) {
         quiet = resting;
@@ -332,9 +333,11 @@ export function createSound(places: Places) {
       const crowd = gather(places.crowds, 11);
       // People get louder when somebody gallops past them.
       const thrill = 0.65 + 0.35 * Math.min(1, pace / 12);
-      hear('crowd', Math.min(0.85, crowd.total / 26) * thrill, crowd.pan);
+      hear('crowd', Math.max(joy, Math.min(0.85, crowd.total / 26) * thrill), crowd.pan * (1 - joy));
       const drums = gather(places.drums, 17);
-      hear('dhol', Math.min(0.75, drums.total * 0.5), drums.pan);
+      hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5)), drums.pan * (1 - joy));
+      // The crowd lets a winner finish what they are shouting, and then roars.
+      ease(around.gain, joy && voice && voice.ends > context.currentTime ? 0.6 : 1);
       hear('fields', 0.8 - 0.5 * Math.min(1, crowd.total / 26));
 
       for (const id of steps.keys()) if (!all.some(([other]) => other === id)) steps.delete(id);
@@ -362,8 +365,6 @@ export function createSound(places: Places) {
           const weight = 0.1 + 0.2 * Math.min(1, speed / 12);
           play('hooves', weight * near * between(0.6, 1), pan + between(-0.15, 0.15), between(0.55, 0.75));
           if (muddy) squelch(0.4 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.12, 0.2));
-          const [often, loud, pitch] = BELLS[necks(id)] ?? BELLS[0];
-          if (Math.random() < often) play('bells', loud * near * between(0.5, 1), pan, pitch * between(0.96, 1.05));
         }
         if (step.wheel >= 0.5) {
           step.wheel %= 0.5;

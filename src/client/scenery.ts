@@ -16,9 +16,12 @@ export interface Spot {
 /** Shared by all plants and people, so one update moves them everywhere. */
 const wind = { value: 0 };
 const player = { value: new THREE.Vector2() };
-export function stir(x: number, z: number, dt: number): void {
+const feast = { value: 0 };
+/** `joy` 1 makes everybody jump. */
+export function stir(x: number, z: number, dt: number, joy: number): void {
   wind.value += dt;
   player.value.set(x, z);
+  feast.value += (joy - feast.value) * Math.min(1, dt * 5);
 }
 
 /** Stands a flat picture upright and turns it to the viewer, or to the sun when drawing shadows. */
@@ -112,11 +115,13 @@ export function figure({ geometry }: THREE.Mesh, { tempo, lively }: Mood, onlySh
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wind = wind;
     shader.uniforms.player = player;
+    shader.uniforms.feast = feast;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 _pose;
         uniform float wind;
-        uniform vec2 player;`)
+        uniform vec2 player;
+        uniform float feast;`)
       // The fourth colour channel says how much of a point is cloth in the wearer's own colour.
       .replace('#include <color_vertex>', 'vColor = vec4(color.rgb * mix(vec3(1.0), instanceColor, color.a), 1.0);')
       .replace('#include <begin_vertex>', `
@@ -125,7 +130,7 @@ export function figure({ geometry }: THREE.Mesh, { tempo, lively }: Mood, onlySh
         float joy = ${lively ? '0.35 + 0.65 * (1.0 - smoothstep(9.0, 34.0, distance(spot, player)))' : '1.0'};
         float beat = sin(6.2832 * (wind * ${tempo.toFixed(2)} * (0.85 + 0.3 * own) + own));
         vec3 transformed = mix(position, _pose, 0.5 + 0.5 * beat * joy);
-        ${lively ? 'transformed.y += max(0.0, beat) * 0.13 * max(0.0, joy - 0.5) * step(0.45, own);' : ''}`);
+        ${lively ? 'transformed.y += max(0.0, beat) * (0.13 * max(0.0, joy - 0.5) * step(0.45, own) + 0.3 * feast);' : ''}`);
   };
   material.customProgramCacheKey = () => `figure ${tempo} ${lively}`;
   const mesh = new THREE.Mesh(geometry, material);

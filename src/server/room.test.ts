@@ -91,12 +91,17 @@ test('a full room turns the next one away instead of opening another with the sa
 });
 
 test('the room waits for a host whose connection drops while sending the link', async () => {
-  const host = await join('gggggg', { seats: 3 });
+  const host = await join('gggggg', { seats: 3, laps: 1 });
   const { roomId } = host;
   await host.leave();
-  const friend = await join('gggggg', { seats: 2 });
+  const friend = await join('gggggg', { seats: 2, laps: 3 });
   assert.equal(friend.roomId, roomId);
-  await until('the state arrives', () => friend.state.seats === 3);
+  await until('the state arrives', () => friend.state.seats === 3 && friend.state.nextLaps === 1);
+});
+
+test('a room for a number of people or laps that does not exist is an ordinary one', async () => {
+  const room = await join('hhhhhh', { seats: 9, laps: 7 });
+  await until('the state arrives', () => room.state.seats === 2 && room.state.nextLaps === 2);
 });
 
 test('the chosen cart and the weather reach everybody in the room', async () => {

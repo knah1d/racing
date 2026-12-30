@@ -19,6 +19,9 @@ async function fillScreen(): Promise<void> {
   }
 }
 
+/** How long the room has to answer a choice before the buttons show what it says itself, in ms. */
+const ANSWER = 1500;
+
 /** Nobody to race yet, or the kind of race the player chose. */
 type Mode = 'home' | 'computer' | 'friends' | 'challenge';
 
@@ -39,14 +42,28 @@ export function createMenu(toast: (text: string) => void, on: {
     ['status', 'riders', 'invite', 'restart', 'reset', 'home', 'turn', 'record', 'loading'].map((id) => el(id));
   const [play, computer] = [el<HTMLButtonElement>('play'), el<HTMLButtonElement>('computer')];
   const [title, modes, room, actions, extras, level] = [el('title'), el('modes'), el('room'), el('actions'), el('extras'), el('level')];
-  const numbered = (id: string, numbers: readonly number[], choose: (n: number) => void) =>
+  /** The last choices made on this phone. */
+  const remembered = () => {
+    const kept = (key: string) => (n: number) => n === Number(localStorage.getItem(key));
+    return { seats: SEATS.find(kept('seats')) ?? SEATS[0], laps: LAPS.find(kept('laps')) ?? LAPS[1] };
+  };
+  /** How many carts and laps the room has. A room that is lost is opened again with the same. */
+  let choices: { seats: number; laps: number } = remembered();
+  /** Until when the player's own choice counts, whatever the room says. Without end while there is no room to tell. */
+  let trusted = 0;
+  const numbered = (id: 'seats' | 'laps', numbers: readonly number[]) =>
     [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)].map((button, i) => {
       button.textContent = digits(numbers[i]);
-      button.addEventListener('click', () => choose(numbers[i]));
+      button.addEventListener('click', () => {
+        choices = { ...choices, [id]: numbers[i] };
+        localStorage.setItem(id, String(numbers[i]));
+        trusted = invite.hidden ? Infinity : performance.now() + ANSWER;
+        on[id](numbers[i]);
+      });
       return button;
     });
-  const seatButtons = numbered('seats', SEATS, on.seats);
-  const lapButtons = numbered('laps', LAPS, on.laps);
+  const seatButtons = numbered('seats', SEATS);
+  const lapButtons = numbered('laps', LAPS);
   const name = el<HTMLInputElement>('name');
   const [carts, dress] = [el('carts'), el('dress')];
   let kind = Number(localStorage.getItem('cart'));
@@ -55,7 +72,8 @@ export function createMenu(toast: (text: string) => void, on: {
   let mode: Mode = 'home';
   let uprightAllowed = false;
   let started = false;
-  let names: ReadonlyMap<string, string> = new Map();
+  /** The others in the room; null before it is known who is there. */
+  let names: ReadonlyMap<string, string> | null = null;
   let shown = '';
 
   const update = () => {
@@ -65,9 +83,9 @@ export function createMenu(toast: (text: string) => void, on: {
   };
   const setMode = (next: Mode) => {
     mode = next;
-    // Another race has other drivers; they did not "come".
-    names = new Map();
+    names = null;
     shown = '';
+    [choices, trusted] = [remembered(), 0];
     started = false;
     document.documentElement.classList.toggle('friends', mode === 'friends');
     title.hidden = modes.hidden = mode !== 'home';
@@ -89,8 +107,6 @@ export function createMenu(toast: (text: string) => void, on: {
   };
 
   const takeChallenge = () => {
-    // The rivals are there from the start; they did not "come".
-    names = new Map();
     on.challenge();
     play.textContent = t('চালিয়ে যাও');
     restart.hidden = false;
@@ -185,6 +201,7 @@ export function createMenu(toast: (text: string) => void, on: {
     playerName: () => name.value,
     setName,
     playerKind: () => kind,
+    choices: () => choices,
     addSwitch,
     setLevel: (n: number, mud: boolean) => (level.textContent = [t('লেভেল {n}', { n }), mud && t('কাদার দৌড়')].filter(Boolean).join(' · ')),
     /** Shows the finished share of the download, 0..1. */
@@ -213,6 +230,12 @@ export function createMenu(toast: (text: string) => void, on: {
       const waited = play.disabled;
       play.disabled = mode === 'friends' && !connected;
       if (waited && connected && document.activeElement !== name) play.focus();
+      if (connected && trusted === Infinity) {
+        // Chosen while there was no room yet to hear it.
+        trusted = performance.now() + ANSWER;
+        on.seats(choices.seats);
+        on.laps(choices.laps);
+      }
       if (started) toast(text);
     },
     /** The best lap so far, and in small letters how the picture is drawn. */
@@ -226,17 +249,20 @@ export function createMenu(toast: (text: string) => void, on: {
       reset.hidden = !running;
       // In the middle of a race there is no changing carts or clothes.
       carts.hidden = dress.hidden = running && !latest?.over && !heat.finished.has(selfId);
-      if (latest) {
-        const present = [...latest.riders.values()].filter((r) => r.session).length;
-        const mine = latest.host === selfId && (!running || latest.over);
+      if (mode === 'friends') {
+        if (latest && performance.now() > trusted) choices = { seats: latest.seats, laps: latest.nextLaps };
+        const present = [...(latest?.riders.values() ?? [])].filter((r) => r.session).length;
+        const mine = !latest || (latest.host === selfId && (!running || latest.over));
         seatButtons.forEach((button, i) => {
           button.disabled = !mine || SEATS[i] < present;
-          button.setAttribute('aria-pressed', String(SEATS[i] === latest.seats));
+          button.setAttribute('aria-pressed', String(SEATS[i] === choices.seats));
         });
         lapButtons.forEach((button, i) => {
           button.disabled = !mine;
-          button.setAttribute('aria-pressed', String(LAPS[i] === latest.nextLaps));
+          button.setAttribute('aria-pressed', String(LAPS[i] === choices.laps));
         });
+      }
+      if (latest) {
         play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
         if (news || running) status.textContent = news || t('দৌড় চলছে');
       }
@@ -251,11 +277,12 @@ export function createMenu(toast: (text: string) => void, on: {
       const seen = JSON.stringify(drivers);
       if (seen === shown) return;
       shown = seen;
-      if (names.size) {
-        for (const [id, name] of now) if (!names.has(id)) toast(t('{name} এসেছে', { name: t(name) }));
-        for (const [id, name] of names) if (!now.has(id)) toast(t('{name} চলে গেছে', { name: t(name) }));
+      const others = latest && new Map([...now].filter(([id]) => id !== selfId));
+      if (names && others) {
+        for (const [id, name] of others) if (!names.has(id)) toast(t('{name} এসেছে', { name: t(name) }));
+        for (const [id, name] of names) if (!others.has(id)) toast(t('{name} চলে গেছে', { name: t(name) }));
       }
-      names = now;
+      names = others;
       list.replaceChildren(...drivers.map((driver) => {
         const item = document.createElement('li');
         item.textContent = driver.name;

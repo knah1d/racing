@@ -4,9 +4,9 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { TUNING, type CartState } from '../sim/cart.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
-import { itemOf } from '../net/attire.ts';
+import { GARLAND, itemOf } from '../net/attire.ts';
 import { createDriverFactory } from './driver.ts';
-import { createBells, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
+import { createNeckwear, createTrophies, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
 import { ball, bar, bone, model, paintedMaterial, shape, type Vec } from './shapes.ts';
 
 const WHEEL_RADIUS = 0.78;
@@ -15,6 +15,15 @@ const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
 /** Where the driver's feet are, on the front planks. */
 const STAND: Vec = [0, 1.02, -2.95];
+
+export type Trophy = 'fridge' | 'calf' | 'bicycle' | 'television';
+/** What each kind of cart can bring home, and where it stands: on the planks beside the driver, on the straw, or on the roof. */
+const PLANKS = { at: [-0.42, 1.06, -3.9], things: ['fridge', 'calf', 'bicycle'] } as const;
+const WINNINGS: readonly { at: Readonly<Vec>; things: readonly Trophy[] }[] = [
+  PLANKS, PLANKS, { at: [0, 2.2, -4.15], things: ['television', 'bicycle'] }, { at: [0, 2.34, -4.2], things: ['television', 'bicycle'] },
+];
+/** `draw` is any whole number. */
+export const trophyOf = (kind: number, draw: number): Trophy => WINNINGS[kind].things[draw % WINNINGS[kind].things.length];
 
 /** The top of an ox's rump, from the middle of its team; and its mouth, from the bone in its head. */
 const RUMP: Vec = [0.62, 1.4, -1.14];
@@ -35,6 +44,11 @@ const shadows = (root: THREE.Object3D) =>
     if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
   });
 
+const freeBones = (root: THREE.Object3D) =>
+  root.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+  });
+
 /** Prepares the shared parts once. The returned function builds one cart per driver. */
 export function createCartFactory(assets: Assets) {
   const { models, images } = assets;
@@ -49,7 +63,22 @@ export function createCartFactory(assets: Assets) {
   });
   const horns = paintHorns();
   const NECK = 'DEF-spine010';
-  const bells = createBells(bone(models.ox.scene, NECK));
+  const { bells, garland } = createNeckwear(bone(models.ox.scene, NECK));
+  const trophies = createTrophies();
+  /** A young bull. It looks about, like the oxen when they stand. */
+  const createCalf = () => {
+    const body = clone(models.ox.scene);
+    body.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.material = [coats[1], horns[0]];
+    });
+    const calf = new THREE.Group();
+    calf.add(body);
+    calf.scale.setScalar(0.66);
+    calf.rotation.y = -0.3;
+    const mixer = new THREE.AnimationMixer(body);
+    mixer.clipAction(THREE.AnimationClip.findByName(models.ox.animations, 'idle')!).play();
+    return { calf, mixer };
+  };
 
   shadows(models.cart.scene);
   const wheelFinery = createWheelFinery(WHEEL_RADIUS);
@@ -164,7 +193,7 @@ export function createCartFactory(assets: Assets) {
       const tail = bone(body, 'DEF-tail_');
       const muzzle = bone(body, 'DEF-spine012');
       // `kick` is 1 when the stick has just landed on this one, and fades.
-      return { body, coat, bell: null as THREE.Mesh | null, group, mixer, idle, walk, trot, neck, tail: { joint: tail, raised: tail.quaternion.clone() }, muzzle, kick: 0 };
+      return { body, coat, bell: null as THREE.Mesh | null, flowers: garland.clone(), group, mixer, idle, walk, trot, neck, tail: { joint: tail, raised: tail.quaternion.clone() }, muzzle, kick: 0 };
     });
     team.add(yoke.clone(), ropes.clone());
 
@@ -210,9 +239,13 @@ export function createCartFactory(assets: Assets) {
     }
 
     const tied: (THREE.Mesh | null)[] = [null, null];
+    let trophy: THREE.Object3D | null = null;
+    let calf: THREE.AnimationMixer | null = null;
     let dressed = '';
     let spin = 0;
     let beat = 0;
+    let cheer = 0;
+    let glad = 0;
     let droop = 0;
     let dirt = 0;
     let shake = 0;
@@ -222,9 +255,9 @@ export function createCartFactory(assets: Assets) {
       kind,
       /** Only for a ghost: 0 (gone) .. 1. */
       fade: (strength: number) => (mist.opacity = 0.45 * strength),
-      /** Puts on what the driver has chosen, and what the last race left. Cheap to call when nothing changes. */
-      dress(look: number, prize: number) {
-        const now = `${look} ${prize}`;
+      /** Puts on what the driver has chosen, and what the last race left. `won` picks what the cart carries home, if anything. Cheap to call when nothing changes. */
+      dress(look: number, prize: number, won: number | null = null) {
+        const now = `${look} ${prize} ${won}`;
         if (now === dressed) return;
         dressed = now;
         for (const ox of oxen) {
@@ -234,6 +267,20 @@ export function createCartFactory(assets: Assets) {
           ox.bell?.removeFromParent();
           ox.bell = bells[itemOf(look, 'bells')]?.clone() ?? null;
           if (ox.bell) ox.neck[1].joint.add(ox.bell);
+          if (prize === GARLAND) ox.neck[1].joint.add(ox.flowers);
+          else ox.flowers.removeFromParent();
+        }
+        if (trophy) {
+          freeBones(trophy);
+          trophy.removeFromParent();
+          trophy = calf = null;
+        }
+        if (won !== null) {
+          const name = trophyOf(kind, won);
+          if (name === 'calf') ({ calf: trophy, mixer: calf } = createCalf());
+          else trophy = trophies[name].clone();
+          trophy.position.set(...WINNINGS[kind].at);
+          tipping.add(trophy);
         }
         wheels.forEach((w, i) => {
           tied[i]?.removeFromParent();
@@ -246,8 +293,8 @@ export function createCartFactory(assets: Assets) {
       ember: driver.ember,
       /** Above the driver's head. */
       crown: (out: THREE.Vector3) => driver.object.localToWorld(out.set(0, 1.85, 0)),
-      /** `urge` is the call to gallop. Returns where the stick lands, in the frame in which it does. */
-      update(cart: CartState, dt: number, urge = false): THREE.Vector3 | null {
+      /** `urge` is the call to gallop, `joy` 1 for a winner at the finish. Returns where the stick lands, in the frame in which it does. */
+      update(cart: CartState, dt: number, urge = false, joy = 0): THREE.Vector3 | null {
         // Hooves and wheels sink in, and come out brown.
         root.position.set(cart.x, -0.09 * cart.mud, cart.z);
         dirt = clamp(dirt + dt * (cart.mud * 0.9 - 0.02), 0, 0.8);
@@ -276,6 +323,9 @@ export function createCartFactory(assets: Assets) {
         const gallop = smoothstep(pace, 7.5, 10);
         droop += ((cart.winded ? 0.26 : 0) - droop) * Math.min(1, dt * 4);
         beat += dt * hurry * 10;
+        cheer += dt;
+        glad += (joy - glad) * Math.min(1, dt * 7);
+        calf?.update(dt);
         oxen.forEach((ox, i) => {
           ox.idle.setEffectiveWeight(standing);
           ox.walk.setEffectiveWeight((1 - standing) * (1 - trotting));
@@ -287,7 +337,8 @@ export function createCartFactory(assets: Assets) {
           ox.mixer.update(dt);
           for (const { joint, raised } of ox.neck) {
             raised.copy(joint.quaternion);
-            joint.rotateX(droop - ox.kick * 0.12);
+            // A winner's oxen toss their heads.
+            joint.rotateX(droop - ox.kick * 0.12 - glad * (0.05 + 0.1 * Math.sin(cheer * 6 + i * 2)));
             // They look where the reins pull them.
             joint.rotateZ(cart.turn * 0.16);
           }
@@ -301,7 +352,7 @@ export function createCartFactory(assets: Assets) {
 
         driver.object.rotation.z = -angle * 0.8;
         driver.object.position.y = STAND[1] + Math.sin(beat * 1.3) * 0.012 * Math.min(1, pace / 4);
-        const landed = driver.update(dt, urge && !cart.winded, pace, cart.turn, rump);
+        const landed = driver.update(dt, urge && !cart.winded, pace, cart.turn, glad, rump);
         if (landed !== null) oxen[landed].kick = 1;
 
         reins.forEach((rein, i) => {
@@ -317,9 +368,7 @@ export function createCartFactory(assets: Assets) {
       },
       /** Frees what belongs to this cart alone. Shapes and coats are shared. */
       dispose() {
-        root.traverse((o) => {
-          if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
-        });
+        freeBones(root);
         painted.dispose();
         for (const rein of reins) rein.geometry.dispose();
         driver.dispose();

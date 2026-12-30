@@ -72,6 +72,11 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: cen
 #map .edge { stroke: var(--night); stroke-width: 17; }
 #map .road { stroke: var(--cream); stroke-width: 9; }
 #map .mud { stroke: #7a4a22; stroke-width: 11; }
+#map .line { stroke: var(--red); stroke-width: 9; }
+#map .way { fill: var(--yellow); stroke: var(--night); stroke-width: 9; paint-order: stroke; }
+#map .pole { stroke: var(--night); stroke-width: 7; }
+#map .cloth { fill: var(--cream); stroke: var(--night); stroke-width: 9; paint-order: stroke; }
+#map .checks { fill: var(--night); }
 #map circle { stroke: var(--night); stroke-width: 5; }
 #map .self { stroke: var(--cream); stroke-width: 6; }
 #map .ghost { fill: #d8ecff; opacity: 0.8; }
@@ -79,6 +84,17 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: cen
 #count { top: 12%; left: 50%; translate: -50% 0; font: 700 132px/1.25 var(--lettering); color: var(--yellow); text-shadow: 4px 0 var(--night), -4px 0 var(--night), 0 -4px var(--night), 3px 3px var(--night), -3px 3px var(--night), 3px -3px var(--night), -3px -3px var(--night), 0 10px var(--red), 4px 10px var(--night), -4px 10px var(--night), 0 15px var(--night); }
 #count b { display: inline-block; animation: land 0.35s ease-out; }
 @keyframes land { from { scale: 1.8; opacity: 0; } }
+
+/* At the finish there is nothing left to press. */
+.finale #hud > :not(.bubble, #cheer) { visibility: hidden; }
+#cheer { bottom: max(4%, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; font: 700 min(84px, 21vh)/1.2 var(--lettering); color: var(--cream); white-space: nowrap; text-shadow: 3px 0 var(--night), -3px 0 var(--night), 0 -3px var(--night), 2px 2px var(--night), -2px 2px var(--night), 2px -2px var(--night), -2px -2px var(--night), 0 8px var(--blue), 3px 8px var(--night), -3px 8px var(--night), 0 12px var(--night); }
+#cheer.won { font-size: min(94px, 23vh, 15vw); color: var(--yellow); text-shadow: 4px 0 var(--night), -4px 0 var(--night), 0 -4px var(--night), 3px 3px var(--night), -3px 3px var(--night), 3px -3px var(--night), -3px -3px var(--night), 0 10px var(--red), 4px 10px var(--night), -4px 10px var(--night), 0 15px var(--night); }
+#cheer.prize { font-size: min(68px, 17vh, 7.6vw); }
+#cheer b { display: inline-block; animation: land 0.35s ease-out; }
+/* The prize stands behind the driver, where his words are. */
+#cheer.prize:not([hidden]) ~ .bubble { visibility: hidden; }
+#cheer.won b { animation: land 0.35s ease-out, sway 0.45s 0.35s ease-in-out infinite alternate; }
+@keyframes sway { from { rotate: -2.2deg; scale: 0.98; } to { rotate: 2.2deg; scale: 1.04; } }
 
 /* Under the banner over the start line. */
 #notice { top: 33%; left: 50%; translate: -50% 0; width: max-content; max-width: 60vw; text-align: center; font: 700 30px/1.3 var(--lettering); text-shadow: var(--edge); }
@@ -270,7 +286,7 @@ html:not(.friends) #lobby { display: none; }
 #turn button { margin-top: 14px; }
 .phone { width: 54px; height: 100px; margin-bottom: 22px; background: var(--night); border: 5px solid var(--yellow); border-radius: 10px; animation: turn 2.4s ease-in-out infinite; }
 @keyframes turn { 0%, 25% { rotate: 0deg; } 60%, 100% { rotate: 90deg; } }
-@media (prefers-reduced-motion: reduce) { .phone { animation: none; rotate: 90deg; } #coach, #choose, .coins i { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .phone { animation: none; rotate: 90deg; } #coach, #choose, #cheer b, .coins i { animation: none !important; } }
 
 /* Short phones, such as an iPhone with its bars showing */
 @media (max-height: 380px) and (orientation: landscape) {
@@ -327,6 +343,9 @@ html:not(.friends) #lobby { display: none; }
   #notice { max-width: 92vw; }
   #count { top: 24%; }
   #count:not([hidden]) ~ #notice { top: 51%; }
+  #cheer { bottom: 20%; }
+  #cheer.won { font-size: 21vw; }
+  #cheer.prize { font-size: 8.8vw; }
   #reins { left: 4px; width: 190px; height: 152px; }
   #right { left: calc(var(--edge-left) + 108px); }
   #stop { right: calc(var(--edge-right) + 31px); bottom: calc(var(--edge-bottom) + 158px); }

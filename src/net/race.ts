@@ -79,18 +79,21 @@ export class Race {
   /** The weather of the race after this one, so that everybody can choose a cart for it. */
   private nextMud: number;
   /** What the host has chosen for the race after this one. */
-  private nextLaps: number = LAPS[1];
+  private nextLaps: number;
+  /** The key of whoever came first. */
+  private opener: string | undefined;
   private ticks = 0;
   /** Races won, by the key of the player, so that coming back does not lose them. */
   private readonly wins = new Map<string, number>();
 
   /** `weather` gives the mud seed for each new race. */
-  constructor(track: Track, seats: number = SEATS[0], weather: () => number = () => 0) {
+  constructor(track: Track, seats: number = SEATS[0], weather: () => number = () => 0, laps: number = LAPS[1]) {
     this.weather = weather;
     this.mud = this.nextMud = weather();
     this.track = withMud(track, this.mud);
     this.seats = seats;
-    this.heat = new Heat(track, this.riders, this.nextLaps);
+    this.nextLaps = laps;
+    this.heat = new Heat(track, this.riders, laps);
   }
 
   /** Gives a connection a cart. Returns false when the room is full. */
@@ -108,6 +111,7 @@ export class Race {
       return true;
     }
     if (this.riders.size >= this.seats) return false;
+    this.opener ??= key;
     const taken = new Set([...this.riders.values()].map((r) => r.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
@@ -244,9 +248,10 @@ export class Race {
     return [...this.riders.values()].filter((r) => r.session);
   }
 
-  /** Whoever has been here longest. */
+  /** Whoever opened the room: sending the link often costs them their connection. While they are away, whoever has been here longest. */
   private get host(): string {
-    return [...this.riders].find(([, r]) => r.session)?.[0] ?? '';
+    const here = [...this.riders].filter(([, r]) => r.session);
+    return (here.find(([, r]) => r.key && r.key === this.opener) ?? here[0])?.[0] ?? '';
   }
 
   /** Only the host decides about the next race, and only between races. */

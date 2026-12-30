@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { itemOf, prizeNow, prizes } from '../net/attire.ts';
+import { GARLAND, prizeNow, prizes } from '../net/attire.ts';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
-import { CLOSING, SEATS } from '../net/protocol.ts';
+import { CLOSING } from '../net/protocol.ts';
 import { broken, challenge, keepBest, ownBest, sendChallenge } from './challenge.ts';
 import { AWAY, axlePosition, createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { haunt, type Ghost, type Setting } from '../sim/ghost.ts';
@@ -11,12 +11,13 @@ import { pickWeather } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
-import { createCartFactory } from './cartModel.ts';
+import { createCartFactory, trophyOf, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
-import { createHud, formatGap, formatTime } from './hud.ts';
+import { createFinale } from './finale.ts';
+import { createHud, formatGap, formatPlace, formatTime } from './hud.ts';
 import { listenForInput, readInput, usingTouch } from './input.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
@@ -31,8 +32,9 @@ import { createVoices } from './voices.ts';
 import { createWorld } from './world.ts';
 
 const STEP = 1 / TICK_RATE;
-/** Time to enjoy the finish before the results cover it, in ticks. */
-const AFTER_FINISH = 1.4 * TICK_RATE;
+/** How long a winner waves to the crowd, in ticks. */
+const WAVING = 6 * TICK_RATE;
+const TROPHIES: Record<Trophy, string> = { fridge: 'একটা ফ্রিজ', calf: 'একটা বাছুর', bicycle: 'একটা সাইকেল', television: 'একটা টেলিভিশন' };
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -88,7 +90,8 @@ menu.addSwitch('steady', () => t(helping ? 'সাহায্য: আছে' : 
 });
 const createCartModel = createCartFactory(assets);
 const dust = createDust();
-world.scene.add(dust.object);
+const finale = createFinale();
+world.scene.add(dust.object, finale.object);
 
 // Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
 // moment. They are kept, because shaders that nothing uses are thrown away.
@@ -126,6 +129,10 @@ let told = '';
 let outlook = '';
 /** The lap just driven against the computer. */
 let lap: Ghost | null = null;
+/** Whether the player's arrival has been shown. */
+let filmed = false;
+/** Picks what the winner of a race against the computer gets. */
+let raffle = 0;
 /** What the last race against the computer left everybody with. */
 let won: ReadonlyMap<string, number> = new Map();
 let cameraYaw = 0;
@@ -133,10 +140,18 @@ let cameraYaw = 0;
 let pose = 1;
 /** How high the camera looks from the front, on an upright phone. */
 let low = -0.1;
+/** 1 while the camera goes round the cart at the finish, then soon back to 0. */
+let film = 0;
+/** Where on its way round it is, in radians from behind the cart; and which way it goes, 1 or -1. */
+let orbit = 0;
+let sweep = 1;
 
 function lineUp() {
   if (race.self) cameraYaw = race.self.cart.heading;
   called = Infinity;
+  filmed = false;
+  finale.end();
+  raffle = Math.floor(Math.random() * 1000);
   results.hide();
   closet.close();
   const score = tally(race);
@@ -245,7 +260,7 @@ async function stay(mine: number) {
   let view: Prediction | null = null;
   const joined = await connect(
     roomCode(),
-    { name: menu.playerName(), seats: SEATS[0], kind: menu.playerKind(), look: purse.look() },
+    { name: menu.playerName(), ...menu.choices(), kind: menu.playerKind(), look: purse.look() },
     (snapshot, selfId) => {
       if (mine !== visit) return;
       const round = race.latest?.round;
@@ -274,17 +289,18 @@ async function stay(mine: number) {
 /** What friends are waiting for, if anything. */
 function news({ latest, heat, selfId, self }: Prediction): string {
   if (!latest) return '';
-  const { running, over, seats, wait, riders, rain } = latest;
+  const { running, over, seats, wait, riders, rain, nextLaps } = latest;
   const seconds = (ticks: number) => ({ n: Math.ceil(ticks / TICK_RATE) });
   if (running && !over) {
     if (heat.finished.has(selfId)) return t('বাকিরা এখনো দৌড়াচ্ছে');
     const left = Math.min(...heat.finished.values()) + CLOSING - heat.clock;
     return left < CLOSING - 3 * TICK_RATE && self ? t('আর {n} সেকেন্ড!', seconds(left)) : '';
   }
-  const mud = rain ? ` · ${t('কাদার দৌড়')}` : '';
+  // The menu has buttons that say how many laps.
+  const next = (menu.isOpen() ? '' : ` · ${t('{n} পাক', { n: nextLaps })}`) + (rain ? ` · ${t('কাদার দৌড়')}` : '');
   const missing = seats - [...riders.values()].filter((r) => r.session).length;
-  if (missing > 0) return t('আরও {n} জন বাকি', { n: missing }) + mud;
-  return (wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু')) + mud;
+  if (missing > 0) return t('আরও {n} জন বাকি', { n: missing }) + next;
+  return (wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু')) + next;
 }
 
 /** Lets the server know whether this player is waiting at the line or busy with a menu. */
@@ -297,21 +313,58 @@ function reportReady({ latest }: Prediction) {
   connection.setReady(latest.round, ready);
 }
 
+/** When somebody finished, by the race clock. Among friends only the server knows for certain. */
+const arrival = ({ latest, heat }: Prediction, id: string) => (latest ? latest.riders.get(id)?.finish : heat.finished.get(id)) || null;
+
+/** Against a friend's ghost only their time counts, whoever else is on the road. */
+function hasWon({ heat, selfId, ghost }: Prediction): boolean {
+  const time = heat.finished.get(selfId);
+  if (time === undefined) return false;
+  return ghost && ghost === challenge ? time < ghost.time : heat.order()[0] === selfId;
+}
+
+/** Picks the winner's prize: the same on every phone in a room. */
+const winnings = ({ latest }: Prediction) => latest?.round ?? raffle;
+
+/** How far the middle of a cart and its oxen is from a place. */
+const awayFrom = ({ x, z, heading }: CartState, atX: number, atZ: number) => Math.hypot(x - Math.sin(heading) * 1.7 - atX, z - Math.cos(heading) * 1.7 - atZ);
+
+/** Shows the player crossing the line, once it is certain who was first. */
+function showArrival(current: Prediction, view: CartState, finish: number) {
+  filmed = true;
+  // Not to somebody who comes back to a race they had finished before.
+  if (current.heat.clock - finish > 2 * TICK_RATE) return;
+  // Whoever was faster walks ahead, where the camera will be.
+  const room = (way: number) => {
+    const [x, z] = [view.x + Math.sin(view.heading + way * 0.25) * 6, view.z + Math.cos(view.heading + way * 0.25) * 6];
+    return Math.min(...[...current.riders].filter(([id]) => id !== current.selfId).map(([, { cart }]) => awayFrom(cart, x, z)));
+  };
+  sweep = room(1) >= room(-1) ? 1 : -1;
+  if (!hasWon(current)) {
+    const place = `${formatPlace(current.heat.order().indexOf(current.selfId) + 1)}!`;
+    // A place among the others says nothing about the friend's ghost.
+    return finale.begin(current.ghost && current.ghost === challenge ? '' : place, '', view);
+  }
+  finale.begin(t('চ্যাম্পিয়ন!'), t('পুরস্কার {thing}!', { thing: t(TROPHIES[trophyOf(view.kind, winnings(current))]) }), view);
+  sound.applaud();
+  if (usingTouch()) navigator.vibrate?.([70, 50, 70, 50, 260]);
+}
+
 /** Calls the start, and brings up the results once the race is over for the player. */
-function followRace(current: Prediction, text: string) {
+function followRace(current: Prediction, view: CartState, text: string) {
   const { heat, selfId, riders, latest } = current;
   if (heat.count < called) {
     called = heat.count;
     if (called <= 3 && heat.clock < TICK_RATE) sound.beat(called === 0);
   }
-  const finish = heat.finished.get(selfId);
-  const home = finish !== undefined && heat.clock >= finish + AFTER_FINISH;
-  if ((!home && !latest?.over) || (latest && seen === latest.round)) return;
+  const finish = arrival(current, selfId);
+  if (finish !== null && !filmed) showArrival(current, view, finish);
+  if ((finish === null && !latest?.over) || finale.isOn() || (latest && seen === latest.round)) return;
   if (!results.isOpen()) {
     lap = current instanceof ComputerRace ? current.recording() : null;
     const words = lap ? compare(current.ghost, lap.time) : {};
     const beaten = !!lap && !!current.ghost && lap.time < current.ghost.time;
-    const pay = wages(finish === undefined ? null : heat.order().indexOf(selfId), beaten);
+    const pay = wages(finish === null ? null : heat.order().indexOf(selfId), beaten);
     purse.earn(pay);
     if (!purse.full()) sound.coins(pay);
     if (lap) keepBest(lap);
@@ -345,26 +398,31 @@ const mix = (a: number, b: number, share: number) => a + (b - a) * share;
 /** Follows the cart. Returns which way the camera looks. */
 function updateCamera(view: CartState, posing: boolean, dt: number): number {
   pose += (Number(posing) - pose) * (1 - Math.exp(-3.2 * dt));
+  if (finale.isOn()) {
+    // A cut, because the gate and the crowd stand in the way of a swing.
+    pose = film = 1;
+    orbit = Math.PI + sweep * (0.36 - finale.time() * 0.2);
+  } else film *= Math.exp(-2.6 * dt);
   const front = pose * pose * (3 - 2 * pose);
   // Look mostly where the oxen are going, but swing with the cart a little.
   const facing = view.cartHeading + wrapAngle(view.heading - view.cartHeading) * 0.6;
   cameraYaw += wrapAngle(facing - cameraYaw) * (1 - Math.exp(-4.5 * dt));
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
   const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1) + Math.sin(performance.now() * 0.047) * 0.16 * view.jolt;
-  const yaw = cameraYaw + front * 2.45;
+  const yaw = cameraYaw + front * mix(2.45, orbit, film);
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   // From the front the cart stands in the half of the picture that the signs leave free.
   const wide = camera.aspect > 1;
-  const back = mix(9.4 + pace * 0.8, wide ? 6.6 : 7.6, front);
+  const back = mix(9.4 + pace * 0.8, mix(wide ? 6.6 : 7.6, wide ? 7.3 : 8.4, film), front);
   // Upright, the list of drivers takes more room than the home signs do.
   low += ((menu.isHome() ? -0.1 : -1.3) - low) * (1 - Math.exp(-5 * dt));
   const middle = (wide ? 1.1 : 1.8) * front;
-  const aside = front * (wide ? 2.45 : 0);
+  const aside = front * (wide ? 2.45 : 0) * (1 - film);
   const reach = mix(5, 0, front);
   const x = view.x - Math.sin(view.cartHeading) * middle;
   const z = view.z - Math.cos(view.cartHeading) * middle;
   camera.position.set(x - sin * back - cos * aside, mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
-  camera.lookAt(x + sin * reach - cos * aside, mix(1.2, wide ? 1.25 : low, front), z + cos * reach + sin * aside);
+  camera.lookAt(x + sin * reach - cos * aside, mix(1.2, mix(wide ? 1.25 : low, wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
   camera.rotateZ((Math.sin(performance.now() * 0.033) * 0.022 * view.jolt - view.tilt * 0.06) * (1 - front));
   camera.fov = mix(52 + pace * pace * 16, wide ? 42 : 68, front);
   camera.updateProjectionMatrix();
@@ -398,7 +456,7 @@ const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? 
 
 /** Flowers, a pot or nothing. */
 const prizeOf = (current: Prediction, id: string) =>
-  prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0);
+  id === current.selfId && hasWon(current) ? GARLAND : prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0);
 
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
@@ -419,13 +477,17 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
       models.set(id, model);
       world.scene.add(model.object);
     }
-    model.dress(lookOf(current, id), prizeOf(current, id));
+    const prize = prizeOf(current, id);
+    const finish = prize === GARLAND ? arrival(current, id) : null;
+    model.dress(lookOf(current, id), prize, finish && winnings(current));
     const view = current.view(rider, t);
     // The oxen stand while a race is paused, instead of running on the spot.
     if (paused) view.speed = view.turn = 0;
     views.set(id, view);
+    // Never from inside another cart.
+    model.object.visible = id === current.selfId || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
     const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
-    const blow = model.update(view, dt, calls);
+    const blow = model.update(view, dt, calls, Number(finish !== null && current.heat.clock - finish < WAVING));
     if (blow) {
       sound.crack(blow);
       dust.puff(blow);
@@ -500,18 +562,20 @@ renderer.setAnimationLoop((now: number) => {
     const view = views.get(race.selfId)!;
     const spirit = drawGhost(race, view, pending / STEP, dt, paused);
     const posing = menu.isOpen() || results.isOpen();
+    if (menu.isOpen()) finale.end();
+    finale.update(view, dt);
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
-    sound.update(views, race.selfId, yaw, menu.isOpen(), dt, (id) => itemOf(lookOf(race, id), 'bells'));
+    sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), dt);
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
     if (posing) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
-    world.follow(view.x, view.z, yaw, dt);
+    world.follow(view.x, view.z, yaw, dt, finale.joy());
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     const text = news(race);
     hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, own.urge, spirit);
-    if (race.running && !paused) followRace(race, text);
+    if (race.running && !paused) followRace(race, view, text);
     menu.showRace(race, text);
     reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);

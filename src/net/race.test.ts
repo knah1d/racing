@@ -87,6 +87,22 @@ test('only the host changes the number of seats, never below who is here, never 
   assert.equal(race.snapshot().host, 'b', 'the next friend becomes host');
 });
 
+test('whoever opened the room decides again once they are back, and finds it as they left it', () => {
+  const { race } = room(2, 'a');
+  race.setLaps('a', 1);
+  // Sending the link cost them their connection, and the friend was faster.
+  race.leave('a');
+  race.join('b', 'key-b', 'b');
+  assert.equal(race.snapshot().host, 'b');
+  race.join('a again', 'key-a', 'a');
+  assert.equal(race.snapshot().host, 'a again');
+  assert.equal(race.snapshot().nextLaps, 1);
+  race.setLaps('b', 3);
+  assert.equal(race.snapshot().nextLaps, 1, 'the friend is still the host');
+  race.setLaps('a again', 2);
+  assert.equal(race.snapshot().nextLaps, 2);
+});
+
 test('somebody who leaves before the start gives up their seat', () => {
   const { race, wait } = room(2, 'a', 'b');
   race.leave('a');
