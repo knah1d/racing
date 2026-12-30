@@ -128,6 +128,17 @@ test('nor is it on the river bank, through sand, wind and the channel', () => {
   for (const c of sim.clients) assert.ok(c.worst.own < 1e-6, `corrected by ${c.worst.own}m`);
 });
 
+test('nor is it at the fair, where the oxen are fed on the way', () => {
+  const sim = simulate({ ping: [150, 80], jitter: 0, road: 2 });
+  sim.run(4);
+  sim.clearWorst();
+  sim.run(50);
+  for (const { view, worst } of sim.clients) {
+    assert.ok(view.self!.cart.ate > 0, 'never got any food');
+    assert.ok(worst.own < 1e-6, `corrected by ${worst.own}m`);
+  }
+});
+
 test('carts that bump are put right gently, and end up where the server has them', (t) => {
   const sim = simulate({ ping: [120, 60, 90], jitter: 20, crowded: true });
   let hits = 0;

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { ComputerRace } from '../net/computerRace.ts';
 import { autopilot } from './autopilot.ts';
 import { AWAY, TICK_RATE, type CartState } from './cart.ts';
+import { feedLine } from './fair.ts';
 import { decodeGhost, encodeGhost, haunt, timeAt, type Ghost } from './ghost.ts';
 import { progress } from './heat.ts';
 import { firmLine } from './river.ts';
@@ -19,7 +20,8 @@ function drive(road: number, mud = 0, name = 'রহিম মিয়া') {
     const { cart } = race.self!;
     if (done() === undefined) assert.equal(race.recording(), null, 'not finished yet');
     if (race.heat.started) path[race.heat.clock] = { ...cart };
-    const line = track.bank ? firmLine(track, (locate(track, cart.x, cart.z).along + 9) % track.length) : 1.5 * Math.sin(race.heat.clock / 200);
+    const { along } = locate(track, cart.x, cart.z);
+    const line = track.bank ? firmLine(track, (along + 9) % track.length) : track.treats ? feedLine(track, along, 0, () => true) : 1.5 * Math.sin(race.heat.clock / 200);
     race.tick(autopilot(track, cart, 'smart', { side: line, effort: 1 }));
   }
   return { race, path, recording: race.recording(name)! };
@@ -30,6 +32,7 @@ const { path, recording, race } = village;
 const letters = encodeGhost(recording);
 const read = decodeGhost(letters)!;
 const river = drive(1);
+const fair = drive(2);
 
 test('a race fits in a link, and comes out as it went in', (t) => {
   t.diagnostic(`${letters.length} letters`);
@@ -37,8 +40,10 @@ test('a race fits in a link, and comes out as it went in', (t) => {
   assert.match(letters, /^[A-Za-z0-9.-]+[a-z]$/);
   const { marks: _, ...facts } = read;
   assert.deepEqual(facts, { road: 0, level: 3, form: 4321, mud: 234567, kind: 1, name: 'রহিম মিয়া', time: race.heat.finished.get('you') });
-  const there = decodeGhost(encodeGhost(river.recording))!;
-  assert.deepEqual([there.road, there.time], [1, river.race.heat.finished.get('you')]);
+  for (const [road, { race, recording }] of [[1, river], [2, fair]] as const) {
+    const there = decodeGhost(encodeGhost(recording))!;
+    assert.deepEqual([there.road, there.time], [road, race.heat.finished.get('you')]);
+  }
 });
 
 test('a link sent when there was only the village road still brings the same race', () => {
@@ -49,23 +54,25 @@ test('a link sent when there was only the village road still brings the same rac
   assert.ok(Math.hypot(x - 90.797, z - 80.625) < 0.01, `${x}, ${z}`);
 });
 
-for (const { path, recording } of [village, river]) test(`the ghost drives where the cart drove, and faces the same way: ${ROADS[recording.road].name}`, (t) => {
+for (const { path, recording } of [village, river, fair]) test(`the ghost drives where the cart drove, and faces the same way: ${ROADS[recording.road].name}`, (t) => {
   const read = decodeGhost(encodeGhost(recording))!;
   const { track } = ROADS[read.road];
-  let [sum, worst, astray, count] = [0, 0, 0, 0];
-  for (let clock = 0; clock < read.time; clock += 7) {
+  let [sum, worst, astray, count, hit] = [0, 0, 0, 0, -Infinity];
+  for (let clock = 0; clock < read.time; clock++) {
+    if (path[clock].jolt > 0.05) hit = clock;
+    if (clock % 7) continue;
     const [was, is] = [path[clock], haunt(read, track, clock)];
     const off = Math.hypot(is.x - was.x, is.z - was.z);
     sum += off;
     count++;
     worst = Math.max(worst, off);
-    if (was.speed < 3) continue;
-    // How a cart swings when it is hit cannot be told from where it went, so that may differ for a moment.
+    // How a cart swings when it is hit cannot be told from where it went.
+    if (was.speed < 3 || clock - hit < TICK_RATE) continue;
     if (Math.max(Math.abs(wrapAngle(is.heading - was.heading)), Math.abs(wrapAngle(is.cartHeading - was.cartHeading))) > 0.25) astray++;
   }
   t.diagnostic(`off by ${((sum / count) * 100).toFixed(0)} cm on average, ${(worst * 100).toFixed(0)} cm at worst; faces elsewhere ${((astray / count) * 100).toFixed(1)}% of the time`);
   assert.ok(sum / count < 0.12 && worst < 1);
-  assert.ok(astray / count < 0.05);
+  assert.ok(astray / count < 0.01);
   for (const clock of [-240, -1, 0, read.time, read.time + 9999]) {
     const cart = haunt(read, track, clock);
     assert.ok([cart.x, cart.z, cart.heading, cart.cartHeading, cart.speed].every(Number.isFinite), `at ${clock}`);

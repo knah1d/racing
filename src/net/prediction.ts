@@ -89,7 +89,7 @@ export class Prediction {
       rider.previous = { ...rider.cart };
       raceStep(rider.cart, id === this.selfId ? input : rider.input, this.heat.clock, this.track, this.heat.laps);
     }
-    raceTogether([...this.riders.values()].map(({ cart }) => cart), this.heat.clock, this.heat.laps);
+    raceTogether(this.track, [...this.riders.values()].map(({ cart }) => cart), this.heat.clock, this.heat.laps);
     if (this.running) this.heat.tick(this.riders);
   }
 
@@ -113,7 +113,7 @@ export class Prediction {
         if (id === this.selfId) raceStep(cart, own, clock + i, this.track, snapshot.laps);
         else if (i < lead) raceStep(cart, riders.get(id)!.input, clock + i, this.track, snapshot.laps);
       }
-      if (i < lead) raceTogether(present.values(), clock + i, snapshot.laps);
+      if (i < lead) raceTogether(this.track, present.values(), clock + i, snapshot.laps);
     });
 
     for (const [id, { slot, input }] of riders) {

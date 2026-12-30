@@ -2,6 +2,7 @@
 // drive the whole race at the level they started it: no catching up, no waiting.
 import { autopilot, place } from './autopilot.ts';
 import type { CartInput, CartState } from './cart.ts';
+import { eaterOf, feedLine } from './fair.ts';
 import { dryLine } from './mud.ts';
 import { firmLine, nearBridge, sinkAt } from './river.ts';
 import type { Track } from './track.ts';
@@ -44,6 +45,8 @@ export class Rival {
   /** Ticks until they react to the start signal. */
   private dozing: number;
   private side: number | null = null;
+  /** The share of the bundles at the fair that they go for. */
+  private readonly appetite: number;
 
   /** `random` gives every race a slightly different form of the day. */
   constructor(character: Character, level: number, random: () => number) {
@@ -51,6 +54,7 @@ export class Rival {
     const skill = clamp((level - 1) / (TOP_LEVEL - 1) + character.talent + (random() - 0.5) * 0.2, 0, 1);
     this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * skill;
     this.dozing = Math.round(30 - 14 * skill);
+    this.appetite = 0.3 + 0.7 * skill;
   }
 
   drive(track: Track, cart: CartState, others: Iterable<CartState>, laps: number): CartInput {
@@ -79,7 +83,10 @@ export class Rival {
     // Nobody crosses over through a cart beside them.
     const open = (side: number) => near.every((other) => other.ahead > 5 || (other.side - here.side) * (other.side - side) > 0);
     const next = (here.along + 4 + cart.speed * 0.5) % track.length;
-    const wish = track.bank ? firmLine(track, next) + this.character.side * 0.35 * (1 - nearBridge(next)) : dryLine(track.mud, here.along, this.character.side, track.halfWidth);
+    const { side: own } = this.character;
+    const hungry = (index: number) => (cart.lap * 3 + index * 5 + CHARACTERS.indexOf(this.character) * 2) % 7 < this.appetite * 7 && !eaterOf(track.treats!, index, others);
+    const wish = track.bank ? firmLine(track, next) + own * 0.35 * (1 - nearBridge(next))
+      : track.treats ? feedLine(track, here.along, own, hungry) : dryLine(track.mud, here.along, own, track.halfWidth);
     const ways = [wish, ...near.flatMap(({ side }) => [side - CART_WIDTH, side + CART_WIDTH])]
       .filter((side) => Math.abs(side) < edge + 0.5 && free(side) && open(side));
     const cost = (side: number) => Math.abs(side - here.side) + (track.bank ? 6 * sinkAt(track, next, side) : 0);

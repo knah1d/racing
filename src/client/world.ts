@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CartState } from '../sim/cart.ts';
 import type { Patch } from '../sim/mud.ts';
 import { locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
@@ -35,6 +36,10 @@ export interface Land {
   setMud?: (mud?: readonly Patch[]) => void;
   /** How high the ground is that carts go on. The village is flat. */
   heightAt?: (x: number, z: number) => number;
+  /** Night has fallen: carts light their lanterns. */
+  night?: boolean;
+  /** Feeds the oxen. Call once per frame with what is shown of the carts. */
+  serve?: (carts: readonly CartState[], dt: number) => void;
   /** Moves what is alive or afloat. The player is at `x`, `z`. Returns where birds have just taken off. */
   update?: (dt: number, x: number, z: number) => { x: number; z: number } | null;
 }
@@ -52,7 +57,7 @@ export function seeded(seed: number) {
   };
 }
 
-function canvasTexture(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+export function canvasTexture(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -139,7 +144,7 @@ function addGround(scene: THREE.Object3D, images: Assets['images']): void {
   scene.add(ground);
 }
 
-function addRoad(scene: THREE.Object3D, track: Track, images: Assets['images']): Patches {
+export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['images']): Patches {
   const { halfWidth: w, wallDistance: wall, samples } = track;
   const n = samples.length;
   const random = seeded(11);
@@ -357,6 +362,13 @@ export function middle(track: Track): { x: number; z: number } {
   const zs = track.samples.map((s) => s.z);
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
 }
+
+/** Finds places beside a road: `along` in metres of the lap, `side` to the right of its middle. `turn` looks at the road. */
+export const placesBeside = ({ samples, length }: Track) => (along: number, side: number) => {
+  const n = samples.length;
+  const s = samples[Math.floor((along / length) * n + n) % n];
+  return { x: s.x - s.tz * side, z: s.z + s.tx * side, turn: Math.atan2(Math.sign(side) * s.tz, -Math.sign(side) * s.tx) };
+};
 
 /** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
 function addFields(scene: THREE.Object3D, track: Track, clear: number, homes: Yard[], images: Assets['images']): Patches {

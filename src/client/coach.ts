@@ -1,16 +1,23 @@
 import { place } from '../sim/autopilot.ts';
 import { TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { aheadTo } from '../sim/fair.ts';
 import { FORD, WIND } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { shelf } from './challenge.ts';
 import { el, usingArrows, usingTouch } from './input.ts';
 import { t } from './text.ts';
 
-/** What is different on the river bank. Each is said once, when it matters, for a few seconds. */
-const RIVER: readonly { text: string; when: (cart: CartState, along: number) => boolean }[] = [
+/** What is different on a road. Each is said once, when it matters, for a few seconds. */
+type Lessons = readonly { text: string; when: (cart: CartState, along: number, track: Track) => boolean }[];
+const RIVER: Lessons = [
   { text: 'গাঢ় বালি শক্ত, সাদা বালিতে চাকা ডোবে!', when: ({ mud }, along) => mud > 0.4 && Math.abs(along - FORD.along) > 20 },
   { text: 'উল্টা হাওয়া! অন্য গাড়ির পেছনে লুকাও', when: ({ heading }) => Math.cos(heading - WIND) < -0.85 },
   { text: 'সাঁকো সরু, মাঝখান দিয়ে চলো!', when: (_, along) => along > FORD.along - 85 && along < FORD.along },
+];
+const FAIR: Lessons = [
+  { text: 'সামনে ঘাস! ওই পাশ ঘেঁষে যাও', when: ({ ate }, along, track) => !ate && track.treats!.some((treat) => aheadTo(track, treat, along) > 15 && aheadTo(track, treat, along) < 32) },
+  { text: 'গরু খেয়েছে, দম বেড়েছে! এবার হাট!', when: ({ chew }) => chew > 0 },
+  { text: 'রাস্তা সরু, বাঁকের আগে হাট ছাড়ো!', when: ({ speed }, along, { samples, spacing }) => speed > 9 && samples[Math.round((along + 16) / spacing) % samples.length].curvature > 0.05 },
 ];
 const SAYING = 4.5 * TICK_RATE;
 
@@ -20,22 +27,29 @@ export function createCoach() {
   let lesson = localStorage.getItem('taught') ? 3 : 0;
   let practised = 0;
   let waited = 0;
-  /** Which of the RIVER lessons were heard, as a row of digits; the one being told, and for how long. */
-  let heard = localStorage.getItem(shelf('taught', 1)) ?? '';
+  /** The road whose lessons are given now, which of them were heard, as a row of digits; the one being told, and for how long. */
+  let road = 0;
+  let heard = '';
   let telling = -1;
   let told = 0;
 
-  function aboutRiver(cart: CartState, track: Track): string {
+  function aboutRoad(cart: CartState, track: Track): string {
+    const lessons = track.bank ? RIVER : track.treats ? FAIR : [];
+    if (track.road !== road) {
+      road = track.road;
+      heard = localStorage.getItem(shelf('taught', road)) ?? '';
+      telling = -1;
+    }
     if (telling < 0) {
-      if (heard.length === RIVER.length) return '';
+      if (heard.length >= lessons.length) return '';
       const { along } = place(track, cart);
-      telling = RIVER.findIndex(({ when }, i) => !heard.includes(String(i)) && when(cart, along));
+      telling = lessons.findIndex(({ when }, i) => !heard.includes(String(i)) && when(cart, along, track));
       told = 0;
     }
     if (telling < 0) return '';
-    const { text } = RIVER[telling];
+    const { text } = lessons[telling];
     if (++told > SAYING) {
-      localStorage.setItem(shelf('taught', 1), (heard += telling));
+      localStorage.setItem(shelf('taught', road), (heard += telling));
       telling = -1;
     }
     return text;
@@ -71,7 +85,7 @@ export function createCoach() {
         if (practised) text = 'বাঁকে আস্তে, নইলে গাড়ি উল্টাবে!';
         if (practised && ++waited > 3 * TICK_RATE) next();
       }
-      if (!text && lesson >= 3 && track.bank && clock > 0) text = aboutRiver(cart, track);
+      if (!text && lesson >= 3 && track.road && clock > 0) text = aboutRoad(cart, track);
       bubble.hidden = !text;
       if (text && bubble.textContent !== t(text)) bubble.textContent = t(text);
       bubble.className = lesson === 1 || lesson === 2 ? 'gallop' : 'steer';

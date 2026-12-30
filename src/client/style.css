@@ -73,6 +73,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: cen
 #map .road { stroke: var(--cream); stroke-width: 9; }
 #map .mud { stroke: #7a4a22; stroke-width: 11; }
 #map .ford { stroke: #4aa3e6; stroke-width: 11; }
+#map .treat { fill: #6fe03c; stroke-width: 6; }
 #map .wind { stroke: #cfe8ff; stroke-width: 7; }
 #map .line { stroke: var(--red); stroke-width: 9; }
 #map .way { fill: var(--yellow); stroke: var(--night); stroke-width: 9; paint-order: stroke; }
@@ -149,6 +150,10 @@ html:not(.touch) .arrow, .reins .arrow { display: none; }
 #gallop.low .danger { stroke: #ff4a3a; }
 /* Close behind another cart, where the oxen tire more slowly. */
 #gallop.sheltered .breath { stroke: #7fe3f5; }
+/* The oxen have just been fed. */
+#gallop.fed .breath { stroke: #b6ff5a; }
+#gallop.fed .rim { stroke: #2c7a1c; }
+#gallop.fed .petals { fill: #58c23a; scale: 1; }
 #gallop.winded .hub { fill: #55486b; }
 #gallop.winded .petals { fill: #75678c; }
 #gallop:active { scale: 0.94; }

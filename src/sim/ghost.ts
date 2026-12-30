@@ -6,15 +6,15 @@ import { TOP_LEVEL } from './rivals.ts';
 import { locate, ROADS, wrapAngle, type Track } from './track.ts';
 
 /** What a ghost on each of the ROADS starts with. Take a new number whenever that road or the letters change: old ghosts would drive through the fields. */
-const VERSIONS = [1, 2] as const;
+const VERSIONS = [1, 2, 3] as const;
 /** Ticks between two marks of the lap. */
 const EVERY = 45;
 /** Metres covered between two marks, at the least and at the most. */
 const STEP = [-1.5, 11.5] as const;
 /** Metres right of the middle of each road. */
-const SIDES = [[-9, 9], [-13.5, 13.5]] as const;
-/** The race a ghost comes from may take this long, in ticks: less is impossible, more is not worth sending. */
-const SHORTEST = 60 * TICK_RATE;
+const SIDES = [[-9, 9], [-13.5, 13.5], [-6.5, 6.5]] as const;
+/** The race a ghost comes from may take this long, in ticks: less is impossible on that road, more is not worth sending. */
+const SHORTEST = [60, 60, 35].map((seconds) => seconds * TICK_RATE);
 const LONGEST = 5 * 60 * TICK_RATE;
 /** Every ghost started from the place of the player, in the back row. */
 const SLOT = 3;
@@ -72,7 +72,7 @@ export class Recorder {
 
   /** The finished lap, or null when it is too slow to keep. */
   ghost(setting: Setting, kind: number, time: number, name = ''): Ghost | null {
-    if (time < SHORTEST || time > LONGEST) return null;
+    if (time < SHORTEST[setting.road] || time > LONGEST) return null;
     return { ...setting, kind, time, name, marks: this.marks.slice(0, Math.ceil(time / EVERY) + 1) };
   }
 }
@@ -180,7 +180,7 @@ export function decodeGhost(letters: string): Ghost | null {
   const end = from + count * 2;
   if (bytes.length !== end + 2 || view.getUint16(end) !== checksum(bytes.subarray(0, end))) return null;
   if (!KINDS[kind] || level < 1 || level > TOP_LEVEL || mud > 1e7) return null;
-  if (time < SHORTEST || time > LONGEST || count !== Math.ceil(time / EVERY) + 1) return null;
+  if (time < SHORTEST[road] || time > LONGEST || count !== Math.ceil(time / EVERY) + 1) return null;
   let metres = progress(track, createCart(track, SLOT));
   const marks = Array.from({ length: count }, (_, i): Mark => {
     if (i) metres += fromByte(bytes[from + i * 2], STEP);

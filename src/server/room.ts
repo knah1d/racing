@@ -32,6 +32,8 @@ const RiderState = schema({
   shoveZ: t.float64(),
   jolt: t.float64(),
   shelter: t.float64(),
+  ate: t.uint16(),
+  chew: t.uint8(),
   called: t.int32(),
   lap: t.uint16(),
   nextCheckpoint: t.uint8(),

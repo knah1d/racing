@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
 import { createCart, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { feedLine } from '../sim/fair.ts';
 import { Heat, progress } from '../sim/heat.ts';
 import { place } from '../sim/autopilot.ts';
 import { firmLine, FORD, onBridge } from '../sim/river.ts';
@@ -123,6 +124,47 @@ test('on the river too a good driver wins the first race, and the best rivals ar
   while (top.heat.finished.size < 4) top.tick(NO_INPUT);
   const rivals = ['kalu', 'jomidar', 'rahim'].map((id) => seconds(top, id));
   assert.ok(Math.abs(Math.min(...rivals) - seconds(top, 'you')) < 8, `${rivals} against ${seconds(top, 'you')}`);
+});
+
+test('at the fair the rivals go for the food, share it out, and stay on the road', (t) => {
+  const { track: fair } = ROADS[2];
+  const fed = [1, 5, TOP_LEVEL].map((level) => {
+    const race = new ComputerRace({ road: 2, level, form: level, mud: 0 });
+    const shoved = new Map<CartState, number>();
+    const eaten = new Map<string, Set<number>>();
+    while (race.heat.finished.size < 3) {
+      race.tick(NO_INPUT);
+      for (const [id, { cart }] of race.riders) {
+        if (id === race.selfId || cart.lap > race.heat.laps) continue;
+        if (cart.ate) eaten.set(id, (eaten.get(id) ?? new Set()).add(cart.ate));
+        if (cart.jolt > 0.05) shoved.set(cart, race.heat.clock);
+        assert.ok(!cart.offRoad || race.heat.clock - (shoved.get(cart) ?? -Infinity) < 3 * TICK_RATE, `${id} left the road on level ${level}`);
+      }
+      assert.ok(race.heat.clock < 200 * TICK_RATE, 'somebody never finished');
+    }
+    const each = [...eaten.values()].map(({ size }) => size);
+    t.diagnostic(`level ${level}: ${each} of ${fair.treats!.length} bundles, first after ${(Math.min(...race.heat.finished.values()) / TICK_RATE).toFixed(1)}s`);
+    assert.equal(each.length, 3, 'everybody gets something');
+    return each.reduce((a, b) => a + b);
+  });
+  assert.ok(fed[2] > fed[0], `${fed}`);
+});
+
+test('at the fair too a good driver wins the first race, and the best rivals are a match', () => {
+  const { track: fair } = ROADS[2];
+  const race = (level: number) => {
+    const heat = new ComputerRace({ road: 2, level, form: 3, mud: 0 });
+    while (heat.heat.finished.size < 4) {
+      const { cart } = heat.self!;
+      heat.tick(autopilot(fair, cart, 'smart', { side: feedLine(fair, place(fair, cart).along, 0, () => true), effort: 1 }));
+      assert.ok(heat.heat.clock < 200 * TICK_RATE, 'never finished');
+    }
+    return heat;
+  };
+  assert.equal(race(1).heat.order()[0], 'you');
+  const top = race(TOP_LEVEL);
+  const rivals = ['kalu', 'jomidar', 'rahim'].map((id) => seconds(top, id));
+  assert.ok(Math.abs(Math.min(...rivals) - seconds(top, 'you')) < 6, `${rivals} against ${seconds(top, 'you')}`);
 });
 
 test('pacing the oxen wins the first race; only trotting does not', () => {

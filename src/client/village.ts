@@ -385,4 +385,8 @@ export interface Places {
   homes: Place[];
   /** Where water laps. */
   shores?: Place[];
+  /** Where something fries in oil. */
+  pans?: Place[];
+  /** Horns that carry the voice of the man on the mike. */
+  horns?: Place[];
 }

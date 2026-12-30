@@ -1,6 +1,7 @@
 // Pure track geometry: no rendering imports, so the game server can share it.
 // World axes match Three.js: y is up, the track lies on the x/z plane.
 
+import type { Treat } from './fair.ts';
 import type { Patch } from './mud.ts';
 
 export interface TrackSample {
@@ -28,6 +29,8 @@ export interface Track {
   mud?: readonly Patch[];
   /** Crosses a river bank, with all that river.ts says about sand, water and wind. */
   bank?: boolean;
+  /** Runs through the fair, where fair.ts has these held out for the oxen. */
+  treats?: readonly Treat[];
 }
 
 export interface TrackPosition {
@@ -52,6 +55,15 @@ const VILLAGE: Point[] = [
 const RIVER: Point[] = [
   [0, -20], [0, 70], [8, 165], [42, 245], [105, 275], [165, 240], [180, 165],
   [158, 85], [172, 0], [190, -85], [158, -155], [95, -175], [38, -150], [6, -90],
+];
+const FAIR: Point[] = [
+  [0, -10], [1.5, 31], [10, 64], [36, 72], [52, 50], [46, 22], [62.5, 3], [90, 14], [98, 44],
+  [116, 62], [139.5, 49.5], [140, 14], [123, -16], [92, -24], [72, -46], [40, -52], [12, -38],
+];
+/** Where on the FAIR food is held out, and from which side. */
+const TREATS: readonly Treat[] = [
+  { along: 62, side: 1 }, { along: 134, side: -1 }, { along: 207, side: 1 }, { along: 283, side: -1 },
+  { along: 355, side: 1 }, { along: 420, side: -1 }, { along: 486, side: 1 },
 ];
 
 function catmullRom(a: number, b: number, c: number, d: number, t: number): number {
@@ -159,4 +171,5 @@ export const track = buildTrack(0, VILLAGE, 0.56, 4.5, 8.5, 1.5);
 export const ROADS: readonly { name: string; trait: string; track: Track }[] = [
   { name: 'গ্রামের রাস্তা', trait: 'বাঁক বেশি, কখনো কাদা', track },
   { name: 'নদীর চর', trait: 'নরম বালি, সাঁকো, হাওয়া', track: { ...buildTrack(1, RIVER, 0.92, 7, 13, 1.5), bank: true } },
+  { name: 'মেলার রাত', trait: 'সরু রাস্তা, কড়া বাঁক, ঘাস', track: { ...buildTrack(2, FAIR, 1, 4, 6, 1.5), treats: TREATS } },
 ];

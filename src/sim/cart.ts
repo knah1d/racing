@@ -117,6 +117,9 @@ export interface CartState {
   jolt: number;
   /** 1 when close behind another cart, where the oxen tire more slowly. */
   shelter: number;
+  /** The last bundle the oxen were given at the fair, counted over all laps; and ticks until the next one is held out there. */
+  ate: number;
+  chew: number;
   /** When the driver called the oxen for the start, by the clock of the race; or one of the two below. */
   called: number;
   /** 0 until the start line is first crossed. */
@@ -152,6 +155,8 @@ export function createCart(track: Track, slot = 0, kind = 0): CartState {
     shoveZ: 0,
     jolt: 0,
     shelter: 0,
+    ate: 0,
+    chew: 0,
     called: SILENT,
     lap: 0,
     nextCheckpoint: 0,

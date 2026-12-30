@@ -8,7 +8,7 @@ import { AWAY, axlePosition, createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, typ
 import { place } from '../sim/autopilot.ts';
 import { haunt, type Ghost, type Setting } from '../sim/ghost.ts';
 import { leap } from '../sim/heat.ts';
-import { pickWeather } from '../sim/mud.ts';
+import { pickWeather, staysDry } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { groundAt } from '../sim/river.ts';
 import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
@@ -18,6 +18,7 @@ import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
+import { createFair } from './fair.ts';
 import { createFinale } from './finale.ts';
 import { createHud, formatGap, formatPlace, formatTime } from './hud.ts';
 import { listenForInput, readInput, usingTouch } from './input.ts';
@@ -120,7 +121,8 @@ function rehearse(road: number) {
   world.follow(start.x, start.z, 0, 0);
   camera.position.set(start.x + 1, 30, start.z);
   camera.lookAt(start.x, 0, start.z);
-  renderer.render(world.scene, camera);
+  // Shadows are drawn by the lamps of the picture before, so where there are others it takes two.
+  for (let i = lands[road]?.night ? 0 : 1; i < 2; i++) renderer.render(world.scene, camera);
 }
 rehearse(0);
 for (const { object } of samples) world.scene.remove(object);
@@ -131,8 +133,7 @@ const models = new Map<string, ReturnType<typeof createCartModel>>();
 const levels = ROADS.map((_, road) => nextLevel(Number(localStorage.getItem(shelf('level', road))) || 1, 2, 4));
 /** The mud of the next race against the computer. Known beforehand, to choose a cart for it; the very first race is dry. */
 let weather = localStorage.getItem('taught') ? pickWeather(Math.random) : 0;
-/** The river bank drinks up all rain. */
-const mudOn = (road: number) => (ROADS[road].track.bank ? 0 : weather);
+const mudOn = (road: number) => (staysDry(ROADS[road].track) ? 0 : weather);
 let race: Prediction = Prediction.waiting(menu.road(), menu.playerKind(), mudOn(menu.road()));
 /** The road now on show. */
 let laid: Track | null = null;
@@ -181,6 +182,7 @@ function lineUp() {
   else if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
   else if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
   else if (race.running && race.track.bank) hud.toast(t('গাঢ় বালি ধরে চলো, ওটাই শক্ত!'));
+  else if (race.running && race.track.treats) hud.toast(t('বাঁশের আগার ঘাস ধরো, গরুর দম বাড়বে!'));
 }
 lineUp();
 
@@ -204,13 +206,18 @@ async function fetchLand(road: number) {
   if (lands[road] || fetching.has(road)) return;
   fetching.add(road);
   try {
-    const land = await createRiver(ROADS[road].track, assets, (share) => {
+    const { track } = ROADS[road];
+    const land = await (track.bank ? createRiver : createFair)(track, assets, (share) => {
       arrived[road] = share;
       menu.setLoading(1 - extra + extra * share);
     });
+    // Under other lamps the carts need other shaders too.
+    const carts = samples.map(({ object }) => object);
+    land.object.add(...carts);
     await renderer.compileAsync(land.object, camera, world.scene);
     lands[road] = land;
     rehearse(road);
+    land.object.remove(...carts);
   } catch (error) {
     console.warn('Could not fetch the road', error);
     // Tried again as long as somebody wants to go there.
@@ -537,7 +544,7 @@ const prizeOf = (current: Prediction, id: string) =>
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, Shown>();
   const { track } = current;
-  const heightAt = lands[track.road]?.heightAt;
+  const { heightAt, night = false } = lands[track.road] ?? {};
   puffing += dt;
   const smoking = puffing > 0.11;
   if (smoking) puffing = 0;
@@ -556,6 +563,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     }
     const prize = prizeOf(current, id);
     const finish = prize === GARLAND ? arrival(current, id) : null;
+    model.light(night);
     model.dress(lookOf(current, id), prize, finish && winnings(current));
     const view: Shown = current.view(rider, t);
     const { along, side } = place(track, view);
@@ -575,7 +583,8 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     dust.kick(view, dt, !!track.mud);
     if (!paused) feelKnock(id, view, id === current.selfId);
   }
-  dust.update(dt, track.bank ? BREEZE : 0);
+  dust.update(dt, track.bank ? BREEZE : 0, night);
+  lands[track.road]?.serve?.([...views.values()], dt);
   return views;
 }
 
@@ -615,7 +624,7 @@ renderer.setAnimationLoop((now: number) => {
     lands[laid.road]?.setMud?.(laid.mud);
   }
   world.show(lands[laid.road]);
-  if (lands[laid.road]) sound.visit(lands[laid.road]!.places, !!laid.bank);
+  if (lands[laid.road]) sound.visit(lands[laid.road]!.places);
   for (const road of [race.track.road, race.latest?.nextRoad ?? 0]) if (!lands[road]) void fetchLand(road);
   if (race.self) {
     // Friends keep racing while one of them reads the menu; the computer waits.

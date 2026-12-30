@@ -132,8 +132,10 @@ export function createDust() {
       smoked[whiff] = 0;
       whiff = (whiff + 1) % WHIFFS;
     },
-    /** `breeze` is how fast the wind carries it all towards +z, in metres per second. */
-    update(dt: number, breeze: number) {
+    /** `breeze` is how fast the wind carries it all towards +z, in metres per second. At `night` there is little light on it. */
+    update(dt: number, breeze: number, night = false) {
+      points.material.color.setScalar(night ? 0.3 : 1);
+      smoke.material.color.setScalar(night ? 0.55 : 1);
       for (let i = 0; i < WHIFFS; i++) {
         smoked[i] = Math.min(LINGER, smoked[i] + dt);
         whiffs[i * 3 + 2] += breeze * dt;

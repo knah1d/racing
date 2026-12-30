@@ -76,11 +76,11 @@ test('whoever drives the wrong way, or is already home, is in nobody\u2019s way'
   }
   const [racing, home] = [onRoad(12, 0, 8), onRoad(13, 0, 8)];
   home.lap = 2;
-  raceTogether([racing, home], 100, 1);
+  raceTogether(track, [racing, home], 100, 1);
   assert.equal(racing.jolt, 0);
   home.lap = 1;
   home.speed = 2;
-  raceTogether([racing, home], 100, 1);
+  raceTogether(track, [racing, home], 100, 1);
   assert.ok(racing.jolt + home.jolt > 0);
 });
 

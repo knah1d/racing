@@ -21,6 +21,12 @@ const RIVER_TIPS = [
   'সাঁকো থেকে পানিতে পড়লে ৩ সেকেন্ড শেষ!',
 ];
 
+const FAIR_TIPS = [
+  'ঘাস ধরলে দম বাড়ে, সোজা রাস্তায় সেই দমে হাট!',
+  'এক আঁটি ঘাস একজনই পায়, আগে গিয়ে ধরো!',
+  'বাঁকে ভেতর দিক ধরে থাকো, পাশ কাটতে দিও না!',
+];
+
 /** What there is to say about the ghost, in place of the usual words; and what the button to send this lap says. */
 export interface Words {
   verdict?: string;
@@ -109,7 +115,7 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       const about = { name: t(names.get(other) ?? ''), gap: formatGap(gap ?? 0) };
       if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
       else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
-      else margin.textContent = t((track.bank ? RIVER_TIPS : TIPS)[tip]);
+      else margin.textContent = t((track.bank ? RIVER_TIPS : track.treats ? FAIR_TIPS : TIPS)[tip]);
 
       // Between two it is a duel.
       if (latest && order.length === 2) verdict.textContent += ` ${digits(`${wins(selfId)}–${wins(other)}`)}`;

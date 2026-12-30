@@ -22,6 +22,9 @@ const LANE = [2.6, 3.4] as const;
 /** Picks the weather for a race. */
 export const pickWeather = (random: () => number): number => (random() < RAINY ? 1 + Math.floor(random() * 1e6) : 0);
 
+/** The river bank drinks up all rain, and nobody holds a fair in it. */
+export const staysDry = ({ bank, treats }: Track) => !!bank || !!treats;
+
 /** The same road with this seed's mud on it. */
 export function withMud(track: Track, seed: number): Track {
   if (!seed) return track.mud ? { ...track, mud: undefined } : track;

@@ -3,7 +3,7 @@
 // connects it to real players.
 import { createCart, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 import { COUNTDOWN, Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
-import { withMud } from '../sim/mud.ts';
+import { staysDry, withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import { ROADS, type Track } from '../sim/track.ts';
 import { cleanLook, prizes } from './attire.ts';
@@ -204,7 +204,7 @@ export class Race {
       rider.lowestGuesses = Math.min(rider.lowestGuesses, rider.guesses);
       if (this.ticks % RETIME_TICKS === 0) this.retime(rider);
     }
-    raceTogether([...this.riders.values()].map((r) => r.cart), this.heat.clock, this.heat.laps);
+    raceTogether(this.track, [...this.riders.values()].map((r) => r.cart), this.heat.clock, this.heat.laps);
     if (this.running) {
       const first = !this.heat.finished.size;
       this.heat.tick(this.riders);
@@ -274,9 +274,9 @@ export class Race {
     return this.over ? (this.heat.order().filter((id) => this.riders.get(id)!.session).at(-1) ?? '') : '';
   }
 
-  /** The mud of the next race. The river bank drinks up all rain. */
+  /** The mud of the next race. */
   private get mudAhead(): number {
-    return ROADS[this.nextRoad].track.bank ? 0 : this.nextMud;
+    return staysDry(ROADS[this.nextRoad].track) ? 0 : this.nextMud;
   }
 
   /** Only the host decides about the next race, and only between races. */

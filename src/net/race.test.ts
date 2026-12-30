@@ -283,7 +283,7 @@ test('the host picks the first road, and whoever came last picks the next one', 
   const bank = ROADS[1].track;
   assert.equal(race.snapshot().picker, 'a');
   race.setRoad('b', 1);
-  for (const wrong of [2, -1, 0.5, '1', null, 'length']) race.setRoad('a', wrong);
+  for (const wrong of [ROADS.length, -1, 0.5, '1', null, 'length']) race.setRoad('a', wrong);
   assert.deepEqual(roads(), [0, 0]);
   race.setRoad('a', 1);
   assert.deepEqual(roads(), [1, 1], 'not at once in the lobby');
@@ -318,8 +318,8 @@ test('the host picks the first road, and whoever came last picks the next one', 
   for (const { cart } of race.riders.values()) assert.ok(locate(track, cart.x, cart.z).distance < track.halfWidth);
 });
 
-test('rain never reaches the river bank, but waits for the village road', () => {
-  const race = new Race(1, 2, () => 5);
+for (const road of [1, 2]) test(`rain waits for the village road: ${ROADS[road].name}`, () => {
+  const race = new Race(road, 2, () => 5);
   race.join('a', 'key-a', 'a');
   race.join('b', 'key-b', 'b');
   assert.deepEqual([race.snapshot().mud, race.snapshot().rain], [0, false]);

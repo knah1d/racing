@@ -2,6 +2,7 @@ import type { PredictedRider, Prediction } from '../net/prediction.ts';
 import { TICK_RATE, type CartState } from '../sim/cart.ts';
 import { timeAt } from '../sim/ghost.ts';
 import { progress } from '../sim/heat.ts';
+import { OVER, REFILL } from '../sim/fair.ts';
 import { FORD, WIND } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { el, usingTouch } from './input.ts';
@@ -69,6 +70,10 @@ export function createHud() {
     const wind = `<g transform="translate(${x + w / 2} ${y + h * 0.27}) rotate(${(-WIND * 180) / Math.PI}) scale(0.8)"><path class="edge" d="${streaks}"/><path class="wind" d="${streaks}"/></g>`;
     map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/>`
       + (track.bank ? `<path class="ford" d="${stretch({ along: FORD.along, length: FORD.half * 1.6 })}"/>${wind}` : `<path class="mud" d="${(track.mud ?? []).map(stretch).join('')}"/>`)
+      + (track.treats ?? []).map(({ along, side }) => {
+        const s = track.samples[Math.round(along / track.spacing)];
+        return `<circle class="treat" r="8" cx="${-(s.x - s.tz * side * OVER) * scale}" cy="${-(s.z + s.tx * side * OVER) * scale}"/>`;
+      }).join('')
       + `${markStart(track, scale, x + w / 2, y + h / 2)}<circle class="ghost" r="8"/>`;
     ghostDot = map.querySelector('.ghost')!;
     dots.clear();
@@ -132,6 +137,7 @@ export function createHud() {
   let toastUntil = 0;
   let laps = 0;
   let winded = false;
+  let ate = 0;
   let label = '';
   const toast = (text: string) => {
     notice.textContent = text;
@@ -171,7 +177,13 @@ export function createHud() {
         if (winded && usingTouch()) navigator.vibrate?.([40, 60, 40]);
       }
 
-      const say = cart.winded ? 'ক্লান্ত' : urging && cart.stamina < LAST_BREATH ? 'ছাড়ো!' : 'হাট!';
+      // For a moment after a bundle of grass.
+      const fed = cart.chew > REFILL - TICK_RATE;
+      gallop.classList.toggle('fed', fed);
+      if (cart.ate > ate && cart.chew && usingTouch()) navigator.vibrate?.(35);
+      ate = cart.ate;
+
+      const say = fed ? 'মজা!' : cart.winded ? 'ক্লান্ত' : urging && cart.stamina < LAST_BREATH ? 'ছাড়ো!' : 'হাট!';
       if (say !== label) gallopLabel.textContent = t((label = say));
 
       if (cart.lap > laps && laps > 0) {

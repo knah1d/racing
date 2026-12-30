@@ -60,7 +60,7 @@ export class ComputerRace extends Prediction {
       rider.previous = { ...rider.cart };
       raceStep(rider.cart, rider.input, clock, this.track, this.heat.laps);
     }
-    raceTogether(carts, clock, this.heat.laps);
+    raceTogether(this.track, carts, clock, this.heat.laps);
     this.heat.tick(this.riders);
     this.recorder.note(this.self!.cart, this.heat.clock);
   }

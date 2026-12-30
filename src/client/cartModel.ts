@@ -7,6 +7,7 @@ import { wrapAngle } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { GARLAND, itemOf } from '../net/attire.ts';
 import { createDriverFactory } from './driver.ts';
+import { createLantern } from './fairground.ts';
 import { createNeckwear, createTrophies, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
 import { ball, bar, bone, model, paintedMaterial, shape, type Vec } from './shapes.ts';
 
@@ -34,6 +35,8 @@ export const trophyOf = (kind: number, draw: number): Trophy => WINNINGS[kind].t
 /** The top of an ox's rump, from the middle of its team; and its mouth, from the bone in its head. */
 const RUMP: Vec = [0.62, 1.4, -1.14];
 const MOUTH = 0.16;
+/** How high the lantern is tied under the end of the planks. */
+const HOOK = 0.98;
 
 /** Speeds in m/s at which the hooves of each recorded gait stay put on the ground. */
 const WALK_PACE = 1.2;
@@ -147,6 +150,7 @@ export function createCartFactory(assets: Assets) {
   shadows(hood);
   const extras: readonly (THREE.Object3D | null)[] = [null, racing, load, hood];
   const bright = mergeGeometries(colored);
+  const lantern = createLantern();
 
   const [from, to] = [new THREE.Vector3(), new THREE.Vector3()];
   /** Hangs a rein between two points, `slack` metres lower in the middle. */
@@ -236,6 +240,12 @@ export function createCartFactory(assets: Assets) {
       tipping.add(flags);
     }
     root.add(team, hinge);
+    const lamp = lantern.clone();
+    lamp.position.set(0, HOOK, -4.95);
+    lamp.visible = false;
+    // Its light stays flat on the road.
+    lamp.getObjectByName('pool')!.position.y = 0.03 - HOOK;
+    hinge.add(lamp);
     if (ghostly) {
       root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -264,6 +274,8 @@ export function createCartFactory(assets: Assets) {
       kind,
       /** Only for a ghost: 0 (gone) .. 1. */
       fade: (strength: number) => (mist.opacity = 0.45 * strength),
+      /** Lights the lantern when it is dark. */
+      light: (night: boolean) => (lamp.visible = night && !ghostly),
       /** Puts on what the driver has chosen, and what the last race left. `won` picks what the cart carries home, if anything. Cheap to call when nothing changes. */
       dress(look: number, prize: number, won: number | null = null) {
         const now = `${look} ${prize} ${won}`;

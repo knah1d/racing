@@ -7,7 +7,7 @@ import { boats, bridge, createBirds, dryingNet, flags, liftNet, melon, WATER } f
 import { card, scatter, wind, type Spot } from './scenery.ts';
 import { bar, model, paintedMaterial, shape } from './shapes.ts';
 import { BAMBOO, createAudience, crowd, haystack, solid, teaStall, tinHome, washing, type Place } from './village.ts';
-import { addStart, FENCE_GAP, middle, ribbon, seeded, type Land } from './world.ts';
+import { addStart, FENCE_GAP, middle, placesBeside, ribbon, seeded, type Land } from './world.ts';
 
 const HAZE = 0xe9b080;
 const towards = (way: number, height: number) => new THREE.Vector3(Math.sin(way) * Math.cos(height), Math.sin(height), Math.cos(way) * Math.cos(height));
@@ -231,11 +231,7 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
   const heightAt = (x: number, z: number) => lie(x, z).y;
   const random = seeded(19);
   const between = (from: number, to: number) => from + random() * (to - from);
-  /** A place beside the road: metres along the lap, and to the right of its middle. */
-  const beside = (along: number, side: number) => {
-    const s = samples[Math.floor((along / length) * n + n) % n];
-    return { x: s.x - s.tz * side, z: s.z + s.tx * side, turn: Math.atan2(Math.sign(side) * s.tz, -Math.sign(side) * s.tx) };
-  };
+  const beside = placesBeside(track);
   /** Outwards from the road to where the water is this deep. */
   const shore = (along: number, way: 1 | -1, deep: number) => {
     let side = clear;

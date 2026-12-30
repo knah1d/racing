@@ -3,6 +3,7 @@
 import { autopilot, place } from './autopilot.ts';
 import { meet } from './bump.ts';
 import { AWAY, SILENT, stepCart, TICK_RATE, type CartInput, type CartState } from './cart.ts';
+import { feed } from './fair.ts';
 import { locate, type Track } from './track.ts';
 
 /** How many laps a race can have. Friends start with the middle one; the computer always races the shortest. */
@@ -51,9 +52,12 @@ export function leap(clock: number): number {
   return off >= 1 ? 0 : LEAP * (1 - 0.6 * off);
 }
 
-/** Lets the carts push each other, after all of them have moved. Whoever is home is out of everybody's way. */
-export function raceTogether(carts: Iterable<CartState>, clock: number, laps: number): void {
-  if (clock >= 0) meet([...carts].filter((cart) => cart.lap <= laps));
+/** Lets the carts push each other and grab what is held out to them, after all of them have moved. Whoever is home is out of everybody's way. */
+export function raceTogether(track: Track, carts: Iterable<CartState>, clock: number, laps: number): void {
+  if (clock < 0) return;
+  const racing = [...carts].filter((cart) => cart.lap <= laps);
+  meet(racing);
+  feed(track, racing);
 }
 
 export class Heat {

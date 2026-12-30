@@ -4,12 +4,13 @@ import type { Place, Places } from './village.ts';
 
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
-const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade'] as const;
-/** Not fetched before somebody goes to the river. */
+const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19, market: 24, night: 12, frying: 13.5 } as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch'] as const;
+/** Not fetched before somebody goes to the river, or to the fair. */
 const RIVER: readonly string[] = ['wind', 'water', 'terns', 'wings', 'splash', 'wade'];
+const FAIR: readonly string[] = ['market', 'night', 'frying', 'fireworks', 'munch'];
 /** Files with several short sounds in a row: how many, and seconds for each. */
-const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35] } as const;
+const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35], fireworks: [4, 2], munch: [3, 1.05] } as const;
 
 type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
@@ -24,6 +25,7 @@ interface Steps {
   lap: number;
   winded: boolean;
   deep: boolean;
+  ate: number;
 }
 
 /** Everything that can be heard. Silent until the player first touches the page, as browsers demand. */
@@ -31,12 +33,13 @@ export function createSound() {
   let on = localStorage.getItem('sound') !== 'off';
   /** What can be heard on the road where the player is. */
   let places: Places = { crowds: [], drums: [], herds: [], homes: [] };
-  /** Whether that is the road by the river. */
+  /** Whether that is the road by the river, or the one through the fair. */
   let river = false;
+  let fair = false;
   const files = new Map<Name, Promise<ArrayBuffer>>();
   let context: AudioContext | null = null;
   const all = [...Object.keys(LOOPS), ...ONCE] as Name[];
-  request(all.filter((name) => !RIVER.includes(name)));
+  request(all.filter((name) => !RIVER.includes(name) && !FAIR.includes(name)));
 
   function request(names: Name[]) {
     for (const name of names) {
@@ -57,10 +60,12 @@ export function createSound() {
   const sounds = new Map<Name, AudioBuffer>();
   const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
-  const wait = { moo: 9, herd: 5, crow: 12, rooster: 20, tern: 3 };
+  const wait = { moo: 9, herd: 5, crow: 12, rooster: 20, tern: 3, bang: 6 };
   let quiet = true;
   /** Where the player is, and which way they look. */
   let ears = { x: 0, z: 0, yaw: 0 };
+  /** The horns on the poles of the fair: what is said on the mike goes in here. */
+  let mike: { into: AudioNode; gain: GainNode; pan: StereoPannerNode } | null = null;
   /** Whoever is speaking now. */
   let voice: { source: AudioBufferSourceNode; loudness: GainNode; ends: number } | null = null;
 
@@ -179,12 +184,32 @@ export function createSound() {
     source.start(now, Math.random() * 2, length);
   }
 
+  function buildHorns(c: AudioContext) {
+    const [low, high] = [c.createBiquadFilter(), c.createBiquadFilter()];
+    [low.type, high.type] = ['highpass', 'lowpass'];
+    [low.frequency.value, high.frequency.value] = [520, 2900];
+    const rasp = c.createWaveShaper();
+    rasp.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 5) * 0.5);
+    const [gain, pan] = [c.createGain(), c.createStereoPanner()];
+    gain.gain.value = 0;
+    low.connect(rasp).connect(high).connect(gain);
+    // Every pole is a little later than the one before.
+    for (const [late, share] of [[0.11, 0.42], [0.23, 0.26], [0.41, 0.13]]) {
+      const [delay, fainter] = [c.createDelay(0.5), c.createGain()];
+      [delay.delayTime.value, fainter.gain.value] = [late, share];
+      high.connect(delay).connect(fainter).connect(gain);
+    }
+    gain.connect(pan).connect(around);
+    return { into: low, gain, pan };
+  }
+
   return {
     /** Goes to another road. Cheap to call when nothing changes. */
-    visit(next: Places, byRiver: boolean) {
+    visit(next: Places) {
       if (next === places) return;
-      [places, river] = [next, byRiver];
+      [places, river, fair] = [next, !!next.shores, !!next.horns];
       if (river && !files.has('wind')) request(RIVER as Name[]);
+      if (fair && !files.has('market')) request(FAIR as Name[]);
     },
     isOn: () => on,
     toggle() {
@@ -249,6 +274,16 @@ export function createSound() {
       source.connect(loudness).connect(side).connect(master);
       source.start(now, Math.max(0, start - 0.03), seconds + 0.1);
       voice = { source, loudness, ends: now + seconds };
+    },
+    /** One line from the file of voices over the loudspeakers: thin, a little broken, and back again from the far end of the fair. */
+    announce(start: number, seconds: number) {
+      const buffer = sounds.get('voices');
+      if (!buffer || !fair || context?.state !== 'running') return;
+      mike ??= buildHorns(context);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(mike.into);
+      source.start(context.currentTime, Math.max(0, start - 0.03), seconds + 0.1);
     },
     /** The stick on the rump of an ox: a dry crack with a thud under it. */
     crack(at: { x: number; z: number }) {
@@ -369,7 +404,16 @@ export function createSound() {
       // The crowd lets a winner finish what they are shouting, and then roars.
       ease(around.gain, joy && voice && voice.ends > context.currentTime ? 0.6 : 1);
       const hushed = 0.5 * Math.min(1, crowd.total / 26);
-      hear('fields', river ? 0 : 0.8 - hushed);
+      hear('fields', river || fair ? 0 : 0.8 - hushed);
+      hear('market', fair ? 0.62 - 0.4 * hushed : 0);
+      hear('night', fair ? 0.16 - 0.2 * hushed : 0);
+      const pans = gather(places.pans ?? [], 6);
+      hear('frying', Math.min(0.55, pans.total * 0.55), pans.pan);
+      if (mike) {
+        const horns = gather(places.horns ?? [], 26);
+        ease(mike.gain.gain, fair ? 0.2 + Math.min(0.55, horns.total * 0.5) : 0, 0.2);
+        ease(mike.pan.pan, horns.pan * 0.7, 0.2);
+      }
       // The wind is loudest in the face, and falls silent behind another cart.
       const against = -Math.cos(self.heading - WIND) * (0.4 + 0.6 * Math.min(1, pace / 8));
       hear('wind', river ? (0.55 + 0.4 * against) * (1 - 0.75 * self.shelter * Math.max(0, against)) * (1 - hushed) : 0);
@@ -379,12 +423,14 @@ export function createSound() {
       for (const id of steps.keys()) if (!all.some(([other]) => other === id)) steps.delete(id);
       for (const [id, cart] of all) {
         let step = steps.get(id);
-        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded, deep: false }));
+        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded, deep: false, ate: cart.ate }));
         const mine = id === selfId;
         const { near, pan, distance } = mine ? { near: 1, pan: 0, distance: 0 } : from(cart, 9);
         const speed = Math.abs(cart.speed);
         if (cart.lap > step.lap && step.lap > 0) play('roar', mine ? 0.9 : 0.5);
         if (cart.winded && !step.winded) moo(0.5 * near, pan);
+        if (cart.ate > step.ate) play('munch', 0.85 * near, pan, between(0.8, 0.95));
+        step.ate = cart.ate;
         step.lap = cart.lap;
         step.winded = cart.winded;
         const wading = cart.on === 'water' && cart.mud > 0.3;
@@ -430,7 +476,8 @@ export function createSound() {
         if (cow) moo(0.55 * cow.near, cow.pan, 0.95);
       }
       if (river && due('tern', 3, 11)) play('terns', between(0.05, 0.15), between(-0.9, 0.9), between(0.92, 1.06));
-      if (!river && due('crow', 9, 26)) play('crow', between(0.06, 0.16), between(-0.8, 0.8), between(0.95, 1.05));
+      if (fair && due('bang', 5, 18)) play('fireworks', between(0.12, 0.3), between(-0.8, 0.8), between(0.9, 1.05));
+      if (!river && !fair && due('crow', 9, 26)) play('crow', between(0.06, 0.16), between(-0.8, 0.8), between(0.95, 1.05));
       if (due('rooster', 18, 45)) {
         const home = pick(places.homes, 24);
         if (home) play('rooster', 0.3 * home.near, home.pan, between(0.95, 1.03));

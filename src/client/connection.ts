@@ -68,7 +68,7 @@ function readSnapshot({ round, running, over, clock, road, nextRoad, picker, mud
       input: { throttle: r.throttle, brake: r.brake, steer: r.steer, urge: r.urge, reset: false },
       cart: {
         kind: r.kind, mud: r.mud,
-        shoveX: r.shoveX, shoveZ: r.shoveZ, jolt: r.jolt, shelter: r.shelter, called: r.called,
+        shoveX: r.shoveX, shoveZ: r.shoveZ, jolt: r.jolt, shelter: r.shelter, ate: r.ate, chew: r.chew, called: r.called,
         x: r.x, z: r.z, heading: r.heading, speed: r.speed, turn: r.turn,
         cartHeading: r.cartHeading, cartSpin: r.cartSpin, tilt: r.tilt,
         stamina: r.stamina, winded: r.winded, offRoad: r.offRoad,
