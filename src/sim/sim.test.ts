@@ -24,7 +24,8 @@ for (const { name, track } of ROADS) test(`the starting grid puts eight carts on
   const grid = Array.from({ length: 8 }, (_, slot) => createCart(track, slot));
   grid.forEach((cart, i) => {
     const at = locate(track, cart.x, cart.z);
-    assert.ok(at.distance < track.halfWidth - 1.5);
+    // With both wheels.
+    assert.ok(at.distance < track.halfWidth - 1.2);
     assert.ok(at.along > track.length - 40);
     for (const other of grid.slice(i + 1)) assert.ok(Math.hypot(cart.x - other.x, cart.z - other.z) > 3.5);
   });

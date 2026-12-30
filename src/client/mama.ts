@@ -25,8 +25,6 @@ export interface Saying<Moment extends string> {
   text: string;
   start: number;
   seconds: number;
-  /** Which one of all his lines this is, when it was never heard before. */
-  found: number;
 }
 
 /** What he pays when he loses a bet, in annas. */
@@ -51,7 +49,6 @@ export function createMama<Moment extends string>(lines: Lines<Moment | Own>, sa
   }
   const names = (list: unknown) => (Array.isArray(list) ? list.filter((name) => typeof name === 'string') : []) as string[];
   const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 ? (n as number) : 0);
-  const total = Object.values<Lines<Any>[Any]>(lines).flat().length;
   const heard = new Set(names(kept.heard));
   let recent = names(kept.recent);
   let day = count(kept.day);
@@ -74,17 +71,15 @@ export function createMama<Moment extends string>(lines: Lines<Moment | Own>, sa
     const choice = any(unheard.length ? unheard : rested.length ? rested : must ? oldest : []);
     if (!choice) return null;
     const { name, line: [text, start, seconds] } = choice;
-    const found = heard.has(name) ? 0 : heard.size + 1;
     heard.add(name);
     recent = [...recent.filter((other) => other !== name), name].slice(-BEFORE_AGAIN);
     if (moment === 'betNoWin') onTheMike = choice.i === lines.betNoWin.length - 1;
     keep();
-    return { moment, text, start, seconds, found };
+    return { moment, text, start, seconds };
   }
 
   return {
     say,
-    total,
     bet: () => bet,
     /** For somebody who opens the game. `today` counts days. */
     greet(today: number): Saying<Any> | null {

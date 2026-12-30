@@ -320,7 +320,6 @@ const ENGLISH: Record<string, string> = {
   'তোমারে দেখতে দেখতে আমার চা ঠান্ডা হইয়া গেল!': 'My tea went cold watching you!',
   'মামা: আছে': 'Mama: on',
   'মামা: চুপ': 'Mama: hushed',
-  'নতুন খোঁচা! {n}/{all}': 'New one! {n}/{all}',
 };
 
 export type Language = 'bn' | 'en';

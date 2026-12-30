@@ -69,11 +69,11 @@ test('he eats the mike only if he offered to', () => {
 
 test('new lines come first, and none comes back soon', () => {
   const { mama, kept } = meet();
-  assert.deepEqual(LINES.bump.map(() => mama.say('bump')?.found), LINES.bump.map((_, i) => i + 1));
+  assert.deepEqual(LINES.bump.map(() => mama.say('bump')?.text).sort(), LINES.bump.map(([text]) => text).sort());
   assert.equal(mama.say('bump'), null);
   assert.equal(meet(kept.text).mama.say('bump'), null, 'also after coming back');
   for (const moment of ['rare', 'pass', 'tired', 'win', 'lose', 'betLast', 'lastHome', 'paid', 'streak', 'hair', 'back', 'kind'] as const) for (let i = 0; i < 5; i++) mama.say(moment);
-  assert.equal(mama.say('bump')?.found, 0);
+  assert.ok(mama.say('bump'));
 });
 
 test('whatever is stored, he can still talk', () => {

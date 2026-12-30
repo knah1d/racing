@@ -171,5 +171,5 @@ export const track = buildTrack(0, VILLAGE, 0.56, 4.5, 8.5, 1.5);
 export const ROADS: readonly { name: string; trait: string; track: Track }[] = [
   { name: 'গ্রামের রাস্তা', trait: 'বাঁক বেশি, কখনো কাদা', track },
   { name: 'নদীর চর', trait: 'নরম বালি, সাঁকো, হাওয়া', track: { ...buildTrack(1, RIVER, 0.92, 7, 13, 1.5), bank: true } },
-  { name: 'মেলার রাত', trait: 'সরু রাস্তা, কড়া বাঁক, ঘাস', track: { ...buildTrack(2, FAIR, 1, 4, 6, 1.5), treats: TREATS } },
+  { name: 'মেলার রাত', trait: 'সরু রাস্তা, কড়া বাঁক, ঘাস', track: { ...buildTrack(2, FAIR, 1, 3.5, 5.5, 1.5), treats: TREATS } },
 ];

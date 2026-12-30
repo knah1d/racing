@@ -35,6 +35,8 @@ export const CHARACTERS: readonly Character[] = [
 const EFFORT = [0.6, 0.915] as const;
 /** Two carts side by side need this much room, in metres. */
 const CART_WIDTH = 2.7;
+/** Behind a cart that stands still they keep this pace, in m/s: oxen that stand cannot turn to go round it. */
+const CREEP = 1.2;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
@@ -64,7 +66,7 @@ export class Rival {
     const { side, behind } = this.steerClear(track, cart, others);
     const input = autopilot(track, cart, 'smart', { side, effort: this.effort, gallop: this.galloping });
     // No way round: keep to the pace of the one in front until there is one.
-    if (behind === null || cart.speed < behind) return input;
+    if (behind === null || cart.speed < Math.max(behind, CREEP)) return input;
     return { ...input, urge: false, throttle: 0, brake: Math.max(input.brake, cart.speed > behind + 1.5 ? 0.35 : 0) };
   }
 

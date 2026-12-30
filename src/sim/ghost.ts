@@ -6,7 +6,7 @@ import { TOP_LEVEL } from './rivals.ts';
 import { locate, ROADS, wrapAngle, type Track } from './track.ts';
 
 /** What a ghost on each of the ROADS starts with. Take a new number whenever that road or the letters change: old ghosts would drive through the fields. */
-const VERSIONS = [1, 2, 3] as const;
+const VERSIONS = [1, 2, 4] as const;
 /** Ticks between two marks of the lap. */
 const EVERY = 45;
 /** Metres covered between two marks, at the least and at the most. */

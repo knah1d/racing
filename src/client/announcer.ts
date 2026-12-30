@@ -34,7 +34,7 @@ const reading = (text: string) => 1.4 + text.length * 0.055;
 
 export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: ReturnType<typeof createVoices>) {
   const mama = createMama(lines as unknown as Lines<Moment>, localStorage.getItem('mama'), (text) => localStorage.setItem('mama', text));
-  const [box, words, badge] = [el('mama'), el('mama-says'), el('mama-new')];
+  const [box, words] = [el('mama'), el('mama-says')];
   let on = localStorage.getItem('teasing') !== 'off';
   if (on) sound.hire();
   let time = 0;
@@ -183,13 +183,11 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       waiting.shift();
       const saying = first.saying();
       if (!saying) return;
-      const { text, start, seconds, found } = saying;
+      const { text, start, seconds } = saying;
       const length = seconds || reading(text);
       if (seconds) sound.announce(start, seconds);
       voices.wait(length);
       words.textContent = t(text);
-      badge.hidden = !found;
-      badge.textContent = t('নতুন খোঁচা! {n}/{all}', { n: found, all: mama.total });
       until = time + length + 0.5;
       next = until + (counting ? STARTING : PEACE[0] + Math.random() * (PEACE[1] - PEACE[0]));
       box.hidden = false;
