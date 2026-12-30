@@ -30,7 +30,7 @@ export function createMenu(toast: (text: string) => void, on: {
   const [status, list, invite, restart, reset, home, turn, record, loading] =
     ['status', 'riders', 'invite', 'restart', 'reset', 'home', 'turn', 'record', 'loading'].map((id) => el(id));
   const [play, computer] = [el<HTMLButtonElement>('play'), el<HTMLButtonElement>('computer')];
-  const [modes, room, actions, extras, level] = [el('modes'), el('room'), el('actions'), el('extras'), el('level')];
+  const [title, modes, room, actions, extras, level] = [el('title'), el('modes'), el('room'), el('actions'), el('extras'), el('level')];
   const seatButtons = [...document.querySelectorAll<HTMLButtonElement>('#seats button')];
   seatButtons.forEach((button, i) => (button.textContent = digits(SEATS[i])));
   const name = el<HTMLInputElement>('name');
@@ -53,7 +53,7 @@ export function createMenu(toast: (text: string) => void, on: {
     shown = '';
     started = false;
     document.documentElement.classList.toggle('friends', mode === 'friends');
-    modes.hidden = mode !== 'home';
+    title.hidden = modes.hidden = mode !== 'home';
     room.hidden = actions.hidden = mode === 'home';
     restart.hidden = mode !== 'computer';
     invite.hidden = true;
@@ -143,7 +143,7 @@ export function createMenu(toast: (text: string) => void, on: {
     });
     label();
   };
-  addSwitch('steering', () => t(usingArrows() ? 'তীর' : 'লাগাম'), () => setArrows(!usingArrows()));
+  addSwitch('steering', () => t(usingArrows() ? 'স্টিয়ারিং: তীর' : 'স্টিয়ারিং: লাগাম'), () => setArrows(!usingArrows()));
   // Written in the language it leads to.
   addSwitch('language', () => (language === 'bn' ? 'English' : 'বাংলা'), switchLanguage);
 

@@ -61,9 +61,9 @@ await document.fonts.load('700 74px Atma', t('গরুর গাড়ি দ�
 const world = createWorld(track, assets);
 const quality = createQuality(renderer, world.setShadows);
 const sound = createSound(world.places);
-menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ আছে' : 'শব্দ নেই'), sound.toggle);
+menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ: আছে' : 'শব্দ: নেই'), sound.toggle);
 let helping = localStorage.getItem('help') !== 'off';
-menu.addSwitch('steady', () => t(helping ? 'সাহায্য আছে' : 'সাহায্য নেই'), () => {
+menu.addSwitch('steady', () => t(helping ? 'সাহায্য: আছে' : 'সাহায্য: নেই'), () => {
   helping = !helping;
   localStorage.setItem('help', helping ? 'on' : 'off');
 });
@@ -246,7 +246,7 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   // From the front the cart stands in the half of the picture that the signs leave free.
   const wide = camera.aspect > 1;
-  const aside = front * (wide ? 2.1 : 0);
+  const aside = front * (wide ? 2.45 : 0);
   const reach = mix(5, 0, front);
   const x = view.x - Math.sin(view.cartHeading) * 1.1 * front;
   const z = view.z - Math.cos(view.cartHeading) * 1.1 * front;
