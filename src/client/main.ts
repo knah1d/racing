@@ -334,13 +334,14 @@ function showArrival(current: Prediction, view: CartState, finish: number) {
   filmed = true;
   // Not to somebody who comes back to a race they had finished before.
   if (current.heat.clock - finish > 2 * TICK_RATE) return;
-  // Whoever was faster walks ahead, where the camera will be.
+  const best = hasWon(current);
   const room = (way: number) => {
     const [x, z] = [view.x + Math.sin(view.heading + way * 0.25) * 6, view.z + Math.cos(view.heading + way * 0.25) * 6];
     return Math.min(...[...current.riders].filter(([id]) => id !== current.selfId).map(([, { cart }]) => awayFrom(cart, x, z)));
   };
-  sweep = room(1) >= room(-1) ? 1 : -1;
-  if (!hasWon(current)) {
+  // The prize shows best from one side. But whoever was faster walks ahead, where the camera will be.
+  sweep = (best && room(1) > 4) || room(1) >= room(-1) ? 1 : -1;
+  if (!best) {
     const place = `${formatPlace(current.heat.order().indexOf(current.selfId) + 1)}!`;
     // A place among the others says nothing about the friend's ghost.
     return finale.begin(current.ghost && current.ghost === challenge ? '' : place, '', view);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
-import { NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
-import { progress } from '../sim/heat.ts';
+import { createCart, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { Heat, progress } from '../sim/heat.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { track } from '../sim/track.ts';
 import { GARLAND, POT, prizeNow, prizes } from './attire.ts';
@@ -110,6 +110,21 @@ test('places follow the distance driven, and then the order of finishing', () =>
   });
   const [first, second] = race.heat.order();
   assert.equal(race.heat.gap(first, second), race.heat.finished.get(second)! - race.heat.finished.get(first)!);
+});
+
+test('two who cross the line in the same tick keep their places, however fast they walk on', () => {
+  const [{ x, z, tx, tz }] = track.samples;
+  const carts = new Map(['a', 'b'].map((id) => [id, { cart: { ...createCart(track), lap: 2, nextCheckpoint: 1 } }]));
+  const past = (id: string, metres: number) => Object.assign(carts.get(id)!.cart, { x: x + tx * metres, z: z + tz * metres });
+  const heat = new Heat(track, carts, 1);
+  past('a', 0.1);
+  past('b', 0.2);
+  heat.tick(carts);
+  assert.deepEqual(heat.order(), ['b', 'a']);
+  past('a', 3);
+  heat.tick(carts);
+  assert.deepEqual(heat.order(), ['b', 'a']);
+  assert.ok(heat.finished.get('b')! < heat.finished.get('a')!, 'the times alone tell everybody who was first');
 });
 
 test('the gap on the road is the time until the cart behind reaches the same spot', () => {

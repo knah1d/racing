@@ -86,7 +86,10 @@ export class Heat {
   tick(carts: Carts): void {
     this.clock++;
     this.measure(carts);
-    for (const [id, { cart }] of carts) if (cart.lap > this.laps && !this.finished.has(id)) this.finished.set(id, this.clock);
+    // Nobody shares a time: of two in the same tick, whoever is further over the line was first.
+    for (const id of this.order()) {
+      if (carts.get(id)!.cart.lap > this.laps && !this.finished.has(id)) this.finished.set(id, Math.max(this.clock, 1 + Math.max(...this.finished.values())));
+    }
   }
 
   /** Takes over what the server knows for certain. */
