@@ -48,7 +48,7 @@ export function createMenu(toast: (text: string) => void, on: {
   const seatButtons = numbered('seats', SEATS, on.seats);
   const lapButtons = numbered('laps', LAPS, on.laps);
   const name = el<HTMLInputElement>('name');
-  const carts = el('carts');
+  const [carts, dress] = [el('carts'), el('dress')];
   let kind = Number(localStorage.getItem('cart'));
   if (!KINDS[kind]) kind = 0;
   const upright = matchMedia('(orientation: portrait)');
@@ -224,8 +224,8 @@ export function createMenu(toast: (text: string) => void, on: {
     /** Shows who is here, and in a room of friends how far along everybody is. */
     showRace({ riders, names: now, latest, running, selfId, heat, ghost }: Prediction, news: string) {
       reset.hidden = !running;
-      // In the middle of a race there is no changing carts.
-      carts.hidden = running && !latest?.over && !heat.finished.has(selfId);
+      // In the middle of a race there is no changing carts or clothes.
+      carts.hidden = dress.hidden = running && !latest?.over && !heat.finished.has(selfId);
       if (latest) {
         const present = [...latest.riders.values()].filter((r) => r.session).length;
         const mine = latest.host === selfId && (!running || latest.over);
@@ -243,7 +243,8 @@ export function createMenu(toast: (text: string) => void, on: {
       const sorted = [...riders].sort(([, a], [, b]) => a.slot - b.slot);
       const drivers = sorted.map(([id, { slot, cart }]) => {
         const rider = latest?.riders.get(id);
-        const note = rider && !rider.session ? t('কম্পিউটার চালাচ্ছে') : t(KINDS[cart.kind].name);
+        const wins = rider?.wins ? `${t('{n} জয়', { n: rider.wins })} · ` : '';
+        const note = wins + t(rider && !rider.session ? 'কম্পিউটার চালাচ্ছে' : KINDS[cart.kind].name);
         return { name: `${t(now.get(id)!)}${rider?.ready ? ' ✓' : ''}`, note, paint: cssPaint(slot) };
       });
       if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });

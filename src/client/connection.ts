@@ -8,6 +8,7 @@ export interface Connection {
   setSeats(seats: number): void;
   setLaps(laps: number): void;
   setKind(kind: number): void;
+  setLook(look: number): void;
   setName(name: string): void;
   leave(): void;
 }
@@ -60,6 +61,9 @@ function readSnapshot({ round, running, over, clock, mud, laps, nextLaps, rain, 
       name: r.name,
       ready: r.ready,
       finish: r.finish,
+      look: r.look,
+      prize: r.prize,
+      wins: r.wins,
       input: { throttle: r.throttle, brake: r.brake, steer: r.steer, urge: r.urge, reset: false },
       cart: {
         kind: r.kind, mud: r.mud,
@@ -78,7 +82,7 @@ function readSnapshot({ round, running, over, clock, mud, laps, nextLaps, rain, 
 export async function connect(
   code: string,
   /** `seats` only counts for whoever opens the room. */
-  player: { name: string; seats: number; kind: number },
+  player: { name: string; seats: number; kind: number; look: number },
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {
@@ -107,6 +111,7 @@ export async function connect(
     setSeats: (seats) => open && room.send('seats', seats),
     setLaps: (laps) => open && room.send('laps', laps),
     setName: (name) => open && room.send('name', name),
+    setLook: (look) => open && room.send('look', look),
     setKind: (kind) => open && room.send('kind', kind),
     leave() {
       open = false;

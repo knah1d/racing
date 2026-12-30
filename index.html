@@ -110,6 +110,7 @@
         <button id="reset" type="button" class="tin" data-t>রাস্তায় ফেরো</button>
         <button id="home" type="button" class="tin" data-t>বাড়ি</button>
       </div>
+      <button id="dress" type="button" class="tin" hidden><span data-t>সাজ</span> <b id="owned"></b></button>
       <div id="side">
         <div id="carts" hidden>
           <button id="cart-before" type="button" aria-label="◀"></button>
@@ -138,6 +139,24 @@
         <button id="again" type="button" class="tin main" data-t>আবার!</button>
       </div>
     </section>
+
+    <!-- What the race paid, under your own cart. Only while the results show. -->
+    <div id="wages">
+      <p id="purse"><b id="earned"></b><span id="coins" class="coins"></span></p>
+      <button id="choose" type="button" class="tin main" data-t hidden>ষোলো আনা! একটা বেছে নাও</button>
+    </div>
+
+    <dialog id="closet" aria-labelledby="closet-title">
+      <h2 id="closet-title"></h2>
+      <p id="tabs"></p>
+      <p id="wares"></p>
+      <p id="ware" role="status"></p>
+      <p id="savings" class="coins"></p>
+      <div>
+        <button id="later" type="button" class="tin"></button>
+        <button id="done" type="button" class="tin main"></button>
+      </div>
+    </dialog>
 
     <section id="turn" hidden>
       <div class="phone" aria-hidden="true"></div>

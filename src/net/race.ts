@@ -6,6 +6,7 @@ import { COUNTDOWN, Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
+import { cleanLook, prizes } from './attire.ts';
 import { CLOSING, SEATS, unpackInput, type Snapshot } from './protocol.ts';
 
 /** How long to assume a silent rider still holds the same keys. */
@@ -32,6 +33,8 @@ interface Rider {
   standIn: Rival | null;
   /** The cart they chose for the next race. */
   kind: number;
+  look: number;
+  prize: number;
   cart: CartState;
   /** Inputs received but not yet simulated. */
   queue: CartInput[];
@@ -78,6 +81,8 @@ export class Race {
   /** What the host has chosen for the race after this one. */
   private nextLaps: number = LAPS[1];
   private ticks = 0;
+  /** Races won, by the key of the player, so that coming back does not lose them. */
+  private readonly wins = new Map<string, number>();
 
   /** `weather` gives the mud seed for each new race. */
   constructor(track: Track, seats: number = SEATS[0], weather: () => number = () => 0) {
@@ -89,7 +94,7 @@ export class Race {
   }
 
   /** Gives a connection a cart. Returns false when the room is full. */
-  join(session: string, key = '', name = '', kind: unknown = 0): boolean {
+  join(session: string, key = '', name = '', kind: unknown = 0, look: unknown = 0): boolean {
     const riders = [...this.riders.values()];
     const own = key ? riders.find((r) => r.key === key) : undefined;
     // Between races a newcomer sends everyone to the start line, unless it is somebody coming back.
@@ -99,14 +104,16 @@ export class Race {
     if (seat) {
       Object.assign(seat, { session, key, name: name || seat.name, ready: false }, freshLink());
       this.setKind(session, kind);
+      this.setLook(session, look);
       return true;
     }
     if (this.riders.size >= this.seats) return false;
     const taken = new Set([...this.riders.values()].map((r) => r.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    this.riders.set(session, { slot, session, key, name, ready: false, kind: 0, cart: createCart(this.track, slot), ...freshLink() });
+    this.riders.set(session, { slot, session, key, name, ready: false, kind: 0, look: 0, prize: 0, cart: createCart(this.track, slot), ...freshLink() });
     this.setKind(session, kind);
+    this.setLook(session, look);
     return true;
   }
 
@@ -135,6 +142,11 @@ export class Race {
     if (!id || !rider || typeof kind !== 'number' || !KINDS[kind]) return;
     rider.kind = kind;
     if (!this.running || this.heat.finished.has(id)) rider.cart.kind = rider.kind;
+  }
+
+  setLook(session: string, look: unknown): void {
+    const rider = this.find(session)?.[1];
+    if (rider) rider.look = cleanLook(look);
   }
 
   /** Not to fewer than are here. */
@@ -179,7 +191,9 @@ export class Race {
     }
     raceTogether([...this.riders.values()].map((r) => r.cart), this.heat.clock, this.heat.laps);
     if (this.running) {
+      const first = !this.heat.finished.size;
       this.heat.tick(this.riders);
+      if (first && this.heat.finished.size) this.countWin(this.heat.order()[0]);
       this.over ||= this.isOver();
     }
     if (!this.running || this.over) this.gather();
@@ -189,7 +203,9 @@ export class Race {
   start(clock = -COUNTDOWN): void {
     // The last one home starts at the front next time.
     const places = this.running ? this.heat.order().reverse() : [];
+    const won = this.running ? prizes(this.heat) : new Map<string, number>();
     this.reset(places);
+    for (const [id, rider] of this.riders) rider.prize = won.get(id) ?? 0;
     this.nextMud = this.weather();
     this.running = true;
     this.heat.clock = clock;
@@ -217,6 +233,9 @@ export class Race {
         name: r.name,
         ready: r.ready,
         finish: this.heat.finished.get(id) ?? 0,
+        look: r.look,
+        prize: r.prize,
+        wins: this.wins.get(r.key || id) ?? 0,
       }])),
     };
   }
@@ -237,6 +256,12 @@ export class Race {
 
   private find(session: string): [string, Rider] | undefined {
     return [...this.riders].find(([, r]) => r.session === session);
+  }
+
+  /** Not when the computer drove it home for somebody who had left. */
+  private countWin(id: string): void {
+    const { key, session } = this.riders.get(id)!;
+    if (session) this.wins.set(key || id, (this.wins.get(key || id) ?? 0) + 1);
   }
 
   private lineUp(): void {

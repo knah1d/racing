@@ -4,8 +4,10 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { TUNING, type CartState } from '../sim/cart.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
-import { bone, createDriverFactory } from './driver.ts';
-import { ball, bar, model, paintedMaterial, shape, type Vec } from './shapes.ts';
+import { itemOf } from '../net/attire.ts';
+import { createDriverFactory } from './driver.ts';
+import { createBells, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
+import { ball, bar, bone, model, paintedMaterial, shape, type Vec } from './shapes.ts';
 
 const WHEEL_RADIUS = 0.78;
 const WHEEL_SIDE = 0.95;
@@ -41,8 +43,16 @@ export function createCartFactory(assets: Assets) {
   );
   models.ox.scene.rotation.y = -Math.PI / 2;
   shadows(models.ox.scene);
+  models.ox.scene.updateMatrixWorld(true);
+  models.ox.scene.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh) splitHorns(o);
+  });
+  const horns = paintHorns();
+  const NECK = 'DEF-spine010';
+  const bells = createBells(bone(models.ox.scene, NECK));
 
   shadows(models.cart.scene);
+  const wheelFinery = createWheelFinery(WHEEL_RADIUS);
   const [bed, yoke, wheel] = ['bed', 'yoke', 'wheel'].map((name) => models.cart.scene.getObjectByName(name)!);
 
   const createDriver = createDriverFactory(assets);
@@ -132,7 +142,7 @@ export function createCartFactory(assets: Assets) {
     const oxen = coats.map((coat, i) => {
       const body = clone(models.ox.scene);
       body.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.material = coat;
+        if (o instanceof THREE.Mesh) o.material = [coat, horns[0]];
       });
       const group = new THREE.Group();
       group.add(body);
@@ -154,7 +164,7 @@ export function createCartFactory(assets: Assets) {
       const tail = bone(body, 'DEF-tail_');
       const muzzle = bone(body, 'DEF-spine012');
       // `kick` is 1 when the stick has just landed on this one, and fades.
-      return { group, mixer, idle, walk, trot, neck, tail: { joint: tail, raised: tail.quaternion.clone() }, muzzle, kick: 0 };
+      return { body, coat, bell: null as THREE.Mesh | null, group, mixer, idle, walk, trot, neck, tail: { joint: tail, raised: tail.quaternion.clone() }, muzzle, kick: 0 };
     });
     team.add(yoke.clone(), ropes.clone());
 
@@ -199,6 +209,8 @@ export function createCartFactory(assets: Assets) {
       });
     }
 
+    const tied: (THREE.Mesh | null)[] = [null, null];
+    let dressed = '';
     let spin = 0;
     let beat = 0;
     let droop = 0;
@@ -210,6 +222,26 @@ export function createCartFactory(assets: Assets) {
       kind,
       /** Only for a ghost: 0 (gone) .. 1. */
       fade: (strength: number) => (mist.opacity = 0.45 * strength),
+      /** Puts on what the driver has chosen, and what the last race left. Cheap to call when nothing changes. */
+      dress(look: number, prize: number) {
+        const now = `${look} ${prize}`;
+        if (now === dressed) return;
+        dressed = now;
+        for (const ox of oxen) {
+          ox.body.traverse((o) => {
+            if (o instanceof THREE.SkinnedMesh) o.material = [ox.coat, horns[itemOf(look, 'horns')]];
+          });
+          ox.bell?.removeFromParent();
+          ox.bell = bells[itemOf(look, 'bells')]?.clone() ?? null;
+          if (ox.bell) ox.neck[1].joint.add(ox.bell);
+        }
+        wheels.forEach((w, i) => {
+          tied[i]?.removeFromParent();
+          tied[i] = wheelFinery[itemOf(look, 'wheels')]?.clone() ?? null;
+          if (tied[i]) w.add(tied[i]!);
+        });
+        driver.dress(look, prize);
+      },
       /** Where the smoke of the driver's biri rises. */
       ember: driver.ember,
       /** Above the driver's head. */

@@ -11,6 +11,9 @@ const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], bells: [3, 1.15] } as const;
 type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
 
+/** How often a hoof beat rings the bells, how loud and how high: with nothing round the neck, and with each of the things to buy. */
+const BELLS = [[0.16, 0.13, 1], [0.28, 0.34, 0.72], [0.5, 0.2, 1.5], [0.34, 0.24, 1.1], [0.45, 0.14, 2.1]] as const;
+
 const WHEEL_TURN = 4.9;
 const HEARING = 45;
 const between = (from: number, to: number) => from + Math.random() * (to - from);
@@ -183,6 +186,27 @@ export function createSound(places: Places) {
       skin.stop(now + length);
       if (last) play('roar', 0.5);
     },
+    /** Coins dropping into the purse, one after the other. */
+    coins(count: number) {
+      if (context?.state !== 'running') return;
+      for (let i = 0; i < count; i++) {
+        const at = context.currentTime + 0.1 + i * 0.09;
+        // Two tones that do not fit together sound like metal.
+        for (const [pitch, gain] of [[2350 + i * 70, 0.14], [3730 + i * 110, 0.08]]) {
+          const ring = context.createOscillator();
+          ring.frequency.value = pitch;
+          const fade = context.createGain();
+          fade.gain.setValueAtTime(0.0001, at);
+          fade.gain.exponentialRampToValueAtTime(gain, at + 0.004);
+          fade.gain.exponentialRampToValueAtTime(0.0001, at + 0.32);
+          ring.connect(fade).connect(master);
+          ring.start(at);
+          ring.stop(at + 0.34);
+        }
+      }
+    },
+    /** People are glad about something new. */
+    applaud: () => context?.state === 'running' && play('roar', 0.9),
     /** Plays one line from the file of voices. `who` is the cart it comes from; null for the player's own driver. */
     speak(start: number, seconds: number, who: { x: number; z: number } | null) {
       const buffer = sounds.get('voices');
@@ -274,8 +298,8 @@ export function createSound(places: Places) {
       play('creaks', 0.7 * loud, pan, between(0.8, 1.1));
       if (force > 0.45 && Math.random() < 0.4) moo(0.5 * near, pan, 1.1);
     },
-    /** Call once per frame. `resting` means the menu is open. */
-    update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number) {
+    /** Call once per frame. `resting` means the menu is open. `necks` says what hangs round the necks of somebody's oxen. */
+    update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number, necks: (id: string) => number) {
       if (!context || context.state !== 'running') return;
       if (quiet !== resting) {
         quiet = resting;
@@ -338,7 +362,8 @@ export function createSound(places: Places) {
           const weight = 0.1 + 0.2 * Math.min(1, speed / 12);
           play('hooves', weight * near * between(0.6, 1), pan + between(-0.15, 0.15), between(0.55, 0.75));
           if (muddy) squelch(0.4 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.12, 0.2));
-          if (Math.random() < 0.16) play('bells', 0.13 * near * between(0.5, 1), pan, between(0.96, 1.05));
+          const [often, loud, pitch] = BELLS[necks(id)] ?? BELLS[0];
+          if (Math.random() < often) play('bells', loud * near * between(0.5, 1), pan, pitch * between(0.96, 1.05));
         }
         if (step.wheel >= 0.5) {
           step.wheel %= 0.5;

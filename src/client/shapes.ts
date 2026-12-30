@@ -65,3 +65,13 @@ export function model(parts: THREE.BufferGeometry[]): THREE.Mesh {
   mesh.castShadow = true;
   return mesh;
 }
+
+/** The first part of a model whose name starts like this. */
+export function bone(root: THREE.Object3D, start: string): THREE.Object3D {
+  let found: THREE.Object3D | undefined;
+  root.traverse((o) => {
+    if (!found && o.name.startsWith(start)) found = o;
+  });
+  if (!found) throw new Error(`The model has no bone ${start}`);
+  return found;
+}

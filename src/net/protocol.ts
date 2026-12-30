@@ -31,6 +31,11 @@ export interface RiderSnapshot {
   ready: boolean;
   /** When this rider finished, by the race clock; 0 before that. */
   finish: number;
+  /** What they have chosen to wear, and what the last race left them with. */
+  look: number;
+  prize: number;
+  /** Races won in this room. */
+  wins: number;
 }
 
 export interface Snapshot {

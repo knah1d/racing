@@ -5,6 +5,7 @@ import { NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart
 import { progress } from '../sim/heat.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { track } from '../sim/track.ts';
+import { GARLAND, POT, prizeNow, prizes } from './attire.ts';
 import { ComputerRace, nextLevel } from './computerRace.ts';
 
 const GO: CartInput = { ...NO_INPUT, throttle: 1, urge: true };
@@ -124,4 +125,16 @@ test('winning raises the level, coming last lowers it, within limits', () => {
   assert.deepEqual([1, 2, 3, 4].map((place) => nextLevel(5, place, 4)), [6, 5, 5, 4]);
   assert.equal(nextLevel(TOP_LEVEL, 1, 4), TOP_LEVEL);
   assert.equal(nextLevel(1, 4, 4), 1);
+});
+
+test('the flowers go to the winner at the finish line; the pot stays on until the next race', () => {
+  const race = run(1, (cart) => autopilot(cart));
+  const order = race.heat.order();
+  assert.deepEqual([...prizes(race.heat)], [[order[0], GARLAND], [order.at(-1)!, POT]]);
+  const next = new ComputerRace(track, { level: 1, form: 2, mud: 0 });
+  assert.equal(prizes(next.heat).size, 0, 'a race nobody has finished leaves nothing');
+  assert.equal(prizeNow(next.heat, order[0], GARLAND), GARLAND);
+  assert.equal(prizeNow(race.heat, order[0], POT), GARLAND);
+  assert.equal(prizeNow(race.heat, order[1], GARLAND), 0);
+  assert.equal(prizeNow(race.heat, order[2], POT), POT);
 });

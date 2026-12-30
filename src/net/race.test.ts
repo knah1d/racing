@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE } from '../sim/cart.ts';
 import { track } from '../sim/track.ts';
+import { GARLAND, POT } from './attire.ts';
 import { Prediction } from './prediction.ts';
 import { cleanName, CLOSING, packInput } from './protocol.ts';
 import { PATIENCE, Race } from './race.ts';
@@ -258,4 +259,33 @@ test('friends know the weather before they choose a cart, and get both in the ne
   race.start();
   assert.deepEqual([race.snapshot().mud, race.snapshot().rain], [5, false]);
   assert.deepEqual(new Set(kinds()), new Set([1, 3]));
+});
+
+test('the winner starts the next race in flowers, the last one in a pot, and wins are kept through a lost connection', () => {
+  const { race, ready, until, wait } = room(2, 'a', 'b');
+  const seen = (name: string) => [...race.snapshot().riders.values()].find((r) => r.name === name)!;
+  ready('a', 'b');
+  until('started', () => race.running);
+  assert.deepEqual([seen('a').prize, seen('b').prize], [0, 0]);
+  // Only a drives; b stays at the line until the time is up.
+  until('over', () => race.over, ['a']);
+  assert.deepEqual([seen('a').wins, seen('b').wins], [1, 0]);
+  ready('a', 'b');
+  wait(1);
+  assert.deepEqual([seen('a').prize, seen('b').prize], [GARLAND, POT]);
+  race.leave('a');
+  assert.ok(race.join('a-again', 'key-a', 'a'));
+  assert.equal(seen('a').wins, 1);
+  assert.equal(seen('a').prize, GARLAND);
+});
+
+test('a room passes on what everybody wears, but nothing that cannot be drawn', () => {
+  const { race } = room(2, 'a');
+  race.join('b', 'key-b', 'b', 0, 3);
+  const looks = () => [...race.snapshot().riders.values()].map((r) => r.look);
+  assert.deepEqual(looks(), [0, 3]);
+  race.setLook('a', 9);
+  assert.deepEqual(looks(), [9, 3]);
+  for (const bad of [7, -1, 99999, '1', null, { look: 1 }]) race.setLook('a', bad);
+  assert.deepEqual(looks(), [0, 3]);
 });

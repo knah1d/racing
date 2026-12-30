@@ -1,8 +1,10 @@
 // The man on the cart: a farmer in a lungi and a genji, a gamcha round his head and a biri in his mouth.
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { itemOf, POT } from '../net/attire.ts';
 import type { Assets } from './assets.ts';
-import { ball, bar, model, type Vec } from './shapes.ts';
+import { createCloths, createPrizes } from './finery.ts';
+import { ball, bar, bone, model, type Vec } from './shapes.ts';
 
 const SIZE = 0.92;
 /** Where the stick runs through his right fist, in the space of that hand, and which way it points. */
@@ -22,15 +24,6 @@ const AGAIN = 1.1;
 
 const { smoothstep, clamp } = THREE.MathUtils;
 const vector = () => new THREE.Vector3();
-
-export function bone(root: THREE.Object3D, start: string): THREE.Object3D {
-  let found: THREE.Object3D | undefined;
-  root.traverse((o) => {
-    if (!found && o.name.startsWith(start)) found = o;
-  });
-  if (!found) throw new Error(`The model has no bone ${start}`);
-  return found;
-}
 
 const [now, turn, world, above] = [vector(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
 /** Turns a joint so that what points along `from` points along `to`; both are directions in the world. */
@@ -57,6 +50,10 @@ export function createDriverFactory({ models, images }: Assets) {
   });
   const base = new THREE.Group();
   base.add(man);
+  const cloths = createCloths(images);
+  /** The man in each lungi, made when somebody first wears it. */
+  const skins = [skin];
+  const prizes = createPrizes(base);
 
   const pose = (names: readonly string[], ways: Vec[]) => {
     ways.forEach((way, i) => aim(bone(base, names[i]), bone(base, names[i + 1]), new THREE.Vector3(...way).normalize()));
@@ -112,6 +109,13 @@ export function createDriverFactory({ models, images }: Assets) {
         if (o instanceof THREE.Mesh) o.material = cloth;
       });
     }
+    const body: THREE.SkinnedMesh[] = [];
+    object.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh) body.push(o);
+    });
+    const gamcha = bone(object, 'gamcha');
+    const places = prizes.map((prize) => prize && bone(object, prize[0]));
+    const won = prizes.map((prize) => prize && prize[1].clone());
     const hang = loose.quaternion.clone();
     const [arm, reinArm] = [right, left].map((names) => names.map((name) => bone(object, name)));
     const [chest, head] = ['Spine1', 'Head'].map((name) => {
@@ -155,6 +159,20 @@ export function createDriverFactory({ models, images }: Assets) {
 
     return {
       object,
+      /** Puts on a lungi, a gamcha and what the last race left. */
+      dress(look: number, prize: number) {
+        const [lungi, wrap] = [itemOf(look, 'lungi'), itemOf(look, 'gamcha')];
+        skins[lungi] ??= Object.assign(skin.clone(), { map: cloths('lungi', lungi) });
+        for (const mesh of body) mesh.material = skins[lungi];
+        cloth.map = cloths('gamcha', wrap);
+        cloth.color.set(wrap ? 0xffffff : paint);
+        won.forEach((thing, i) => {
+          thing?.removeFromParent();
+          if (thing && i === prize) places[i]!.add(thing);
+        });
+        // There is no room for both on one head.
+        gamcha.visible = prize !== POT;
+      },
       /** His left fist, in the world, once he has been drawn into place. */
       fist: (out: THREE.Vector3) => reinArm[2].localToWorld(out.copy(GRIP).setX(-GRIP.x)),
       /** Where the biri burns. */

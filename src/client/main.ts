@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { itemOf, prizeNow, prizes } from '../net/attire.ts';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING, SEATS } from '../net/protocol.ts';
@@ -11,6 +12,7 @@ import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
 import { createCartFactory } from './cartModel.ts';
+import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
@@ -20,10 +22,11 @@ import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
 import { createResults, NEAR, type Words } from './results.ts';
+import { wages } from './purse.ts';
 import { paintSigns } from './signs.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
-import { t, translatePage } from './text.ts';
+import { digits, t, translatePage } from './text.ts';
 import { createVoices } from './voices.ts';
 import { createWorld } from './world.ts';
 
@@ -58,7 +61,11 @@ const menu = createMenu(hud.toast, {
   name: (name) => connection?.setName(name),
   kind: chooseCart,
 });
-const results = createResults({ again, menu: menu.open, send });
+const closet = createCloset({
+  worn: (look) => connection?.setLook(look),
+  bought: () => sound.applaud(),
+});
+const results = createResults({ again, menu: menu.open, choose: closet.choose, send });
 const coach = createCoach();
 const assets = await loadAssets(menu.setLoading).catch((error) => {
   menu.setFailed(t('গেমটা আসেনি। ইন্টারনেট দেখে আবার খোলো।'));
@@ -116,6 +123,8 @@ let told = '';
 let outlook = '';
 /** The lap just driven against the computer. */
 let lap: Ghost | null = null;
+/** What the last race against the computer left everybody with. */
+let won: ReadonlyMap<string, number> = new Map();
 let cameraYaw = 0;
 /** 1 while the camera shows the cart from the front, beside the menu or the results; 0 while driving. */
 let pose = 1;
@@ -126,12 +135,25 @@ function lineUp() {
   if (race.self) cameraYaw = race.self.cart.heading;
   called = Infinity;
   results.hide();
-  if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
+  closet.close();
+  const score = tally(race);
+  if (race.running && score) hud.toast(score);
+  else if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
   else if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
 }
 lineUp();
 
+/** The score in a room of friends: "তুমি ৩ – ২ রহিম" between two. Empty before anybody has won. */
+function tally({ latest, names, selfId }: Prediction): string {
+  const riders = [...(latest?.riders ?? [])].sort(([a, one], [b, other]) => Number(b === selfId) - Number(a === selfId) || other.wins - one.wins);
+  if (!riders.some(([, { wins }]) => wins)) return '';
+  const score = riders.map(([id, { wins }]) => [t(names.get(id) ?? ''), digits(wins)]);
+  if (score.length === 2) return `${score[0].join(' ')} – ${score[1].reverse().join(' ')}`;
+  return score.map((s) => s.join(' ')).join(' · ');
+}
+
 function show(next: Prediction) {
+  if (race instanceof ComputerRace && race.heat.finished.has(race.selfId)) won = prizes(race.heat);
   race = next;
   lineUp();
 }
@@ -220,7 +242,7 @@ async function stay(mine: number) {
   let view: Prediction | null = null;
   const joined = await connect(
     roomCode(),
-    { name: menu.playerName(), seats: SEATS[0], kind: menu.playerKind() },
+    { name: menu.playerName(), seats: SEATS[0], kind: menu.playerKind(), look: purse.look() },
     (snapshot, selfId) => {
       if (mine !== visit) return;
       const round = race.latest?.round;
@@ -239,6 +261,7 @@ async function stay(mine: number) {
   // Either may have changed while the server was waking up.
   joined.setName(menu.playerName());
   joined.setKind(menu.playerKind());
+  joined.setLook(purse.look());
   told = '';
   menu.setStatus(t('বন্ধুদের ডাকো!'), true);
   await end;
@@ -284,6 +307,10 @@ function followRace(current: Prediction, text: string) {
   if (!results.isOpen()) {
     lap = current instanceof ComputerRace ? current.recording() : null;
     const words = lap ? compare(current.ghost, lap.time) : {};
+    const beaten = !!lap && !!current.ghost && lap.time < current.ghost.time;
+    const pay = wages(finish === undefined ? null : heat.order().indexOf(selfId), beaten);
+    purse.earn(pay);
+    if (!purse.full()) sound.coins(pay);
     if (lap) keepBest(lap);
     outlook = '';
     if (current instanceof ComputerRace && !(challenge && current.ghost === challenge)) {
@@ -295,7 +322,7 @@ function followRace(current: Prediction, text: string) {
       menu.setLevel(level, weather > 0);
       localStorage.setItem('level', String(level));
     }
-    results.show(words, !!menu.playerName());
+    results.show(words, !!menu.playerName(), pay);
   }
   results.update(current, latest ? text : outlook);
 }
@@ -363,6 +390,9 @@ function feelKnock(id: string, view: CartState, mine: boolean) {
   if (mine && usingTouch()) navigator.vibrate?.(20 + 70 * view.jolt);
 }
 
+/** What somebody has chosen to wear. Your own changes show at once. */
+const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? closet.look() : (latest?.riders.get(id)?.look ?? 0));
+
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, CartState>();
@@ -382,6 +412,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
       models.set(id, model);
       world.scene.add(model.object);
     }
+    model.dress(lookOf(current, id), prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0));
     const view = current.view(rider, t);
     // The oxen stand while a race is paused, instead of running on the spot.
     if (paused) view.speed = view.turn = 0;
@@ -464,7 +495,7 @@ renderer.setAnimationLoop((now: number) => {
     const posing = menu.isOpen() || results.isOpen();
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
-    sound.update(views, race.selfId, yaw, menu.isOpen(), dt);
+    sound.update(views, race.selfId, yaw, menu.isOpen(), dt, (id) => itemOf(lookOf(race, id), 'bells'));
     if (!paused) voices.update(race, views, own, dt);
     if (posing) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);

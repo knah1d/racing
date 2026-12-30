@@ -41,6 +41,9 @@ const RiderState = schema({
   name: t.string(),
   ready: t.boolean(),
   finish: t.uint32(),
+  look: t.uint16(),
+  prize: t.uint8(),
+  wins: t.uint16(),
 }, 'RiderState');
 
 const RaceState = schema({
@@ -66,6 +69,8 @@ interface JoinOptions {
   name?: unknown;
   /** Which cart they chose. */
   kind?: unknown;
+  /** What they wear. */
+  look?: unknown;
   /** How many friends to wait for. Only counts for whoever opens the room. */
   seats?: unknown;
 }
@@ -92,6 +97,7 @@ export class RaceRoom extends Room {
     this.onMessage('seats', (client: Client, seats: unknown) => this.race.setSeats(client.sessionId, seats));
     this.onMessage('laps', (client: Client, laps: unknown) => this.race.setLaps(client.sessionId, laps));
     this.onMessage('kind', (client: Client, kind: unknown) => this.race.setKind(client.sessionId, kind));
+    this.onMessage('look', (client: Client, look: unknown) => this.race.setLook(client.sessionId, look));
     this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, cleanName(name)));
     let ticks = 0;
     let empty = 0;
@@ -109,8 +115,8 @@ export class RaceRoom extends Room {
     this.patchRate = null;
   }
 
-  onJoin(client: Client, { key, name, kind }: JoinOptions): void {
-    const joined = this.race.join(client.sessionId, typeof key === 'string' ? key.slice(0, 64) : '', cleanName(name), kind);
+  onJoin(client: Client, { key, name, kind, look }: JoinOptions): void {
+    const joined = this.race.join(client.sessionId, typeof key === 'string' ? key.slice(0, 64) : '', cleanName(name), kind, look);
     if (!joined) throw new ServerError(ROOM_FULL, 'This room is full');
     this.publish();
   }
