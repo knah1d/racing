@@ -1,0 +1,10 @@
+# Free hosting on Render: one service delivers the game page and runs the races.
+services:
+  - type: web
+    name: gorur-gari-race
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /

@@ -57,7 +57,9 @@ export async function connect(
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {
-  const client = new Client(`${location.protocol}//${location.hostname}:${SERVER_PORT}`);
+  // In development Vite serves the page, and the race server runs on its own port.
+  const server = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:${SERVER_PORT}` : location.origin;
+  const client = new Client(server);
   const room = await client.joinOrCreate<{ riders: Map<string, FlatRider> }>(ROOM_NAME, { code });
   room.reconnection.enabled = false;
   const [incoming, outgoing] = [delayLine(), delayLine()];
