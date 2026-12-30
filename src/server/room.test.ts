@@ -20,7 +20,10 @@ async function join(code: unknown, options = {}): Promise<Room> {
 /** Drives everybody to the start signal. */
 async function begin(...riders: Room[]): Promise<void> {
   await until('everybody is there', () => riders.every((r) => r.state.riders?.size === riders.length));
-  for (const r of riders) r.send('here', { road: r.state.nextRoad, away: false });
+  for (const r of riders) {
+    r.send('here', { road: r.state.nextRoad, away: false });
+    r.send('ready', { round: r.state.round, ready: true });
+  }
   await until('the race starts', () => riders.every((r) => r.state.running));
   await sleep(2900);
   await until('the signal', () => riders[0].state.clock >= 0);

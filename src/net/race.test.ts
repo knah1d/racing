@@ -6,7 +6,7 @@ import { locate, ROADS, track } from '../sim/track.ts';
 import { GARLAND, POT } from './attire.ts';
 import { Prediction } from './prediction.ts';
 import { cleanName, CLOSING, packInput } from './protocol.ts';
-import { ALL_HERE, PATIENCE, Race } from './race.ts';
+import { ALL_READY, PATIENCE, Race } from './race.ts';
 
 /** A room with these friends in it. */
 function room(seats: number, ...names: string[]) {
@@ -37,7 +37,7 @@ function room(seats: number, ...names: string[]) {
 }
 
 for (const seats of [2, 3, 4]) {
-  test(`a room for ${seats} waits until ${seats} are here, and then starts by itself after three seconds`, () => {
+  test(`a room for ${seats} waits until ${seats} have come and all are ready, and then counts three seconds`, () => {
     const names = ['a', 'b', 'c', 'd'].slice(0, seats);
     const last = names.at(-1)!;
     const { race, here, ready, wait } = room(seats, ...names.slice(0, -1));
@@ -45,41 +45,55 @@ for (const seats of [2, 3, 4]) {
     wait(5 * 60 * TICK_RATE);
     assert.equal(race.running, false, 'started without the last friend');
     race.join(last);
-    wait(PATIENCE * 2);
+    here(last);
+    wait(5 * 60 * TICK_RATE);
+    assert.equal(race.running, false, 'started before the last friend was ready');
+    race.setHere(last, -1, false);
+    race.setReady(last, race.round, true);
+    wait(5);
     assert.equal(race.running, false, 'started while the last friend had no road yet');
     here(last);
     wait(1);
-    assert.deepEqual([race.running, race.snapshot().clock], [true, -ALL_HERE]);
+    assert.deepEqual([race.running, race.snapshot().clock], [true, -ALL_READY]);
     assert.equal(race.join('stranger'), false, 'let one too many in');
-    wait(ALL_HERE);
+    wait(ALL_READY);
     assert.equal(race.snapshot().clock, 0);
   });
 }
 
-test('while the friends count down, somebody who leaves or goes to another app calls it off', () => {
-  const race = new Race(0, 2, (() => { let n = 4; return () => ++n; })());
+test('while the friends count down, whoever leaves, goes to another app or to the menu calls it off', () => {
+  let seed = 4;
+  const race = new Race(0, 2, () => ++seed);
   const wait = (ticks: number) => { for (let i = 0; i < ticks; i++) race.tick(); };
+  const ready = (...who: string[]) => who.forEach((name) => {
+    race.setHere(name, 0, false);
+    race.setReady(name, race.round, true);
+  });
   for (const name of ['a', 'b']) race.join(name, `key-${name}`, name);
-  for (const name of ['a', 'b']) race.setHere(name, 0, false);
   const { mud } = race.snapshot();
-  wait(ALL_HERE - 5);
-  assert.equal(race.running, true);
-  race.setHere('b', 0, true);
+  for (const stop of [() => race.setHere('b', 0, true), () => race.setReady('b', race.round, false)]) {
+    ready('a', 'b');
+    wait(ALL_READY - 5);
+    assert.equal(race.running, true);
+    stop();
+    wait(1);
+    assert.deepEqual([race.running, race.snapshot().mud], [false, mud], 'not the race it was');
+    ready('a');
+    wait(PATIENCE * 2);
+    assert.equal(race.running, false, 'started without b');
+  }
+  ready('b');
   wait(1);
-  assert.deepEqual([race.running, race.snapshot().riders.get('b')!.away, race.snapshot().mud], [false, true, mud], 'not the race it was');
-  wait(PATIENCE);
-  assert.equal(race.running, false, 'started without b looking');
-  race.setHere('b', 0, false);
-  wait(1);
-  assert.equal(race.snapshot().clock, -ALL_HERE, 'the count did not begin again');
+  assert.equal(race.snapshot().clock, -ALL_READY, 'the count did not begin again');
   race.leave('b');
   wait(1);
   assert.deepEqual([race.running, [...race.riders.keys()]], [false, ['a']]);
   race.join('c');
-  race.setHere('c', 0, false);
-  wait(ALL_HERE + 2);
+  ready('a', 'c');
+  wait(ALL_READY + 2);
   assert.ok(race.snapshot().clock > 0);
   // Once it has begun, it goes on.
+  race.setReady('a', race.round, false);
   race.setHere('c', -1, true);
   race.leave('c');
   wait(1);
@@ -87,9 +101,9 @@ test('while the friends count down, somebody who leaves or goes to another app c
 });
 
 test('when the host picks another road, everybody has to have that one', () => {
-  const { race, here, wait } = room(2, 'a', 'b');
-  here('a');
+  const { race, wait } = room(2, 'a', 'b');
   race.setRoad('a', 1);
+  for (const name of ['a', 'b']) race.setReady(name, race.round, true);
   for (const wrong of [0, '1', null, undefined, NaN]) race.setHere('b', wrong, false);
   race.setHere('a', 1, false);
   wait(10);
@@ -118,7 +132,7 @@ test('nobody moves on the start line or during the countdown', () => {
   const before = { ...cart() };
   wait(60, ['a', 'b']);
   ready('a', 'b');
-  wait(ALL_HERE - 5, ['a', 'b']);
+  wait(ALL_READY - 5, ['a', 'b']);
   assert.deepEqual({ x: cart().x, z: cart().z, speed: cart().speed }, { x: before.x, z: before.z, speed: 0 });
   wait(3 * TICK_RATE, ['a', 'b']);
   assert.ok(cart().speed > 3);

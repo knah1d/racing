@@ -14,8 +14,8 @@ const MAX_GUESSES = 15;
 /** Early inputs worth keeping. A longer backlog only adds delay to the controls. */
 const MAX_QUEUE = 6;
 const RETIME_TICKS = TICK_RATE / 2;
-/** 3, 2, 1: how long the first race takes to start once every friend is here. */
-export const ALL_HERE = 3 * TICK_RATE;
+/** 3, 2, 1: how long the first race takes to start once every friend is ready. */
+export const ALL_READY = 3 * TICK_RATE;
 /** Between races, once half the room is ready, the others get this long. */
 export const PATIENCE = 20 * TICK_RATE;
 /** Ends a race that nobody drives. */
@@ -79,7 +79,7 @@ export class Race {
   over = false;
   private heat: Heat;
   private wait = 0;
-  /** Counting down to the first race, which is off again if somebody leaves. */
+  /** Counting down to the first race, which is off again if somebody leaves or goes back to the menu. */
   private gathering = false;
   private road: number;
   private nextRoad: number;
@@ -209,7 +209,10 @@ export class Race {
 
   tick(): void {
     this.ticks++;
-    if (this.gathering && this.heat.clock < 0 && !this.allHere) this.callOff();
+    if (this.gathering) {
+      if (this.heat.clock >= 0) this.begin();
+      else if (!this.allReady) this.callOff();
+    }
     for (const rider of this.riders.values()) {
       if (rider.standIn) {
         const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
@@ -323,8 +326,14 @@ export class Race {
     return !!session && !away && road === this.nextRoad;
   }
 
-  private get allHere(): boolean {
-    return this.present.filter((r) => this.isHere(r)).length === this.seats;
+  private get allReady(): boolean {
+    return this.present.filter((r) => r.ready && this.isHere(r)).length === this.seats;
+  }
+
+  /** They are off. Being ready for the next race is something else. */
+  private begin(): void {
+    this.gathering = false;
+    for (const rider of this.riders.values()) rider.ready = false;
   }
 
   /** Back to waiting, for the same race. */
@@ -358,12 +367,14 @@ export class Race {
     return clock > Math.min(LONGEST, Math.min(...finished.values()) + CLOSING);
   }
 
-  /** The first race starts by itself once every friend is here. The next one once everybody is ready, or has had time enough to be. */
+  /** The first race starts once every friend has come and is ready, however long that takes. The next one does not wait forever for half of them. */
   private gather(): void {
     if (!this.running) {
-      if (!this.allHere) return;
-      this.start(-ALL_HERE);
+      if (!this.allReady) return;
+      this.start(-ALL_READY);
       this.gathering = true;
+      // Until they say otherwise.
+      for (const rider of this.riders.values()) rider.ready = true;
       return;
     }
     const { present } = this;

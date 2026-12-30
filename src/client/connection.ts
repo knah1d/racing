@@ -36,7 +36,9 @@ export const forgetRoom = () => history.replaceState(null, '', location.pathname
 export function enterCode(code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0')): void {
   history.replaceState(null, '', `#${code}`);
 }
-export const roomCode = () => location.hash.slice(1);
+const roomCode = () => location.hash.slice(1);
+/** The code if it is one to tell a friend, or nothing. */
+export const roomNumber = () => (/^\d{4}$/.test(roomCode()) ? roomCode() : '');
 
 /** How to get into a room. `made`: with a code this page made up. `typed`: with one that a friend has told. */
 export type Way = 'made' | 'typed' | 'again';

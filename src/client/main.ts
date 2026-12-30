@@ -17,7 +17,7 @@ import { loadAssets } from './assets.ts';
 import { createCartFactory, trophyOf, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
-import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, type Connection, type Way } from './connection.ts';
+import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, roomNumber, type Connection, type Way } from './connection.ts';
 import { createDust } from './dust.ts';
 import { createFair } from './fair.ts';
 import { createFinale } from './finale.ts';
@@ -356,7 +356,7 @@ async function stay(mine: number, way: Way) {
     { name: menu.playerName(), ...menu.choices(), kind: menu.playerKind(), look: purse.look() },
     (snapshot, selfId) => {
       if (mine !== visit) return;
-      const round = race.latest?.round;
+      const { round, over } = race.latest ?? {};
       view ??= new Prediction(ROADS[snapshot.road].track, selfId);
       view.receive(snapshot);
       race = view;
@@ -364,8 +364,8 @@ async function stay(mine: number, way: Way) {
       lineUp();
       // Whoever is still reading the menu is needed on the road now.
       if (snapshot.running) menu.close();
-      // Somebody left while everybody was counting down.
-      else if (round !== undefined) menu.open();
+      // A new friend has come while this one was still looking at the results.
+      else if (over && seen !== round) menu.open();
     },
     lost,
   );
@@ -391,24 +391,30 @@ function news({ latest, heat, selfId, self, track }: Prediction): string {
     const left = Math.min(...heat.finished.values()) + CLOSING - heat.clock;
     return left < CLOSING - 3 * TICK_RATE && self ? t('আর {n} সেকেন্ড!', seconds(left)) : '';
   }
-  // The menu has buttons that say how many laps.
+  // The menu has buttons that say how many laps, and a road sign that tells of mud.
   const elsewhere = nextRoad !== track.road ? ` · ${t(ROADS[nextRoad].name)}` : '';
-  const next = (menu.isOpen() ? '' : `${elsewhere} · ${t('{n} পাক', { n: nextLaps })}`) + (rain ? ` · ${t('কাদার দৌড়')}` : '');
+  const next = menu.isOpen() ? '' : `${elsewhere} · ${t('{n} পাক', { n: nextLaps })}` + (rain ? ` · ${t('কাদার দৌড়')}` : '');
   const present = [...riders.values()].filter((r) => r.session).length;
   const missing = seats - present;
   const share = arriving(nextRoad);
   if (share !== null && (!menu.isOpen() || !missing)) return t('আসছে {n}%', { n: Math.floor(share * 100) }) + next;
   if (!running) {
-    if (missing > 0) return t('{all} জনের {n} জন এসেছে', { all: seats, n: present }) + next;
-    // The list below it says who.
-    const late = [...riders].find(([id, r]) => id !== selfId && !r.here)?.[1];
-    return t(!late ? 'শুরু হচ্ছে!' : late.away ? 'একজন বাইরে আছে' : 'একজনের রাস্তা আসছে…') + next;
+    // On the road there is no sign with the code.
+    const code = menu.isOpen() || !roomNumber() ? '' : ` · ${t('কোড')} ${digits(roomNumber())}`;
+    if (missing > 0) return t('{all} জনের {n} জন এসেছে', { all: seats, n: present }) + code + next;
+    // The list in the menu says who.
+    const others = [...riders].filter(([id]) => id !== selfId).map(([, r]) => r);
+    const late = others.find((r) => !r.here);
+    if (late) return t(late.away ? 'একজন বাইরে আছে' : 'একজনের রাস্তা আসছে…') + next;
+    const slow = others.filter((r) => !r.ready).length;
+    if (slow) return t('{n} জন এখনো তৈরি না', { n: slow }) + next;
+    return t(menu.isOpen() ? 'তোমার জন্যই অপেক্ষা!' : 'শুরু হচ্ছে!') + next;
   }
   if (missing > 0) return t('আরও {n} জন বাকি', { n: missing }) + next;
   return (wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু')) + next;
 }
 
-/** Lets the server know whether this player could race: with the road on a screen that somebody looks at. */
+/** Lets the server know whether the road is there, on a screen that somebody looks at. */
 function reportHere({ latest }: Prediction) {
   if (!latest || !connection) return;
   const [road, away] = [arriving(latest.nextRoad) === null ? latest.nextRoad : -1, document.hidden];
@@ -420,10 +426,11 @@ function reportHere({ latest }: Prediction) {
 // Nothing is drawn while the page is hidden, so that would come too late.
 document.addEventListener('visibilitychange', () => reportHere(race));
 
-/** After a race, lets the server know whether this player is waiting at the line or busy with a menu. */
+/** Lets the server know whether this player is waiting at the line or busy with a menu. */
 function reportReady({ latest }: Prediction) {
   if (!latest || !connection) return;
-  const ready = latest.over && !menu.isOpen() && seen === latest.round && arriving(latest.nextRoad) === null;
+  const waiting = !latest.running || latest.clock < 0 || seen === latest.round;
+  const ready = !menu.isOpen() && waiting && arriving(latest.nextRoad) === null;
   const now = `${latest.round} ${ready}`;
   if (now === told) return;
   told = now;

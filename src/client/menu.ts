@@ -9,7 +9,7 @@ import { formatTime } from './hud.ts';
 import { cssPaint } from './paint.ts';
 import { createRoadSigns } from './roadSign.ts';
 import { share } from './share.ts';
-import { roomCode } from './connection.ts';
+import { roomNumber } from './connection.ts';
 import { digits, language, plain, switchLanguage, t } from './text.ts';
 
 /** Fills the screen sideways. iPhones refuse both, so this may quietly do nothing. */
@@ -102,12 +102,11 @@ export function createMenu(toast: (text: string) => void, on: {
     room.hidden = mode === 'home' || mode === 'meet';
     actions.hidden = mode === 'home';
     code.hidden = true;
-    // The first race among friends starts by itself.
-    play.hidden = mode === 'friends' || mode === 'meet';
+    play.hidden = mode === 'meet';
     restart.hidden = mode !== 'computer';
     invite.hidden = true;
     play.disabled = mode === 'friends';
-    play.textContent = t(mode === 'challenge' ? 'চ্যালেঞ্জ নাও' : 'চালিয়ে যাও');
+    play.textContent = t(mode === 'friends' ? 'আমি তৈরি' : mode === 'challenge' ? 'চ্যালেঞ্জ নাও' : 'চালিয়ে যাও');
   };
   const open = () => {
     if (menu.open) return;
@@ -162,21 +161,16 @@ export function createMenu(toast: (text: string) => void, on: {
     name.value = cleanName(raw);
     localStorage.setItem('name', name.value);
   };
-  const callMe = () => {
+  name.addEventListener('change', () => {
     setName(name.value);
     on.name(name.value);
-  };
-  name.addEventListener('change', callMe);
+  });
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
   // Esc would close the menu before there is a road to drive on.
   menu.addEventListener('cancel', (e) => (mode === 'home' || play.hidden || play.disabled || (mode === 'challenge' && !started)) && e.preventDefault());
   menu.addEventListener('close', () => {
     started = true;
-    // The race may begin while somebody is still writing.
-    if (cleanName(name.value) !== (localStorage.getItem('name') ?? '')) callMe();
-    // Browsers only allow it to somebody who has just touched the screen, and a race among friends starts by itself.
-    if (usingTouch() && navigator.userActivation?.isActive !== false) void fillScreen();
-    else if (usingTouch()) addEventListener('pointerup', () => void fillScreen(), { once: true });
+    if (usingTouch()) void fillScreen();
     update();
   });
   reset.addEventListener('click', () => {
@@ -273,7 +267,7 @@ export function createMenu(toast: (text: string) => void, on: {
       invite.hidden = !connected;
       const waited = play.disabled;
       play.disabled = mode === 'friends' && !connected;
-      if (waited && connected && document.activeElement !== name) (play.hidden ? invite : play).focus();
+      if (waited && connected && document.activeElement !== name) play.focus();
       if (connected && trusted === Infinity) {
         // Chosen while there was no room yet to hear it.
         trusted = performance.now() + ANSWER;
@@ -295,9 +289,7 @@ export function createMenu(toast: (text: string) => void, on: {
       // In the middle of a race there is no changing carts or clothes.
       carts.hidden = dress.hidden = running && !latest?.over && !heat.finished.has(selfId);
       if (mode === 'friends') {
-        play.hidden = !running;
-        invite.classList.toggle('main', !running);
-        const number = /^\d{4}$/.test(roomCode()) && latest && (!running || latest.over) ? digits(roomCode()) : '';
+        const number = latest && (!running || latest.over) ? digits(roomNumber()) : '';
         code.hidden = !number;
         if (el('number').textContent !== number) el('number').textContent = number;
         if (latest && performance.now() > trusted) choices = { seats: latest.seats, laps: latest.nextLaps, road: latest.nextRoad };
@@ -321,10 +313,11 @@ export function createMenu(toast: (text: string) => void, on: {
       const best = mode === 'home' ? ownBest(road) : null;
       const note = share !== null ? t('আসছে {n}%', { n: Math.floor(share * 100) })
         : latest?.over ? (mayPick ? t('পরের রাস্তা তুমি বাছো!') : t('রাস্তা বাছবে {name}', { name: t(now.get(latest.picker) ?? '') }))
-        : best ? t('সেরা {time}', { time: formatTime(best.time) }) : t(ROADS[road].trait);
+        : best ? t('সেরা {time}', { time: formatTime(best.time) }) : t(latest?.rain ? 'কাদার দৌড়' : ROADS[road].trait);
       roadSigns.show(road, note, mayPick);
       roadSigns.hang(mode !== 'computer' && mode !== 'meet' && (!running || !!latest?.over), !!latest?.over);
       if (latest) {
+        play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
         if (news || running) status.textContent = news || t('দৌড় চলছে');
       }
       const sorted = [...riders].sort(([, a], [, b]) => a.slot - b.slot);
