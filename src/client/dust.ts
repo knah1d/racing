@@ -5,6 +5,10 @@ const PUFFS = 220;
 const LIFE = 1.3;
 
 const DROPS = 220;
+
+/** Whiffs from the drivers' biris. */
+const WHIFFS = 90;
+const LINGER = 1.6;
 const FALL = 9;
 
 /** Dust, and splashes of mud, kicked up by hooves and wheels; shared by every cart. */
@@ -42,8 +46,20 @@ export function createDust() {
     map: points.material.map, size: 0.36, color: 0x3a2615, transparent: true, depthWrite: false,
   }));
   drops.frustumCulled = false;
+  const whiffs = new Float32Array(WHIFFS * 3);
+  const greys = new Float32Array(WHIFFS * 4).fill(1);
+  const smoked = new Float32Array(WHIFFS).fill(LINGER);
+  const haze = new THREE.BufferGeometry();
+  haze.setAttribute('position', new THREE.BufferAttribute(whiffs, 3));
+  haze.setAttribute('color', new THREE.BufferAttribute(greys, 4));
+  const smoke = new THREE.Points(haze, new THREE.PointsMaterial({
+    map: points.material.map, size: 0.17, vertexColors: true, transparent: true, depthWrite: false,
+  }));
+  smoke.frustumCulled = false;
+  let whiff = 0;
+
   const object = new THREE.Group();
-  object.add(points, drops);
+  object.add(points, drops, smoke);
   let drop = 0;
   let splashing = 0;
 
@@ -85,7 +101,30 @@ export function createDust() {
         age[i] = 0;
       }
     },
+    /** A cloud beaten out of an ox's hide. */
+    puff({ x, y, z }: THREE.Vector3) {
+      for (let i = 0; i < 3; i++) {
+        positions.set([x + (Math.random() - 0.5) * 0.3, y - 0.15, z + (Math.random() - 0.5) * 0.3], next * 3);
+        drift.set([(Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6], next * 2);
+        age[next] = LIFE * 0.35;
+        next = (next + 1) % PUFFS;
+      }
+    },
+    /** A little smoke from the end of a biri. Call often. */
+    smoke({ x, y, z }: THREE.Vector3) {
+      whiffs.set([x, y, z], whiff * 3);
+      smoked[whiff] = 0;
+      whiff = (whiff + 1) % WHIFFS;
+    },
     update(dt: number) {
+      for (let i = 0; i < WHIFFS; i++) {
+        smoked[i] = Math.min(LINGER, smoked[i] + dt);
+        whiffs[i * 3] += Math.sin(i * 2.4 + smoked[i] * 5) * 0.07 * dt;
+        whiffs[i * 3 + 1] += 0.34 * dt;
+        greys[i * 4 + 3] = 0.42 * (1 - smoked[i] / LINGER) ** 1.4;
+      }
+      haze.attributes.position.needsUpdate = true;
+      haze.attributes.color.needsUpdate = true;
       for (let i = 0; i < PUFFS; i++) {
         age[i] = Math.min(LIFE, age[i] + dt);
         positions[i * 3] += drift[i * 2] * dt;

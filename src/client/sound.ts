@@ -4,7 +4,7 @@ import type { Place, Places } from './village.ts';
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
 const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'bells'] as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'bells', 'voices'] as const;
 /** Files with several short sounds in a row: how many, and seconds for each. */
 const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], bells: [3, 1.15] } as const;
 
@@ -38,11 +38,16 @@ export function createSound(places: Places) {
   let rumble: GainNode;
   let rumbleTone: BiquadFilterNode;
   let noise: AudioBuffer;
+  let hiss: AudioBuffer;
   const sounds = new Map<Name, AudioBuffer>();
   const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
   const wait = { moo: 9, herd: 5, crow: 12, rooster: 20 };
   let quiet = true;
+  /** Where the player is, and which way they look. */
+  let ears = { x: 0, z: 0, yaw: 0 };
+  /** Whoever is speaking now. */
+  let voice: { source: AudioBufferSourceNode; loudness: GainNode } | null = null;
 
   const volume = () => (on ? (quiet ? 0.25 : 1) : 0);
   /** Moves a setting smoothly, without clicks. */
@@ -59,6 +64,8 @@ export function createSound(places: Places) {
     const data = noise.getChannelData(0);
     let level = 0;
     for (let i = 0; i < data.length; i++) data[i] = (level = (level + (Math.random() * 2 - 1) * 0.04) * 0.985) * 3;
+    hiss = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    hiss.getChannelData(0).forEach((_, i, white) => (white[i] = Math.random() * 2 - 1));
     const source = c.createBufferSource();
     source.buffer = noise;
     source.loop = true;
@@ -122,6 +129,14 @@ export function createSound(places: Places) {
   const moo = (gain: number, pan = 0, rate = 1) =>
     play((['moo1', 'moo2', 'moo3'] as const)[Math.floor(Math.random() * 3)], gain, pan, rate * between(0.86, 1));
 
+  /** How loud and how far to the right something is. */
+  const from = ({ x, z }: { x: number; z: number }, reach: number) => {
+    const [dx, dz] = [x - ears.x, z - ears.z];
+    const distance = Math.hypot(dx, dz);
+    const right = (-dx * Math.cos(ears.yaw) + dz * Math.sin(ears.yaw)) / Math.max(distance, 4);
+    return { near: 1 / (1 + (distance / reach) ** 2), pan: right * 0.8, distance };
+  };
+
   /** Something wet: a hoof pulled out of the mud, or a cart splashing into it. */
   function squelch(gain: number, pan: number, length: number) {
     if (gain < 0.01) return;
@@ -168,6 +183,57 @@ export function createSound(places: Places) {
       skin.stop(now + length);
       if (last) play('roar', 0.5);
     },
+    /** Plays one line from the file of voices. `who` is the cart it comes from; null for the player's own driver. */
+    speak(start: number, seconds: number, who: { x: number; z: number } | null) {
+      const buffer = sounds.get('voices');
+      if (!buffer || context?.state !== 'running') return;
+      const now = context.currentTime;
+      // Nobody talks over themselves.
+      if (voice) {
+        voice.loudness.gain.setTargetAtTime(0, now, 0.015);
+        voice.source.stop(now + 0.08);
+      }
+      const { near, pan } = who ? from(who, 14) : { near: 1, pan: 0 };
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      const loudness = context.createGain();
+      loudness.gain.value = 1.15 * near;
+      const side = context.createStereoPanner();
+      side.pan.value = pan;
+      source.connect(loudness).connect(side).connect(master);
+      source.start(now, Math.max(0, start - 0.03), seconds + 0.1);
+      voice = { source, loudness };
+    },
+    /** The stick on the rump of an ox: a dry crack with a thud under it. */
+    crack(at: { x: number; z: number }) {
+      if (context?.state !== 'running') return;
+      const { near, pan } = from(at, 8);
+      if (near < 0.05) return;
+      const now = context.currentTime;
+      const side = context.createStereoPanner();
+      side.pan.value = pan;
+      side.connect(master);
+      const snap = context.createBufferSource();
+      snap.buffer = hiss;
+      const tone = context.createBiquadFilter();
+      tone.type = 'bandpass';
+      tone.frequency.value = between(1900, 2700);
+      tone.Q.value = 0.8;
+      const sharp = context.createGain();
+      sharp.gain.setValueAtTime(1.5 * near, now);
+      sharp.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      snap.connect(tone).connect(sharp).connect(side);
+      snap.start(now, Math.random() * 0.8, 0.09);
+      const skin = context.createOscillator();
+      skin.frequency.setValueAtTime(between(210, 250), now);
+      skin.frequency.exponentialRampToValueAtTime(82, now + 0.07);
+      const thud = context.createGain();
+      thud.gain.setValueAtTime(0.75 * near, now);
+      thud.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      skin.connect(thud).connect(side);
+      skin.start(now);
+      skin.stop(now + 0.15);
+    },
     /** Call once per frame. `resting` means the menu is open. */
     update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number) {
       if (!context || context.state !== 'running') return;
@@ -179,13 +245,7 @@ export function createSound(places: Places) {
       const self = all.find(([id]) => id === selfId)?.[1];
       if (!self) return;
 
-      /** How loud and how far to the right something is. */
-      const from = ({ x, z }: { x: number; z: number }, reach: number) => {
-        const [dx, dz] = [x - self.x, z - self.z];
-        const distance = Math.hypot(dx, dz);
-        const right = (-dx * Math.cos(yaw) + dz * Math.sin(yaw)) / Math.max(distance, 4);
-        return { near: 1 / (1 + (distance / reach) ** 2), pan: right * 0.8, distance };
-      };
+      ears = { x: self.x, z: self.z, yaw };
       const gather = (list: Place[], reach: number) => {
         let [total, pan] = [0, 0];
         for (const place of list) {

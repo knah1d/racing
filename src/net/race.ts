@@ -2,7 +2,7 @@
 // itself. No sockets or timers here, so tests can run it in simulated time; room.ts
 // connects it to real players.
 import { createCart, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
-import { COUNTDOWN, Heat, raceStep } from '../sim/heat.ts';
+import { COUNTDOWN, Heat, LAPS, raceStep } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
@@ -75,6 +75,8 @@ export class Race {
   private mud: number;
   /** The weather of the race after this one, so that everybody can choose a cart for it. */
   private nextMud: number;
+  /** What the host has chosen for the race after this one. */
+  private nextLaps: number = LAPS[1];
   private ticks = 0;
 
   /** `weather` gives the mud seed for each new race. */
@@ -83,7 +85,7 @@ export class Race {
     this.mud = this.nextMud = weather();
     this.track = withMud(track, this.mud);
     this.seats = seats;
-    this.heat = new Heat(track, this.riders);
+    this.heat = new Heat(track, this.riders, this.nextLaps);
   }
 
   /** Gives a connection a cart. Returns false when the room is full. */
@@ -135,10 +137,14 @@ export class Race {
     if (!this.running || this.heat.finished.has(id)) rider.cart.kind = rider.kind;
   }
 
-  /** Only the host may, between races, and not to fewer than are here. */
+  /** Not to fewer than are here. */
   setSeats(session: string, seats: unknown): void {
     const allowed = SEATS.some((n) => n === seats) && (seats as number) >= this.present.length;
-    if (allowed && (!this.running || this.over) && this.find(session)?.[0] === this.host) this.seats = seats as number;
+    if (allowed && this.mayChoose(session)) this.seats = seats as number;
+  }
+
+  setLaps(session: string, laps: unknown): void {
+    if (LAPS.some((n) => n === laps) && this.mayChoose(session)) this.nextLaps = laps as number;
   }
 
   receive(session: string, message: unknown): void {
@@ -162,7 +168,7 @@ export class Race {
     for (const rider of this.riders.values()) {
       if (rider.standIn) {
         const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
-        rider.held = rider.standIn.drive(rider.cart, others, this.track.mud);
+        rider.held = rider.standIn.drive(rider.cart, others, this.heat.laps, this.track.mud);
         this.step(rider);
         continue;
       }
@@ -195,6 +201,8 @@ export class Race {
       over: this.over,
       clock: this.heat.clock,
       mud: this.mud,
+      laps: this.heat.laps,
+      nextLaps: this.nextLaps,
       rain: this.nextMud > 0,
       seats: this.seats,
       host: this.host,
@@ -221,6 +229,11 @@ export class Race {
     return [...this.riders].find(([, r]) => r.session)?.[0] ?? '';
   }
 
+  /** Only the host decides about the next race, and only between races. */
+  private mayChoose(session: string): boolean {
+    return (!this.running || this.over) && this.find(session)?.[0] === this.host;
+  }
+
   private find(session: string): [string, Rider] | undefined {
     return [...this.riders].find(([, r]) => r.session === session);
   }
@@ -243,7 +256,7 @@ export class Race {
       rider.ready = false;
       rider.cart = createCart(this.track, places.length ? row : rider.slot, rider.kind);
     });
-    this.heat = new Heat(this.track, this.riders);
+    this.heat = new Heat(this.track, this.riders, this.nextLaps);
   }
 
   private isOver(): boolean {
@@ -304,7 +317,7 @@ export class Race {
   }
 
   private step(rider: Rider): void {
-    raceStep(rider.cart, rider.held, this.heat.clock, this.track);
+    raceStep(rider.cart, rider.held, this.heat.clock, this.track, this.heat.laps);
     rider.held.reset = false;
   }
 }

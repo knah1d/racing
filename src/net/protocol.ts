@@ -43,6 +43,9 @@ export interface Snapshot {
   clock: number;
   /** The seed of the mud on the road; 0 when it is dry. */
   mud: number;
+  /** How many laps this race has, and the next one. */
+  laps: number;
+  nextLaps: number;
   /** The next race to start will be a muddy one. */
   rain: boolean;
   seats: number;

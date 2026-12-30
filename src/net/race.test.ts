@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE } from '../sim/cart.ts';
-import { LAPS } from '../sim/heat.ts';
 import { track } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 import { cleanName, CLOSING, packInput } from './protocol.ts';
@@ -162,11 +161,35 @@ test('one who never finishes cannot keep the others waiting', () => {
   const { race, ready, wait, until } = room(2, 'a', 'b');
   ready('a', 'b');
   wait(1);
-  until('a finished', () => race.riders.get('a')!.cart.lap > LAPS, ['a']);
+  until('a finished', () => race.snapshot().riders.get('a')!.finish > 0, ['a']);
   wait(CLOSING - 10, ['a']);
   assert.equal(race.over, false);
   wait(20, ['a']);
   assert.equal(race.over, true);
+});
+
+test('the host chooses how many laps the next race has, and everybody drives that many', () => {
+  const { race, ready, wait, until } = room(2, 'a', 'b');
+  race.setLaps('b', 3);
+  for (const wrong of [0, 4, 1.5, '1', null]) race.setLaps('a', wrong);
+  assert.equal(race.snapshot().nextLaps, 2);
+  race.setLaps('a', 1);
+  ready('a', 'b');
+  wait(1);
+  assert.equal(race.snapshot().laps, 1);
+  race.setLaps('a', 3);
+  assert.equal(race.snapshot().nextLaps, 1, 'changed in the middle of a race');
+
+  // The phone sees the same finish as the server.
+  const view = new Prediction(track, 'a');
+  view.receive(race.snapshot());
+  assert.equal(view.heat.laps, 1);
+  until('both finished', () => race.over, ['a', 'b']);
+  assert.ok(race.snapshot().clock < 120 * TICK_RATE, 'one lap should not take this long');
+  race.setLaps('a', 3);
+  ready('a', 'b');
+  wait(1);
+  assert.equal(race.snapshot().laps, 3);
 });
 
 test('a new friend between races sends everybody to the start line', () => {

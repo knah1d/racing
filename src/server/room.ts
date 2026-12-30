@@ -44,6 +44,8 @@ const RaceState = schema({
   over: t.boolean(),
   clock: t.int32(),
   mud: t.uint32(),
+  laps: t.uint8(),
+  nextLaps: t.uint8(),
   rain: t.boolean(),
   seats: t.uint8(),
   host: t.string(),
@@ -83,6 +85,7 @@ export class RaceRoom extends Room {
     this.onMessage('ready', (client: Client, message: { round?: unknown; ready?: unknown } | null) =>
       this.race.setReady(client.sessionId, message?.round, message?.ready));
     this.onMessage('seats', (client: Client, seats: unknown) => this.race.setSeats(client.sessionId, seats));
+    this.onMessage('laps', (client: Client, laps: unknown) => this.race.setLaps(client.sessionId, laps));
     this.onMessage('kind', (client: Client, kind: unknown) => this.race.setKind(client.sessionId, kind));
     this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, cleanName(name)));
     let ticks = 0;

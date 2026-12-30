@@ -1,7 +1,7 @@
 // The client's view of the race. Your own cart reacts at once, and every cart is
 // shown at the same moment in time, so gaps look the same on every screen.
 import { createCart, NO_INPUT, type CartInput, type CartState } from '../sim/cart.ts';
-import { Heat, raceStep } from '../sim/heat.ts';
+import { Heat, LAPS, raceStep } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { wrapAngle, type Track } from '../sim/track.ts';
 import type { Snapshot } from './protocol.ts';
@@ -47,7 +47,7 @@ export class Prediction {
   constructor(track: Track, selfId: string) {
     this.track = track;
     this.selfId = selfId;
-    this.heat = new Heat(track, this.riders);
+    this.heat = new Heat(track, this.riders, LAPS[1]);
   }
 
   /** Your cart on the start line, to look at until the server answers. */
@@ -82,7 +82,7 @@ export class Prediction {
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     for (const [id, rider] of this.riders) {
       rider.previous = { ...rider.cart };
-      raceStep(rider.cart, id === this.selfId ? input : rider.input, this.heat.clock, this.track);
+      raceStep(rider.cart, id === this.selfId ? input : rider.input, this.heat.clock, this.track, this.heat.laps);
     }
     if (this.running) this.heat.tick(this.riders);
   }
@@ -102,8 +102,8 @@ export class Prediction {
 
     for (const [id, { slot, input, cart }] of riders) {
       const now = { ...cart };
-      if (id === this.selfId) this.pending.forEach((p, i) => raceStep(now, p, clock + i, this.track));
-      else for (let i = 0; i < lead; i++) raceStep(now, input, clock + i, this.track);
+      if (id === this.selfId) this.pending.forEach((p, i) => raceStep(now, p, clock + i, this.track, snapshot.laps));
+      else for (let i = 0; i < lead; i++) raceStep(now, input, clock + i, this.track, snapshot.laps);
 
       const rider = this.riders.get(id);
       if (!rider) {
@@ -127,7 +127,7 @@ export class Prediction {
       rider.cart = now;
     }
 
-    if (newRound) this.heat = new Heat(this.track, this.riders);
+    if (newRound) this.heat = new Heat(this.track, this.riders, snapshot.laps);
     // The clock runs ahead like your own cart does, so everybody's start signal comes
     // just early enough for their input to reach the server on time.
     const finished = new Map([...riders].filter(([, r]) => r.finish).map(([id, r]) => [id, r.finish]));

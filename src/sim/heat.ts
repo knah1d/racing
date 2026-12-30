@@ -4,7 +4,8 @@ import { autopilot, place } from './autopilot.ts';
 import { stepCart, TICK_RATE, type CartInput, type CartState } from './cart.ts';
 import { locate, type Track } from './track.ts';
 
-export const LAPS = 2;
+/** How many laps a race can have. Friends start with the middle one; the computer always races the shortest. */
+export const LAPS = [1, 2, 3] as const;
 /** A second to look around, then 3, 2, 1. */
 export const COUNTDOWN = 4 * TICK_RATE;
 /** Gaps are timed at marks this far apart, in metres. */
@@ -21,11 +22,11 @@ export function progress(track: Track, { x, z, lap, nextCheckpoint }: CartState)
 }
 
 /** Moves a cart by one tick of the race: held until the start signal, and walking on by itself past the finish. */
-export function raceStep(cart: CartState, input: CartInput, clock: number, track: Track): void {
+export function raceStep(cart: CartState, input: CartInput, clock: number, track: Track, laps: number): void {
   if (clock < 0) return;
   // Each keeps to their own side of the road, so nobody walks through anybody.
   const home = () => autopilot(cart, 'never', { side: Math.min(3, Math.max(-3, place(cart).side)), effort: 0.6 });
-  stepCart(cart, cart.lap > LAPS ? home() : input, track);
+  stepCart(cart, cart.lap > laps ? home() : input, track);
 }
 
 export class Heat {
@@ -33,13 +34,15 @@ export class Heat {
   clock = -COUNTDOWN;
   /** When each driver finished, by the same clock. */
   readonly finished = new Map<string, number>();
+  readonly laps: number;
   private readonly track: Track;
   private driven = new Map<string, number>();
   /** When each driver first passed each mark. */
   private readonly passed = new Map<string, number[]>();
 
-  constructor(track: Track, carts: Carts) {
+  constructor(track: Track, carts: Carts, laps: number) {
     this.track = track;
+    this.laps = laps;
     this.measure(carts);
   }
 
@@ -56,7 +59,7 @@ export class Heat {
   tick(carts: Carts): void {
     this.clock++;
     this.measure(carts);
-    for (const [id, { cart }] of carts) if (cart.lap > LAPS && !this.finished.has(id)) this.finished.set(id, this.clock);
+    for (const [id, { cart }] of carts) if (cart.lap > this.laps && !this.finished.has(id)) this.finished.set(id, this.clock);
   }
 
   /** Takes over what the server knows for certain. */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
-import { LAPS, progress } from '../sim/heat.ts';
+import { progress } from '../sim/heat.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { track } from '../sim/track.ts';
 import { ComputerRace, nextLevel } from './computerRace.ts';
@@ -45,7 +45,7 @@ test('the player starts behind everybody else', () => {
   assert.equal(new ComputerRace(track, 1).heat.order().at(-1), 'you');
 });
 
-test('rivals finish both laps on the road, without driving through each other', () => {
+test('rivals finish on the road, without driving through each other', () => {
   for (const level of [1, TOP_LEVEL]) {
     let overlap = 0;
     const race = run(level, (cart) => autopilot(cart), ({ riders, selfId, heat }) => {
@@ -57,7 +57,7 @@ test('rivals finish both laps on the road, without driving through each other', 
       assert.equal(new Set(heat.order()).size, riders.size);
     });
     assert.ok(overlap < TICK_RATE, `overlapped for ${overlap} ticks on level ${level}`);
-    for (const { cart } of race.riders.values()) assert.ok(cart.lap > LAPS);
+    for (const { cart } of race.riders.values()) assert.ok(cart.lap > race.heat.laps);
   }
 });
 
@@ -68,7 +68,7 @@ test('after rain the rivals find their way round most of the mud', () => {
     while (race.heat.finished.size < 3) {
       race.tick(NO_INPUT);
       for (const [id, { cart }] of race.riders) {
-        if (id === race.selfId || cart.lap > LAPS) continue;
+        if (id === race.selfId || cart.lap > race.heat.laps) continue;
         all++;
         if (cart.mud > 0.3) wet++;
         assert.ok(!cart.offRoad, `${id} left the road`);

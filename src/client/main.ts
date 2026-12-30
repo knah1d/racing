@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING, SEATS } from '../net/protocol.ts';
-import { createCart, KINDS, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
-import { LAPS } from '../sim/heat.ts';
+import { createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { pickWeather } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
@@ -22,6 +21,7 @@ import { paintSigns } from './signs.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
 import { t, translatePage } from './text.ts';
+import { createVoices } from './voices.ts';
 import { createWorld } from './world.ts';
 
 const STEP = 1 / TICK_RATE;
@@ -50,6 +50,7 @@ const menu = createMenu(hud.toast, {
   friends: () => void join(),
   home: goHome,
   seats: (seats) => connection?.setSeats(seats),
+  laps: (laps) => connection?.setLaps(laps),
   name: (name) => connection?.setName(name),
   kind: chooseCart,
 });
@@ -64,6 +65,7 @@ await document.fonts.load('700 74px Atma', t('গরুর গাড়ি দ�
 const world = createWorld(track, assets);
 const quality = createQuality(renderer, world.setShadows);
 const sound = createSound(world.places);
+const voices = createVoices(sound);
 menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ: আছে' : 'শব্দ: নেই'), sound.toggle);
 let helping = localStorage.getItem('help') !== 'off';
 menu.addSwitch('steady', () => t(helping ? 'সাহায্য: আছে' : 'সাহায্য: নেই'), () => {
@@ -296,9 +298,17 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   return yaw;
 }
 
+/** What the player's own hands did last. */
+let own: CartInput = { ...NO_INPUT };
+const ember = new THREE.Vector3();
+let puffing = 0;
+
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, CartState>();
+  puffing += dt;
+  const smoking = puffing > 0.11;
+  if (smoking) puffing = 0;
   for (const [id, model] of models) {
     if (current.riders.get(id)?.cart.kind === model.kind) continue;
     world.scene.remove(model.object);
@@ -316,7 +326,13 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     // The oxen stand while a race is paused, instead of running on the spot.
     if (paused) view.speed = view.turn = 0;
     views.set(id, view);
-    model.update(view, dt);
+    const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
+    const blow = model.update(view, dt, calls);
+    if (blow) {
+      sound.crack(blow);
+      dust.puff(blow);
+    }
+    if (smoking) dust.smoke(model.ember(ember));
     dust.kick(view, dt, !!current.track.mud);
   }
   dust.update(dt);
@@ -325,7 +341,6 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
 
 let lastFrame = performance.now();
 let pending = 0;
-let urging = false;
 renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
@@ -341,10 +356,9 @@ renderer.setAnimationLoop((now: number) => {
     if (!paused) pending += dt;
     const inputs: CartInput[] = [];
     while (pending >= STEP) {
-      const own = readInput();
-      if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= LAPS) coach.tick(race.self.cart, own, race.heat.clock);
+      own = readInput();
+      if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= race.heat.laps) coach.tick(race.self.cart, own, race.heat.clock);
       const input = helping && usingTouch() ? steady(own, race.self.cart) : own;
-      urging = input.urge;
       race.tick(input);
       inputs.push(input);
       pending -= STEP;
@@ -359,17 +373,20 @@ renderer.setAnimationLoop((now: number) => {
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
     sound.update(views, race.selfId, yaw, menu.isOpen(), dt);
+    if (!paused) voices.update(race, views, own, dt);
+    if (posing) voices.hush();
+    voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
     world.follow(view.x, view.z, yaw, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     const text = news(race);
-    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, urging);
+    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, own.urge);
     if (race.running && !paused) followRace(race, text);
     menu.showRace(race, text);
     reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);
     const best = self.cart.bestLapTicks ? t('সেরা পাক {time}', { time: formatTime(self.cart.bestLapTicks) }) : '';
-    menu.setRecord([best, quality.summary()].filter(Boolean).join(' · '));
+    menu.setRecord(best, quality.summary());
   }
   renderer.render(world.scene, camera);
 });

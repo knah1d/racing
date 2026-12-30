@@ -6,6 +6,7 @@ export interface Connection {
   send(inputs: CartInput[]): void;
   setReady(round: number, ready: boolean): void;
   setSeats(seats: number): void;
+  setLaps(laps: number): void;
   setKind(kind: number): void;
   setName(name: string): void;
   leave(): void;
@@ -49,7 +50,7 @@ function delayLine(): (deliver: () => void) => void {
 type FlatRider = CartState & CartInput & Omit<RiderSnapshot, 'input' | 'cart'>;
 type FlatRace = Omit<Snapshot, 'riders'> & { riders: Map<string, FlatRider> };
 
-function readSnapshot({ round, running, over, clock, mud, rain, seats, host, wait, riders: flat }: FlatRace): Snapshot {
+function readSnapshot({ round, running, over, clock, mud, laps, nextLaps, rain, seats, host, wait, riders: flat }: FlatRace): Snapshot {
   const riders: Snapshot['riders'] = new Map();
   flat.forEach((r, id) => {
     riders.set(id, {
@@ -70,7 +71,7 @@ function readSnapshot({ round, running, over, clock, mud, rain, seats, host, wai
       },
     });
   });
-  return { round, running, over, clock, mud, rain, seats, host, wait, riders };
+  return { round, running, over, clock, mud, laps, nextLaps, rain, seats, host, wait, riders };
 }
 
 export async function connect(
@@ -103,6 +104,7 @@ export async function connect(
     },
     setReady: (round, ready) => open && room.send('ready', { round, ready }),
     setSeats: (seats) => open && room.send('seats', seats),
+    setLaps: (laps) => open && room.send('laps', laps),
     setName: (name) => open && room.send('name', name),
     setKind: (kind) => open && room.send('kind', kind),
     leave() {

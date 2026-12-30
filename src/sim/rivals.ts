@@ -2,7 +2,6 @@
 // drive the whole race at the level they started it: no catching up, no waiting.
 import { autopilot, place } from './autopilot.ts';
 import type { CartInput, CartState } from './cart.ts';
-import { LAPS } from './heat.ts';
 import { dryLine } from './mud.ts';
 import { track, type Track } from './track.ts';
 
@@ -52,9 +51,9 @@ export class Rival {
   }
 
   /** `mud` is what lies on the road in this race. */
-  drive(cart: CartState, others: Iterable<CartState>, mud?: Track['mud']): CartInput {
+  drive(cart: CartState, others: Iterable<CartState>, laps: number, mud?: Track['mud']): CartInput {
     // Even the hasty ones have learnt by the last lap.
-    const { from, until } = cart.lap < LAPS ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
+    const { from, until } = cart.lap < laps ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
     this.galloping = !cart.winded && cart.stamina > (this.galloping ? until : from);
     return autopilot(cart, 'smart', {
       side: this.steerClear(cart, others, mud),

@@ -1,6 +1,6 @@
 // A race against the computer. It runs on the player's own phone and needs no server.
 import { createCart, NO_INPUT, type CartInput } from '../sim/cart.ts';
-import { Heat, raceStep } from '../sim/heat.ts';
+import { Heat, LAPS, raceStep } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
@@ -20,7 +20,7 @@ export class ComputerRace extends Prediction {
     // From the back row the player sees everyone they have to pass.
     this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length, kind), { ...NO_INPUT });
     this.called = new Map([...CHARACTERS.map(({ id, name }) => [id, name] as const), [this.selfId, 'তুমি']]);
-    this.heat = new Heat(this.track, this.riders);
+    this.heat = new Heat(this.track, this.riders, LAPS[0]);
   }
 
   override get names(): ReadonlyMap<string, string> {
@@ -37,11 +37,11 @@ export class ComputerRace extends Prediction {
     // Everyone decides before anyone moves, so nobody reacts to the future.
     for (const [id, rider] of this.riders) {
       const others = carts.filter((cart) => cart !== rider.cart);
-      if (started) rider.input = this.rivals.get(id)?.drive(rider.cart, others, this.track.mud) ?? input;
+      if (started) rider.input = this.rivals.get(id)?.drive(rider.cart, others, this.heat.laps, this.track.mud) ?? input;
     }
     for (const rider of this.riders.values()) {
       rider.previous = { ...rider.cart };
-      raceStep(rider.cart, rider.input, clock, this.track);
+      raceStep(rider.cart, rider.input, clock, this.track, this.heat.laps);
     }
     this.heat.tick(this.riders);
   }

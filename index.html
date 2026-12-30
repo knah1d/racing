@@ -55,6 +55,9 @@
       <p id="count" role="status" hidden></p>
       <p id="notice" role="status" hidden></p>
       <p id="coach" role="status" hidden></p>
+      <!-- What the drivers shout. -->
+      <p id="they-say" class="bubble" hidden></p>
+      <p id="says" class="bubble" hidden></p>
       <button id="open-menu" class="tin" type="button" aria-label="Menu"><i></i><i></i></button>
       <button id="stop" class="tin" type="button" tabindex="-1"><span data-t>থামো</span><kbd>S</kbd></button>
       <button id="gallop" type="button" tabindex="-1">
@@ -85,9 +88,10 @@
         <ul id="riders"></ul>
         <div id="lobby">
           <p id="seats"><button type="button"></button><button type="button"></button><button type="button"></button> <span data-t>জন</span></p>
+          <p id="laps"><button type="button"></button><button type="button"></button><button type="button"></button> <span data-t>পাক</span></p>
           <input id="name" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" />
         </div>
-        <p id="record" hidden></p>
+        <p id="record" hidden><b id="best"></b><span id="picture"></span></p>
       </section>
       <div id="actions" hidden>
         <button id="play" type="button" class="tin main" autofocus></button>

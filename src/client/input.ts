@@ -19,13 +19,14 @@ let touch = matchMedia('(pointer: coarse)').matches;
 
 export const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-let arrows = localStorage.getItem('steering') === 'arrows';
+// Kept under a new name since the reins got a voice, so that everybody meets them once.
+let arrows = localStorage.getItem('steer with') === 'arrows';
 export const usingArrows = () => arrows;
 
 /** Thumbs steer with the reins, or with two arrows. */
 export function setArrows(on: boolean): void {
   arrows = on;
-  localStorage.setItem('steering', on ? 'arrows' : 'reins');
+  localStorage.setItem('steer with', on ? 'arrows' : 'reins');
   document.documentElement.classList.toggle('reins', !on);
 }
 

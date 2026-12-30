@@ -1,6 +1,5 @@
 import type { PredictedRider, Prediction } from '../net/prediction.ts';
 import { TICK_RATE } from '../sim/cart.ts';
-import { LAPS } from '../sim/heat.ts';
 import type { Patch } from '../sim/mud.ts';
 import type { Track } from '../sim/track.ts';
 import { el, usingTouch } from './input.ts';
@@ -108,7 +107,9 @@ export function createHud(track: Track) {
       updateMap(riders, selfId);
       place.hidden = gap.hidden = !race.running;
       updateRace(race);
-      write(lap, digits(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`));
+      // A single lap needs no counting.
+      lap.parentElement!.hidden = heat.laps === 1;
+      write(lap, digits(`${Math.min(heat.laps, Math.max(1, cart.lap))}/${heat.laps}`));
       write(time, formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock)));
       write(kmh, digits(Math.round(Math.abs(cart.speed) * 3.6)));
 
@@ -126,7 +127,7 @@ export function createHud(track: Track) {
       if (say !== label) gallopLabel.textContent = t((label = say));
 
       if (cart.lap > laps && laps > 0) {
-        if (cart.lap <= LAPS) toast(cart.lap === LAPS ? t('শেষ পাক!') : t('পাক {n}', { n: cart.lap }));
+        if (cart.lap <= heat.laps) toast(cart.lap === heat.laps ? t('শেষ পাক!') : t('পাক {n}', { n: cart.lap }));
       }
       laps = cart.lap;
       const showToast = performance.now() < toastUntil;

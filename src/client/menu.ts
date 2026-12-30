@@ -1,6 +1,7 @@
 import type { Prediction } from '../net/prediction.ts';
 import { cleanName, SEATS } from '../net/protocol.ts';
 import { KINDS } from '../sim/cart.ts';
+import { LAPS } from '../sim/heat.ts';
 import { el, pressReset, setActive, setArrows, usingArrows, usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
 import { digits, language, switchLanguage, t } from './text.ts';
@@ -25,6 +26,7 @@ export function createMenu(toast: (text: string) => void, on: {
   friends: () => void;
   home: () => void;
   seats: (seats: number) => void;
+  laps: (laps: number) => void;
   name: (name: string) => void;
   kind: (kind: number) => void;
 }) {
@@ -33,8 +35,14 @@ export function createMenu(toast: (text: string) => void, on: {
     ['status', 'riders', 'invite', 'restart', 'reset', 'home', 'turn', 'record', 'loading'].map((id) => el(id));
   const [play, computer] = [el<HTMLButtonElement>('play'), el<HTMLButtonElement>('computer')];
   const [title, modes, room, actions, extras, level] = [el('title'), el('modes'), el('room'), el('actions'), el('extras'), el('level')];
-  const seatButtons = [...document.querySelectorAll<HTMLButtonElement>('#seats button')];
-  seatButtons.forEach((button, i) => (button.textContent = digits(SEATS[i])));
+  const numbered = (id: string, numbers: readonly number[], choose: (n: number) => void) =>
+    [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)].map((button, i) => {
+      button.textContent = digits(numbers[i]);
+      button.addEventListener('click', () => choose(numbers[i]));
+      return button;
+    });
+  const seatButtons = numbered('seats', SEATS, on.seats);
+  const lapButtons = numbered('laps', LAPS, on.laps);
   const name = el<HTMLInputElement>('name');
   const carts = el('carts');
   let kind = Number(localStorage.getItem('cart'));
@@ -88,7 +96,6 @@ export function createMenu(toast: (text: string) => void, on: {
     on.home();
     computer.focus();
   });
-  seatButtons.forEach((button, i) => button.addEventListener('click', () => on.seats(SEATS[i])));
   name.value = localStorage.getItem('name') ?? '';
   name.addEventListener('change', () => {
     name.value = cleanName(name.value);
@@ -201,9 +208,11 @@ export function createMenu(toast: (text: string) => void, on: {
       if (waited && connected && document.activeElement !== name) play.focus();
       if (started) toast(text);
     },
-    setRecord(text: string) {
-      record.hidden = !text;
-      record.textContent = text;
+    /** The best lap so far, and in small letters how the picture is drawn. */
+    setRecord(best: string, picture: string) {
+      record.hidden = !best && !picture;
+      if (el('best').textContent !== best) el('best').textContent = best;
+      if (el('picture').textContent !== picture) el('picture').textContent = picture;
     },
     /** Shows who is here, and in a room of friends how far along everybody is. */
     showRace({ riders, names: now, latest, running, selfId, heat }: Prediction, news: string) {
@@ -216,6 +225,10 @@ export function createMenu(toast: (text: string) => void, on: {
         seatButtons.forEach((button, i) => {
           button.disabled = !mine || SEATS[i] < present;
           button.setAttribute('aria-pressed', String(SEATS[i] === latest.seats));
+        });
+        lapButtons.forEach((button, i) => {
+          button.disabled = !mine;
+          button.setAttribute('aria-pressed', String(LAPS[i] === latest.nextLaps));
         });
         play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
         if (news || running) status.textContent = news || t('দৌড় চলছে');
