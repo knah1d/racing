@@ -9,7 +9,10 @@ export const SERVER_PORT = 2567;
 export const ROOM_FULL = 4290;
 /** The server sends its state every this many ticks (20 times a second). */
 export const TICKS_PER_SNAPSHOT = 3;
-export const ROOM_CODE = /^[a-z0-9]{6}$/;
+/** Somebody else opened a room with this code first. */
+export const CODE_TAKEN = 4291;
+/** Four digits, which are easy to say on the phone. Links from before that have six letters. */
+export const ROOM_CODE = /^(\d{4}|[a-z0-9]{6})$/;
 
 /** One tick of input. Inputs travel in order, so they need no sequence number. */
 export type PackedInput = [throttle: number, brake: number, steer: number, urge: 0 | 1, reset: 0 | 1];
@@ -27,6 +30,10 @@ export interface RiderSnapshot {
   /** The connection that drives this cart. Empty while the computer drives for somebody who dropped out. */
   session: string;
   name: string;
+  /** Has the next road in front of them. Before the first race everybody waits for this. */
+  here: boolean;
+  /** Has left the game for another app, perhaps to send the link. */
+  away: boolean;
   /** Wants the next race to start. */
   ready: boolean;
   /** When this rider finished, by the race clock; 0 before that. */

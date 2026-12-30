@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Client, type Room } from '@colyseus/sdk';
-import { ROOM_FULL, ROOM_NAME } from '../net/protocol.ts';
+import { Client, ErrorCode, type Room } from '@colyseus/sdk';
+import { CODE_TAKEN, ROOM_FULL, ROOM_NAME } from '../net/protocol.ts';
 import { createServer } from './server.ts';
 
 const PORT = 25671;
@@ -20,9 +20,9 @@ async function join(code: unknown, options = {}): Promise<Room> {
 /** Drives everybody to the start signal. */
 async function begin(...riders: Room[]): Promise<void> {
   await until('everybody is there', () => riders.every((r) => r.state.riders?.size === riders.length));
-  for (const r of riders) r.send('ready', { round: r.state.round, ready: true });
+  for (const r of riders) r.send('here', { road: r.state.nextRoad, away: false });
   await until('the race starts', () => riders.every((r) => r.state.running));
-  await sleep(3900);
+  await sleep(2900);
   await until('the signal', () => riders[0].state.clock >= 0);
 }
 
@@ -79,6 +79,17 @@ test('different codes are different rooms', async () => {
 test('bad room codes are refused, even while other rooms are open', async () => {
   await join('eeeeee');
   for (const code of [undefined, 'x', 'AAAAAA', 5, {}]) await assert.rejects(join(code));
+});
+
+test('a code that was told finds the room, a wrong one opens none, and nobody opens a second room with it', async () => {
+  const host = await join('4827', { key: 'host', fresh: true });
+  const typed = (code: string) => client.join(ROOM_NAME, { code, key: 'friend' });
+  await assert.rejects(typed('4828'), { code: ErrorCode.MATCHMAKE_INVALID_CRITERIA });
+  await assert.rejects(join('4827', { key: 'stranger', fresh: true }), { code: CODE_TAKEN });
+  const friend = await typed('4827');
+  rooms.push(friend);
+  assert.equal(friend.roomId, host.roomId);
+  await begin(host, friend);
 });
 
 test('a full room turns the next one away instead of opening another with the same code', async () => {

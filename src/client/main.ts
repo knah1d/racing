@@ -17,7 +17,7 @@ import { loadAssets } from './assets.ts';
 import { createCartFactory, trophyOf, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
-import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
+import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, type Connection, type Way } from './connection.ts';
 import { createDust } from './dust.ts';
 import { createFair } from './fair.ts';
 import { createFinale } from './finale.ts';
@@ -63,7 +63,7 @@ const hud = createHud();
 const menu = createMenu(hud.toast, {
   computer: raceComputer,
   challenge: raceChallenge,
-  friends: () => void join(),
+  friends: (code) => void join(code),
   home: goHome,
   seats: (seats) => connection?.setSeats(seats),
   laps: (laps) => connection?.setLaps(laps),
@@ -147,8 +147,9 @@ let visit = 0;
 let called = Infinity;
 /** The round whose results the player has seen enough of. */
 let seen = -1;
-/** What the server was last told about being ready. */
+/** What the server was last told about being ready, and about being here. */
 let told = '';
+let toldHere = '';
 /** What the results say about the next race against the computer. */
 let outlook = '';
 /** The lap just driven against the computer. */
@@ -314,19 +315,30 @@ function compare(ghost: Ghost | null, time: number): Words {
   return words;
 }
 
-/** Goes to the room of friends, and back in whenever the connection drops. */
-async function join() {
+/** Goes to the room of friends, and back in whenever the connection drops. `code` is one that a friend has told. */
+async function join(code?: string) {
   const mine = ++visit;
+  let way: Way = code ? 'typed' : invited() ? 'again' : 'made';
+  if (way !== 'again') enterCode(code);
   show(Prediction.waiting(menu.road(), menu.playerKind()));
   menu.setStatus(t('ঘরে ঢুকছে…'), false);
   while (mine === visit) {
     try {
-      await stay(mine);
+      await stay(mine, way);
       if (mine !== visit) return;
+      way = 'again';
       if (!race.running) show(Prediction.waiting(menu.road(), menu.playerKind()));
       menu.setStatus(t('লাইন কেটে গেছে। আবার ঢুকছে…'), false);
     } catch (error) {
       if (mine !== visit) return;
+      if (isTaken(error)) {
+        enterCode();
+        continue;
+      }
+      if (isMissing(error)) {
+        leaveRoom();
+        return menu.meet(t('এই কোডে কোনো ঘর নেই। আবার দেখো।'));
+      }
       if (!isFull(error)) console.warn('Could not join the race server', error);
       menu.setStatus(t(isFull(error) ? 'এই ঘর ভরা। জায়গা হলেই ঢুকবে।' : 'সার্ভার পাওয়া যাচ্ছে না। আবার চেষ্টা চলছে…'), false);
     }
@@ -335,12 +347,12 @@ async function join() {
 }
 
 /** Resolves when the connection is lost. */
-async function stay(mine: number) {
+async function stay(mine: number, way: Way) {
   let lost = () => {};
   const end = new Promise<void>((resolve) => (lost = resolve));
   let view: Prediction | null = null;
   const joined = await connect(
-    roomCode(),
+    way,
     { name: menu.playerName(), ...menu.choices(), kind: menu.playerKind(), look: purse.look() },
     (snapshot, selfId) => {
       if (mine !== visit) return;
@@ -352,6 +364,8 @@ async function stay(mine: number) {
       lineUp();
       // Whoever is still reading the menu is needed on the road now.
       if (snapshot.running) menu.close();
+      // Somebody left while everybody was counting down.
+      else if (round !== undefined) menu.open();
     },
     lost,
   );
@@ -361,7 +375,7 @@ async function stay(mine: number) {
   joined.setName(menu.playerName());
   joined.setKind(menu.playerKind());
   joined.setLook(purse.look());
-  told = '';
+  told = toldHere = '';
   menu.setStatus(t('বন্ধুদের ডাকো!'), true);
   await end;
   if (mine === visit) connection = null;
@@ -380,17 +394,36 @@ function news({ latest, heat, selfId, self, track }: Prediction): string {
   // The menu has buttons that say how many laps.
   const elsewhere = nextRoad !== track.road ? ` · ${t(ROADS[nextRoad].name)}` : '';
   const next = (menu.isOpen() ? '' : `${elsewhere} · ${t('{n} পাক', { n: nextLaps })}`) + (rain ? ` · ${t('কাদার দৌড়')}` : '');
-  const missing = seats - [...riders.values()].filter((r) => r.session).length;
+  const present = [...riders.values()].filter((r) => r.session).length;
+  const missing = seats - present;
   const share = arriving(nextRoad);
-  if (share !== null && !menu.isOpen()) return t('আসছে {n}%', { n: Math.floor(share * 100) }) + next;
+  if (share !== null && (!menu.isOpen() || !missing)) return t('আসছে {n}%', { n: Math.floor(share * 100) }) + next;
+  if (!running) {
+    if (missing > 0) return t('{all} জনের {n} জন এসেছে', { all: seats, n: present }) + next;
+    // The list below it says who.
+    const late = [...riders].find(([id, r]) => id !== selfId && !r.here)?.[1];
+    return t(!late ? 'শুরু হচ্ছে!' : late.away ? 'একজন বাইরে আছে' : 'একজনের রাস্তা আসছে…') + next;
+  }
   if (missing > 0) return t('আরও {n} জন বাকি', { n: missing }) + next;
   return (wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু')) + next;
 }
 
-/** Lets the server know whether this player is waiting at the line or busy with a menu. */
+/** Lets the server know whether this player could race: with the road on a screen that somebody looks at. */
+function reportHere({ latest }: Prediction) {
+  if (!latest || !connection) return;
+  const [road, away] = [arriving(latest.nextRoad) === null ? latest.nextRoad : -1, document.hidden];
+  const now = `${road} ${away}`;
+  if (now === toldHere) return;
+  toldHere = now;
+  connection.setHere(road, away);
+}
+// Nothing is drawn while the page is hidden, so that would come too late.
+document.addEventListener('visibilitychange', () => reportHere(race));
+
+/** After a race, lets the server know whether this player is waiting at the line or busy with a menu. */
 function reportReady({ latest }: Prediction) {
   if (!latest || !connection) return;
-  const ready = !menu.isOpen() && (!latest.running || seen === latest.round) && arriving(latest.nextRoad) === null;
+  const ready = latest.over && !menu.isOpen() && seen === latest.round && arriving(latest.nextRoad) === null;
   const now = `${latest.round} ${ready}`;
   if (now === told) return;
   told = now;
@@ -689,6 +722,7 @@ renderer.setAnimationLoop((now: number) => {
     mama.update(dt, posing, paused && race.heat.started && self.cart.lap <= race.heat.laps);
     if (race.running && !paused) followRace(race, view, text);
     menu.showRace(race, text, arriving);
+    reportHere(race);
     reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);
     const best = self.cart.bestLapTicks ? t('সেরা পাক {time}', { time: formatTime(self.cart.bestLapTicks) }) : '';

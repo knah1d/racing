@@ -14,7 +14,9 @@ const MAX_GUESSES = 15;
 /** Early inputs worth keeping. A longer backlog only adds delay to the controls. */
 const MAX_QUEUE = 6;
 const RETIME_TICKS = TICK_RATE / 2;
-/** Once half the room is ready, the others get this long. */
+/** 3, 2, 1: how long the first race takes to start once every friend is here. */
+export const ALL_HERE = 3 * TICK_RATE;
+/** Between races, once half the room is ready, the others get this long. */
 export const PATIENCE = 20 * TICK_RATE;
 /** Ends a race that nobody drives. */
 const LONGEST = 10 * 60 * TICK_RATE;
@@ -29,6 +31,9 @@ interface Rider {
   /** Secret of the player's open page, to give them their own cart back. */
   key: string;
   name: string;
+  /** The road that is ready on their screen, or -1. */
+  road: number;
+  away: boolean;
   ready: boolean;
   standIn: Rival | null;
   /** The cart they chose for the next race. */
@@ -53,6 +58,8 @@ interface Rider {
 
 /** The part of a rider that belongs to one connection. */
 const freshLink = () => ({
+  road: -1,
+  away: false,
   standIn: null,
   queue: [],
   held: { ...NO_INPUT },
@@ -72,6 +79,8 @@ export class Race {
   over = false;
   private heat: Heat;
   private wait = 0;
+  /** Counting down to the first race, which is off again if somebody leaves. */
+  private gathering = false;
   private road: number;
   private nextRoad: number;
   /** The road, with the mud of this race. */
@@ -80,6 +89,8 @@ export class Race {
   private mud: number;
   /** The weather of the race after this one, so that everybody can choose a cart for it. */
   private nextMud: number;
+  /** The weather that came with the race now on. */
+  private thisMud = 0;
   /** What the host has chosen for the race after this one. */
   private nextLaps: number;
   /** The key of whoever came first. */
@@ -138,6 +149,12 @@ export class Race {
     if (rider) rider.name = name;
   }
 
+  /** `road` is the one that is ready on their screen, if any. */
+  setHere(session: string, road: unknown, away: unknown): void {
+    const rider = this.find(session)?.[1];
+    if (rider) Object.assign(rider, { road: typeof road === 'number' ? road : -1, away: away === true });
+  }
+
   /** Ignored when it was meant for an earlier round. */
   setReady(session: string, round: unknown, ready: unknown): void {
     const rider = this.find(session)?.[1];
@@ -192,6 +209,7 @@ export class Race {
 
   tick(): void {
     this.ticks++;
+    if (this.gathering && this.heat.clock < 0 && !this.allHere) this.callOff();
     for (const rider of this.riders.values()) {
       if (rider.standIn) {
         const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
@@ -221,7 +239,7 @@ export class Race {
     const won = this.running ? prizes(this.heat) : new Map<string, number>();
     this.reset(places);
     for (const [id, rider] of this.riders) rider.prize = won.get(id) ?? 0;
-    this.nextMud = this.weather();
+    [this.thisMud, this.nextMud] = [this.nextMud, this.weather()];
     this.running = true;
     this.heat.clock = clock;
   }
@@ -249,6 +267,8 @@ export class Race {
         cart: { ...r.cart },
         session: r.session,
         name: r.name,
+        here: this.isHere(r),
+        away: r.away,
         ready: r.ready,
         finish: this.heat.finished.get(id) ?? 0,
         look: r.look,
@@ -299,8 +319,23 @@ export class Race {
     this.running = false;
   }
 
+  private isHere({ session, road, away }: Rider): boolean {
+    return !!session && !away && road === this.nextRoad;
+  }
+
+  private get allHere(): boolean {
+    return this.present.filter((r) => this.isHere(r)).length === this.seats;
+  }
+
+  /** Back to waiting, for the same race. */
+  private callOff(): void {
+    this.nextMud = this.thisMud;
+    this.lineUp();
+  }
+
   private reset(places: string[]): void {
     this.round++;
+    this.gathering = false;
     this.over = false;
     this.wait = 0;
     this.mud = this.mudAhead;
@@ -323,8 +358,14 @@ export class Race {
     return clock > Math.min(LONGEST, Math.min(...finished.values()) + CLOSING);
   }
 
-  /** Starts once every seat is taken and everybody is ready, or has had time enough to be. */
+  /** The first race starts by itself once every friend is here. The next one once everybody is ready, or has had time enough to be. */
   private gather(): void {
+    if (!this.running) {
+      if (!this.allHere) return;
+      this.start(-ALL_HERE);
+      this.gathering = true;
+      return;
+    }
     const { present } = this;
     const ready = present.filter((r) => r.ready).length;
     if (present.length !== this.seats || ready * 2 < this.seats) this.wait = 0;

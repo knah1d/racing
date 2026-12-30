@@ -8,12 +8,21 @@ const ENGLISH: Record<string, string> = {
   '২, ৩ বা ৪ জন': '2, 3 or 4 of you',
   'লেভেল {n}': 'Level {n}',
   'আসছে {n}%': 'Loading {n}%',
-  'আমি তৈরি': 'I’m ready',
   'চালিয়ে যাও': 'Keep going',
   'নতুন দৌড়': 'New race',
   'রাস্তায় ফেরো': 'Back to the road',
   'বাড়ি': 'Home',
   'বন্ধুদের ডাকো': 'Invite friends',
+  'নতুন ঘর খোলো': 'Open a new room',
+  'বন্ধুর কোড আছে?': 'Got a friend’s code?',
+  'কোড': 'Code',
+  'এই কোডে কোনো ঘর নেই। আবার দেখো।': 'There is no room with this code. Check it again.',
+  '{all} জনের {n} জন এসেছে': '{n} of {all} are here',
+  'একজন বাইরে আছে': 'Someone is away',
+  'অন্য অ্যাপে আছে': 'in another app',
+  'একজনের রাস্তা আসছে…': 'Someone is still loading',
+  'রাস্তা আসছে…': 'the road is loading…',
+  'শুরু হচ্ছে!': 'Here we go!',
   'লিংক কপি হয়েছে': 'Link copied',
   'জন': 'carts',
   'তোমার নাম': 'Your name',
@@ -334,6 +343,9 @@ export function switchLanguage(): void {
 /** Writes numbers with the digits of the language. */
 export const digits = (text: string | number) =>
   language === 'en' ? String(text) : String(text).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+
+/** The same digits as computers write them, whichever keyboard they come from. */
+export const plain = (text: string) => text.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
 
 /** The text in the player's language, with `{gaps}` filled in. Names people chose come out as they are. */
 export function t(bangla: string, fill: Record<string, string | number> = {}): string {
