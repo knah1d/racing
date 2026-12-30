@@ -5,7 +5,14 @@ import type { CartInput, CartState } from '../sim/cart.ts';
 export interface Connection {
   id: string;
   send(inputs: CartInput[]): void;
+  leave(): void;
 }
+
+/** Whether this page was opened from an invite link. */
+export const invited = () => ROOM_CODE.test(location.hash.slice(1));
+
+/** Takes the room code out of the address, so a reload does not go back there. */
+export const forgetRoom = () => history.replaceState(null, '', location.pathname + location.search);
 
 /** The room code lives in the URL hash, so the page address is the invite link. */
 export function roomCode(): string {
@@ -69,14 +76,18 @@ export async function connect(
     incoming(() => open && onSnapshot(snapshot, room.sessionId));
   });
   room.onLeave(() => {
+    if (open) onClosed();
     open = false;
-    onClosed();
   });
   return {
     id: room.sessionId,
     send(inputs) {
       const message = inputs.map(packInput);
       outgoing(() => open && room.send('input', message));
+    },
+    leave() {
+      open = false;
+      void room.leave();
     },
   };
 }

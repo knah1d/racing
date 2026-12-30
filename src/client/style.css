@@ -24,8 +24,8 @@ body {
 #scene { display: block; width: 100%; height: 100%; }
 button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
 button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-/* The menu focuses Start for keyboards; thumbs do not need to see that. */
-.touch #play:focus-visible { outline: none; }
+/* The menu focuses its main button for keyboards; thumbs do not need to see that. */
+.touch #menu .main:focus-visible { outline: none; }
 kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: center; font: inherit; font-size: 0.85em; font-weight: 700; color: var(--night); background: var(--ink); border-radius: 4px; }
 .touch kbd, .touch .for-keys, html:not(.touch) .for-touch { display: none; }
 
@@ -45,6 +45,13 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: cen
 #map .road { stroke: var(--ink); stroke-width: 5; }
 #map circle { stroke: var(--night); stroke-width: 4; }
 #map .self { stroke: var(--ink); }
+
+#place { top: calc(var(--edge-top) - 8px); left: calc(var(--edge-left) + 108px); font-size: 50px; font-weight: 800; line-height: 1.3; text-shadow: 0 2px 0 var(--night), 0 0 10px rgb(28 24 40 / 0.7); }
+#count { top: 14%; left: 50%; translate: -50% 0; font-size: 120px; font-weight: 800; line-height: 1.3; color: var(--marigold); text-shadow: 0 4px 0 var(--night), 0 0 24px rgb(28 24 40 / 0.6);  }
+#count b { display: inline-block; animation: land 0.35s ease-out; }
+@keyframes land { from { scale: 1.8; opacity: 0; } }
+/* The oxen walk home by themselves. */
+.finished #hud { visibility: hidden; }
 
 #notice { top: calc(var(--edge-top) + 50px); left: 50%; translate: -50% 0; max-width: 80vw; padding: 5px 18px; text-align: center; font-size: 19px; font-weight: 700; background: var(--shade); border-radius: 6px; }
 #notice.warning { color: var(--night); background: var(--marigold); }
@@ -100,6 +107,18 @@ html:not(.touch) #steer-base { display: none; }
 #actions button, #turn button { flex: 1 1 140px; min-height: 50px; padding: 8px 16px; font-weight: 700; background: rgb(255 244 220 / 0.14); border-radius: 6px; }
 #actions .main { flex-grow: 1.6; font-size: 20px; color: var(--night); background: var(--marigold); }
 
+#results { position: fixed; inset: 0; margin: auto; display: grid; grid-template: "verdict standing" auto "margin standing" 1fr "level standing" auto "menu again" auto / 1fr 1.15fr; gap: 4px 24px; width: min(720px, calc(100vw - var(--edge-left) - var(--edge-right))); height: fit-content; max-height: calc(100dvh - 16px); padding: 16px 20px; overflow: auto; background: #2a2438; border-top: 6px solid var(--marigold); border-radius: 10px; font-variant-numeric: tabular-nums; }
+#verdict { grid-area: verdict; font-size: 44px; font-weight: 800; line-height: 1.35; color: var(--marigold); }
+#margin { grid-area: margin; font-size: 19px; font-weight: 700; }
+#level { grid-area: level; opacity: 0.85; }
+#standing { grid-area: standing; padding: 0; list-style: none; font-size: 18px; }
+#standing li { display: grid; grid-template-columns: 3em 1fr auto; padding: 7px 12px; border-left: 6px solid var(--paint); }
+#standing li + li { margin-top: 4px; }
+#standing .self { font-weight: 800; color: var(--night); background: var(--ink); }
+#results button { min-height: 60px; margin-top: 12px; font-weight: 700; background: rgb(255 244 220 / 0.14); border-radius: 6px; }
+#results #again { grid-area: again; font-size: 28px; font-weight: 800; color: var(--night); background: var(--marigold); }
+#to-menu { grid-area: menu; }
+
 #turn { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center; background: var(--night); }
 #turn h2 { font-size: 24px; }
 #turn button { margin-top: 14px; flex: none; }
@@ -117,6 +136,8 @@ html:not(.touch) #steer-base { display: none; }
   #menu[open] { grid-template: "title" "room" "help" "actions" / 1fr; }
   #room { padding: 14px 20px 0; }
   #map { top: calc(var(--edge-top) + 46px); width: 78px; height: 78px; }
+  #place { top: calc(var(--edge-top) + 40px); left: auto; right: var(--edge-right); margin-right: 64px; }
+  #results { grid-template: "verdict" "margin" "standing" "level" "again" "menu" / 1fr; }
   #bar { left: var(--edge-left); translate: none; gap: 14px; padding-inline: 14px; }
   #steer-base { left: calc(var(--edge-left) + 4px); }
   #stop { right: calc(var(--edge-right) + 27px); bottom: calc(var(--edge-bottom) + 140px); }

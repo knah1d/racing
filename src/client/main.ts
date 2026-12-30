@@ -1,20 +1,24 @@
 import * as THREE from 'three';
+import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
-import { createCart, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
 import { createCartFactory } from './cartModel.ts';
-import { connect, roomCode, type Connection } from './connection.ts';
+import { connect, forgetRoom, invited, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
-import { createHud, formatTime } from './hud.ts';
+import { bangla, createHud, formatTime } from './hud.ts';
 import { listenForInput, readInput } from './input.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
+import { createResults } from './results.ts';
 import { createSound } from './sound.ts';
 import { createWorld } from './world.ts';
 
 const STEP = 1 / TICK_RATE;
+/** Time to enjoy the finish before the results cover it, in ticks. */
+const AFTER_FINISH = 1.4 * TICK_RATE;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -31,9 +35,10 @@ new ResizeObserver(() => {
 
 listenForInput();
 const hud = createHud(track);
-const menu = createMenu(hud.toast);
+const menu = createMenu(hud.toast, { computer: raceComputer, friends: () => void join() });
+const results = createResults({ again: raceComputer, menu: menu.open });
 const assets = await loadAssets(menu.setLoading).catch((error) => {
-  menu.setStatus('The game could not load. Check your connection and reload.', false);
+  menu.setStatus('গেমটা আসেনি। ইন্টারনেট দেখে আবার খোলো।', false);
   throw error;
 });
 const world = createWorld(track, assets);
@@ -44,35 +49,80 @@ const createCartModel = createCartFactory(assets);
 const dust = createDust();
 world.scene.add(dust.object);
 
-let race: Prediction | null = null;
-let connection: Connection | null = null;
 const models = new Map<string, ReturnType<typeof createCartModel>>();
-/** What to look at while connecting. */
-const empty = createCart(track);
-let cameraYaw = empty.heading;
+/** How good the computer's drivers are. Kept between visits. */
+let level = nextLevel(Number(localStorage.getItem('level')) || 1, 2, 4);
+// The rivals already stand on the line behind the menu.
+let race: Prediction = new ComputerRace(track, level);
+let connection: Connection | null = null;
+/** Counts visits to rooms, so an answer that comes after leaving is ignored. */
+let visit = 0;
+let called = 0;
+let cameraYaw = race.self!.cart.heading;
+
+function show(next: Prediction) {
+  race = next;
+  cameraYaw = race.self!.cart.heading;
+  results.hide();
+}
+
+function raceComputer() {
+  visit++;
+  connection?.leave();
+  connection = null;
+  forgetRoom();
+  show(new ComputerRace(track, level));
+  menu.setStatus(`কম্পিউটারের সাথে · লেভেল ${bangla(level)}`, false);
+}
 
 async function join() {
+  const mine = ++visit;
+  show(Prediction.solo(track));
+  menu.setStatus('ঘরে ঢুকছে…', false);
   try {
-    connection = await connect(
+    const joined = await connect(
       roomCode(),
       (snapshot, selfId) => {
-        if (race?.selfId !== selfId) race = new Prediction(track, selfId);
+        if (mine !== visit) return;
+        if (race.selfId !== selfId) race = new Prediction(track, selfId);
         race.receive(snapshot);
       },
       () => {
+        if (mine !== visit) return;
         connection = null;
-        for (const id of race?.riders.keys() ?? []) if (id !== race!.selfId) race!.riders.delete(id);
-        menu.setStatus('Connection lost. Driving alone; reload to rejoin.', false);
+        for (const id of race.riders.keys()) if (id !== race.selfId) race.riders.delete(id);
+        menu.setStatus('লাইন কেটে গেছে। একা চালাচ্ছো; আবার খুললে ফিরবে।', false);
       },
     );
-    menu.setStatus('In this room', true);
+    if (mine !== visit) return joined.leave();
+    connection = joined;
+    menu.setStatus('এই ঘরে আছে', true);
   } catch (error) {
+    if (mine !== visit) return;
     console.error('Could not join the race server', error);
-    race = Prediction.solo(track);
-    menu.setStatus('No race server. Driving alone; reload to retry.', false);
+    menu.setStatus('সার্ভার পাওয়া যাচ্ছে না। একা চালাচ্ছো; আবার খুলে দেখো।', false);
   }
 }
-void join();
+
+/** Calls the start, and brings up the results once the player is home. */
+function followRace({ heat, selfId, names, riders }: ComputerRace) {
+  if (heat.count !== called) {
+    called = heat.count;
+    if (called <= 3) sound.beat(called === 0);
+  }
+  const finish = heat.finished.get(selfId);
+  if (finish === undefined || heat.clock < finish + AFTER_FINISH) return;
+  if (!results.isOpen()) {
+    const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
+    results.show(level, next);
+    level = next;
+    localStorage.setItem('level', String(level));
+  }
+  results.update(heat, names, riders, selfId);
+}
+
+menu.ready(invited());
+if (invited()) void join();
 // Opening another invite link in this tab only changes the hash.
 addEventListener('hashchange', () => location.reload());
 
@@ -91,7 +141,7 @@ function updateCamera(view: CartState, dt: number) {
 }
 
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
-function drawCarts(current: Prediction, t: number, dt: number) {
+function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, CartState>();
   for (const [id, model] of models) {
     if (current.riders.has(id)) continue;
@@ -107,6 +157,8 @@ function drawCarts(current: Prediction, t: number, dt: number) {
       world.scene.add(model.object);
     }
     const view = current.view(rider, t);
+    // The oxen stand while a race is paused, instead of running on the spot.
+    if (paused) view.speed = view.turn = 0;
     views.set(id, view);
     model.update(view, dt);
     dust.kick(view, dt);
@@ -121,8 +173,12 @@ renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
-  if (race?.self) {
-    pending += dt;
+  // The invite's placeholder race may not have us in it for a moment.
+  if (race.self) {
+    const contest = race instanceof ComputerRace ? race : null;
+    // Friends keep racing while one of them reads the menu; the computer waits.
+    const paused = !!contest && menu.isOpen();
+    if (!paused) pending += dt;
     const inputs: CartInput[] = [];
     while (pending >= STEP) {
       const input = readInput();
@@ -134,22 +190,19 @@ renderer.setAnimationLoop((now: number) => {
     race.smooth(dt);
 
     const { self } = race;
-    const view = race.view(self, pending / STEP);
-    const views = drawCarts(race, pending / STEP, dt);
+    const views = drawCarts(race, pending / STEP, dt, paused);
+    const view = views.get(race.selfId)!;
     updateCamera(view, dt);
     sound.update(views, race.selfId, cameraYaw, menu.isOpen(), dt);
     world.follow(view.x, view.z, cameraYaw, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
-    hud.update(self.cart, facing < -0.3 && self.cart.speed > 1.5, race.riders, race.selfId);
-    menu.showRiders(race.riders, race.selfId);
+    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, contest);
+    if (contest && !paused) followRace(contest);
+    menu.showRiders(race.riders, race.selfId, contest?.names);
     if (self.cart.speed > 1) quality.frame(dt);
-    const best = self.cart.bestLapTicks ? `Best lap ${formatTime(self.cart.bestLapTicks)}` : '';
+    const best = self.cart.bestLapTicks ? `সেরা পাক ${formatTime(self.cart.bestLapTicks)}` : '';
     menu.setRecord([best, quality.summary()].filter(Boolean).join(' · '));
-  } else {
-    // Show the starting grid while connecting.
-    updateCamera(empty, dt);
-    world.follow(empty.x, empty.z, cameraYaw, dt);
   }
   renderer.render(world.scene, camera);
 });

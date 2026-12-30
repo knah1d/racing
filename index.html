@@ -24,10 +24,13 @@
       </div>
       <svg id="map" aria-hidden="true"></svg>
       <p id="bar">
-        <span>Lap <b id="lap">–</b></span>
-        <b id="time">0:00.00</b>
-        <span><b id="kmh">0</b> km/h</span>
+        <span>পাক <b id="lap">–</b></span>
+        <b id="time">০:০০.০</b>
+        <span id="gap" hidden></span>
+        <span id="speed"><b id="kmh">০</b> কিমি</span>
       </p>
+      <p id="place" hidden></p>
+      <p id="count" role="status" hidden></p>
       <p id="notice" role="status" hidden></p>
       <button id="open-menu" type="button" aria-label="Menu"><i></i><i></i><i></i></button>
       <button id="stop" type="button" tabindex="-1">থামো<kbd>S</kbd></button>
@@ -58,7 +61,7 @@
         <p>The ring shows the oxen’s breath. Gallop in bursts, and slow down for corners or the cart tips.</p>
       </section>
       <section id="room">
-        <p id="status">Connecting…</p>
+        <p id="status">কার সাথে দৌড়াবে?</p>
         <ul id="riders"></ul>
         <p id="record" hidden></p>
         <p id="extras">
@@ -67,11 +70,22 @@
         </p>
       </section>
       <div id="actions">
-        <button id="play" type="button" class="main" disabled>Loading</button>
-        <button id="invite" type="button" hidden>Invite friends</button>
-        <button id="reset" type="button" hidden>Back to the road</button>
+        <button id="play" type="button" class="main" disabled>আসছে…</button>
+        <button id="computer" type="button" hidden>কম্পিউটারের সাথে</button>
+        <button id="friends" type="button" hidden>বন্ধুর সাথে</button>
+        <button id="invite" type="button" hidden>বন্ধুদের ডাকো</button>
+        <button id="reset" type="button" hidden>রাস্তায় ফেরো</button>
       </div>
     </dialog>
+
+    <section id="results" aria-labelledby="verdict" hidden>
+      <h2 id="verdict"></h2>
+      <p id="margin"></p>
+      <ol id="standing"></ol>
+      <p id="level"></p>
+      <button id="again" type="button">আবার!</button>
+      <button id="to-menu" type="button">মেনু</button>
+    </section>
 
     <section id="turn" hidden>
       <div class="phone" aria-hidden="true"></div>

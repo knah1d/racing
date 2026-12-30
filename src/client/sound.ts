@@ -127,6 +127,22 @@ export function createSound(places: Places) {
       localStorage.setItem('sound', on ? 'on' : 'off');
       wake();
     },
+    /** A drum beat for the countdown; the last one is higher and longer. */
+    beat(last: boolean) {
+      if (!context || context.state !== 'running') return;
+      const now = context.currentTime;
+      const length = last ? 0.7 : 0.35;
+      const skin = context.createOscillator();
+      skin.frequency.setValueAtTime(last ? 260 : 170, now);
+      skin.frequency.exponentialRampToValueAtTime(last ? 95 : 62, now + 0.12);
+      const hit = context.createGain();
+      hit.gain.setValueAtTime(0.9, now);
+      hit.gain.exponentialRampToValueAtTime(0.001, now + length);
+      skin.connect(hit).connect(master);
+      skin.start(now);
+      skin.stop(now + length);
+      if (last) play('roar', 0.5);
+    },
     /** Call once per frame. `resting` means the menu is open. */
     update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number) {
       if (!context || context.state !== 'running') return;
