@@ -4,7 +4,10 @@ import { axlePosition, type CartState } from '../sim/cart.ts';
 const PUFFS = 220;
 const LIFE = 1.3;
 
-/** Dust kicked up by hooves and wheels, shared by every cart. */
+const DROPS = 220;
+const FALL = 9;
+
+/** Dust, and splashes of mud, kicked up by hooves and wheels; shared by every cart. */
 export function createDust() {
   const positions = new Float32Array(PUFFS * 3);
   const colors = new Float32Array(PUFFS * 4);
@@ -31,12 +34,42 @@ export function createDust() {
   let next = 0;
   let owed = 0;
 
+  const flying = new Float32Array(DROPS * 3).fill(-1);
+  const speeds = new Float32Array(DROPS * 3);
+  const spray = new THREE.BufferGeometry();
+  spray.setAttribute('position', new THREE.BufferAttribute(flying, 3));
+  const drops = new THREE.Points(spray, new THREE.PointsMaterial({
+    map: points.material.map, size: 0.36, color: 0x3a2615, transparent: true, depthWrite: false,
+  }));
+  drops.frustumCulled = false;
+  const object = new THREE.Group();
+  object.add(points, drops);
+  let drop = 0;
+  let splashing = 0;
+
+  /** Throws mud up behind the wheels and hooves. */
+  function splash(cart: CartState, dt: number) {
+    splashing += dt * cart.mud * Math.abs(cart.speed) * 14;
+    const axle = axlePosition(cart);
+    for (; splashing >= 1; splashing--) {
+      const at = Math.random() < 0.65 ? axle : cart;
+      const side = Math.random() < 0.5 ? -0.95 : 0.95;
+      const [right, ahead] = [Math.cos(cart.cartHeading), Math.sin(cart.cartHeading)];
+      const out = side * (0.4 + Math.random() * 1.6);
+      const on = cart.speed * (0.2 + Math.random() * 0.5);
+      flying.set([at.x + right * side, 0.15, at.z - ahead * side], drop * 3);
+      speeds.set([right * out + ahead * on, 1.5 + Math.random() * 2.6, -ahead * out + right * on], drop * 3);
+      drop = (drop + 1) % DROPS;
+    }
+  }
+
   return {
-    object: points,
-    /** Call once per cart per frame. More speed makes more dust. */
-    kick(cart: CartState, dt: number) {
+    object,
+    /** Call once per cart per frame. More speed makes more dust; after rain there is none. */
+    kick(cart: CartState, dt: number, damp: boolean) {
+      if (cart.mud > 0.1) splash(cart, dt);
       const pace = Math.abs(cart.speed);
-      if (pace < 3) return;
+      if (pace < 3 || damp) return;
       owed += dt * (pace - 2) * 3.2;
       const axle = axlePosition(cart);
       for (; owed >= 1; owed--) {
@@ -61,6 +94,13 @@ export function createDust() {
         const t = age[i] / LIFE;
         colors.set([tint.r, tint.g, tint.b, 0.32 * (1 - t) ** 1.5], i * 4);
       }
+      for (let i = 0; i < DROPS * 3; i += 3) {
+        // Fallen drops wait under the ground.
+        if (flying[i + 1] < 0) continue;
+        speeds[i + 1] -= FALL * dt;
+        for (let k = 0; k < 3; k++) flying[i + k] += speeds[i + k] * dt;
+      }
+      spray.attributes.position.needsUpdate = true;
       geometry.attributes.position.needsUpdate = true;
       geometry.attributes.color.needsUpdate = true;
     },

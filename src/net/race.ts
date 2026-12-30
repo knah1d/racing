@@ -1,8 +1,9 @@
 // A room of friends: who sits in it, when the race starts, and the authoritative race
 // itself. No sockets or timers here, so tests can run it in simulated time; room.ts
 // connects it to real players.
-import { createCart, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { createCart, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 import { COUNTDOWN, Heat, raceStep } from '../sim/heat.ts';
+import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
 import { CLOSING, SEATS, unpackInput, type Snapshot } from './protocol.ts';
@@ -29,6 +30,8 @@ interface Rider {
   name: string;
   ready: boolean;
   standIn: Rival | null;
+  /** The cart they chose for the next race. */
+  kind: number;
   cart: CartState;
   /** Inputs received but not yet simulated. */
   queue: CartInput[];
@@ -66,17 +69,25 @@ export class Race {
   over = false;
   private heat: Heat;
   private wait = 0;
-  private readonly track: Track;
+  /** The road, with the mud of this race. */
+  private track: Track;
+  private readonly weather: () => number;
+  private mud: number;
+  /** The weather of the race after this one, so that everybody can choose a cart for it. */
+  private nextMud: number;
   private ticks = 0;
 
-  constructor(track: Track, seats: number = SEATS[0]) {
-    this.track = track;
+  /** `weather` gives the mud seed for each new race. */
+  constructor(track: Track, seats: number = SEATS[0], weather: () => number = () => 0) {
+    this.weather = weather;
+    this.mud = this.nextMud = weather();
+    this.track = withMud(track, this.mud);
     this.seats = seats;
     this.heat = new Heat(track, this.riders);
   }
 
   /** Gives a connection a cart. Returns false when the room is full. */
-  join(session: string, key = '', name = ''): boolean {
+  join(session: string, key = '', name = '', kind: unknown = 0): boolean {
     const riders = [...this.riders.values()];
     const own = key ? riders.find((r) => r.key === key) : undefined;
     // Between races a newcomer sends everyone to the start line, unless it is somebody coming back.
@@ -85,13 +96,15 @@ export class Race {
     const seat = own ?? [...this.riders.values()].find((r) => !r.session);
     if (seat) {
       Object.assign(seat, { session, key, name: name || seat.name, ready: false }, freshLink());
+      this.setKind(session, kind);
       return true;
     }
     if (this.riders.size >= this.seats) return false;
     const taken = new Set([...this.riders.values()].map((r) => r.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    this.riders.set(session, { slot, session, key, name, ready: false, cart: createCart(this.track, slot), ...freshLink() });
+    this.riders.set(session, { slot, session, key, name, ready: false, kind: 0, cart: createCart(this.track, slot), ...freshLink() });
+    this.setKind(session, kind);
     return true;
   }
 
@@ -112,6 +125,14 @@ export class Race {
   setReady(session: string, round: unknown, ready: unknown): void {
     const rider = this.find(session)?.[1];
     if (rider && round === this.round) rider.ready = ready === true;
+  }
+
+  /** For the next race; somebody who is not racing now sits in it at once. */
+  setKind(session: string, kind: unknown): void {
+    const [id, rider] = this.find(session) ?? [];
+    if (!id || !rider || typeof kind !== 'number' || !KINDS[kind]) return;
+    rider.kind = kind;
+    if (!this.running || this.heat.finished.has(id)) rider.cart.kind = rider.kind;
   }
 
   /** Only the host may, between races, and not to fewer than are here. */
@@ -141,7 +162,7 @@ export class Race {
     for (const rider of this.riders.values()) {
       if (rider.standIn) {
         const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
-        rider.held = rider.standIn.drive(rider.cart, others);
+        rider.held = rider.standIn.drive(rider.cart, others, this.track.mud);
         this.step(rider);
         continue;
       }
@@ -162,6 +183,7 @@ export class Race {
     // The last one home starts at the front next time.
     const places = this.running ? this.heat.order().reverse() : [];
     this.reset(places);
+    this.nextMud = this.weather();
     this.running = true;
     this.heat.clock = clock;
   }
@@ -172,6 +194,8 @@ export class Race {
       running: this.running,
       over: this.over,
       clock: this.heat.clock,
+      mud: this.mud,
+      rain: this.nextMud > 0,
       seats: this.seats,
       host: this.host,
       wait: this.wait,
@@ -210,12 +234,14 @@ export class Race {
     this.round++;
     this.over = false;
     this.wait = 0;
+    this.mud = this.nextMud;
+    this.track = withMud(this.track, this.mud);
     for (const [id, rider] of [...this.riders]) if (!rider.session) this.riders.delete(id);
     const grid = [...places.filter((id) => this.riders.has(id)), ...[...this.riders.keys()].filter((id) => !places.includes(id))];
     grid.forEach((id, row) => {
       const rider = this.riders.get(id)!;
       rider.ready = false;
-      rider.cart = createCart(this.track, places.length ? row : rider.slot);
+      rider.cart = createCart(this.track, places.length ? row : rider.slot, rider.kind);
     });
     this.heat = new Heat(this.track, this.riders);
   }

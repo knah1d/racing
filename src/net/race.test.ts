@@ -214,3 +214,25 @@ test('names are short, on one line, and never cut a Bangla letter in half', () =
   assert.equal(cleanName('কি'.repeat(20)), 'কি'.repeat(14));
   assert.ok(cleanName(`a${'\u0301'.repeat(150)}`).length <= 8);
 });
+
+test('friends know the weather before they choose a cart, and get both in the next race', () => {
+  const weather = [0, 5, 0, 0];
+  const race = new Race(track, 2, () => weather.shift()!);
+  race.join('a', 'key-a', 'a', 2);
+  race.join('b', 'key-b', 'b');
+  const kinds = () => [...race.riders.values()].map(({ cart }) => cart.kind);
+  assert.deepEqual(kinds(), [2, 0]);
+  race.setKind('b', 3);
+  assert.deepEqual(kinds(), [2, 3], 'not at once in the lobby');
+  for (const wrong of [4, -1, 1.5, '1', null]) race.setKind('b', wrong);
+  assert.deepEqual(kinds(), [2, 3]);
+  assert.equal(race.snapshot().rain, false);
+
+  race.start();
+  assert.deepEqual([race.snapshot().mud, race.snapshot().rain], [0, true], 'the coming mud was not announced');
+  race.setKind('a', 1);
+  assert.deepEqual(kinds(), [2, 3], 'changed carts in the middle of a race');
+  race.start();
+  assert.deepEqual([race.snapshot().mud, race.snapshot().rain], [5, false]);
+  assert.deepEqual(new Set(kinds()), new Set([1, 3]));
+});

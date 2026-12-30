@@ -41,6 +41,10 @@ export interface Snapshot {
   /** The results stand; only the next race is still to come. */
   over: boolean;
   clock: number;
+  /** The seed of the mud on the road; 0 when it is dry. */
+  mud: number;
+  /** The next race to start will be a muddy one. */
+  rain: boolean;
   seats: number;
   /** The rider who may change the number of seats. */
   host: string;

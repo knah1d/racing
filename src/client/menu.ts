@@ -1,5 +1,6 @@
 import type { Prediction } from '../net/prediction.ts';
 import { cleanName, SEATS } from '../net/protocol.ts';
+import { KINDS } from '../sim/cart.ts';
 import { el, pressReset, setActive, setArrows, usingArrows, usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
 import { digits, language, switchLanguage, t } from './text.ts';
@@ -25,6 +26,7 @@ export function createMenu(toast: (text: string) => void, on: {
   home: () => void;
   seats: (seats: number) => void;
   name: (name: string) => void;
+  kind: (kind: number) => void;
 }) {
   const menu = el<HTMLDialogElement>('menu');
   const [status, list, invite, restart, reset, home, turn, record, loading] =
@@ -34,6 +36,9 @@ export function createMenu(toast: (text: string) => void, on: {
   const seatButtons = [...document.querySelectorAll<HTMLButtonElement>('#seats button')];
   seatButtons.forEach((button, i) => (button.textContent = digits(SEATS[i])));
   const name = el<HTMLInputElement>('name');
+  const carts = el('carts');
+  let kind = Number(localStorage.getItem('cart'));
+  if (!KINDS[kind]) kind = 0;
   const upright = matchMedia('(orientation: portrait)');
   let mode: Mode = 'home';
   let uprightAllowed = false;
@@ -133,6 +138,20 @@ export function createMenu(toast: (text: string) => void, on: {
     }
   });
 
+  const showKind = () => {
+    el('cart-name').textContent = t(KINDS[kind].name);
+    el('cart-trait').textContent = t(KINDS[kind].trait);
+  };
+  for (const [id, step] of [['cart-before', KINDS.length - 1], ['cart-after', 1]] as const) {
+    el(id).addEventListener('click', () => {
+      kind = (kind + step) % KINDS.length;
+      localStorage.setItem('cart', String(kind));
+      showKind();
+      on.kind(kind);
+    });
+  }
+  showKind();
+
   /** A word that says how something is set, and changes it when touched. */
   const addSwitch = (id: string, word: () => string, flip: () => void) => {
     const button = el(id);
@@ -152,11 +171,13 @@ export function createMenu(toast: (text: string) => void, on: {
 
   return {
     isOpen: () => menu.open,
+    isHome: () => mode === 'home',
     open,
     close: () => menu.close(),
     playerName: () => name.value,
+    playerKind: () => kind,
     addSwitch,
-    setLevel: (n: number) => (level.textContent = t('লেভেল {n}', { n })),
+    setLevel: (n: number, mud: boolean) => (level.textContent = [t('লেভেল {n}', { n }), mud && t('কাদার দৌড়')].filter(Boolean).join(' · ')),
     /** Shows the finished share of the download, 0..1. */
     setLoading(share: number) {
       loading.style.setProperty('--share', String(share));
@@ -185,8 +206,10 @@ export function createMenu(toast: (text: string) => void, on: {
       record.textContent = text;
     },
     /** Shows who is here, and in a room of friends how far along everybody is. */
-    showRace({ riders, names: now, latest, running, selfId }: Prediction, news: string) {
+    showRace({ riders, names: now, latest, running, selfId, heat }: Prediction, news: string) {
       reset.hidden = !running;
+      // In the middle of a race there is no changing carts.
+      carts.hidden = running && !latest?.over && !heat.finished.has(selfId);
       if (latest) {
         const present = [...latest.riders.values()].filter((r) => r.session).length;
         const mine = latest.host === selfId && (!running || latest.over);
@@ -198,9 +221,9 @@ export function createMenu(toast: (text: string) => void, on: {
         if (news || running) status.textContent = news || t('দৌড় চলছে');
       }
       const sorted = [...riders].sort(([, a], [, b]) => a.slot - b.slot);
-      const drivers = sorted.map(([id, { slot }]) => {
+      const drivers = sorted.map(([id, { slot, cart }]) => {
         const rider = latest?.riders.get(id);
-        const note = rider && !rider.session ? t('কম্পিউটার চালাচ্ছে') : '';
+        const note = rider && !rider.session ? t('কম্পিউটার চালাচ্ছে') : t(KINDS[cart.kind].name);
         return { name: `${t(now.get(id)!)}${rider?.ready ? ' ✓' : ''}`, note, paint: cssPaint(slot) };
       });
       const seen = JSON.stringify(drivers);
@@ -214,7 +237,7 @@ export function createMenu(toast: (text: string) => void, on: {
       list.replaceChildren(...drivers.map((driver) => {
         const item = document.createElement('li');
         item.textContent = driver.name;
-        if (driver.note) item.append(Object.assign(document.createElement('small'), { textContent: driver.note }));
+        item.append(Object.assign(document.createElement('small'), { textContent: driver.note }));
         item.style.setProperty('--paint', driver.paint);
         return item;
       }));

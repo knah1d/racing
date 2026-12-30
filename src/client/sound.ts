@@ -20,6 +20,7 @@ interface Steps {
   wheel: number;
   lap: number;
   winded: boolean;
+  muddy: boolean;
 }
 
 /** Everything that can be heard. Silent until the player first touches the page, as browsers demand. */
@@ -36,6 +37,7 @@ export function createSound(places: Places) {
   let master: GainNode;
   let rumble: GainNode;
   let rumbleTone: BiquadFilterNode;
+  let noise: AudioBuffer;
   const sounds = new Map<Name, AudioBuffer>();
   const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
@@ -53,7 +55,7 @@ export function createSound(places: Places) {
     master.connect(c.createDynamicsCompressor()).connect(c.destination);
 
     // Iron tyres on dirt: deep noise that gets louder and brighter with speed.
-    const noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
+    noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
     const data = noise.getChannelData(0);
     let level = 0;
     for (let i = 0; i < data.length; i++) data[i] = (level = (level + (Math.random() * 2 - 1) * 0.04) * 0.985) * 3;
@@ -120,6 +122,29 @@ export function createSound(places: Places) {
   const moo = (gain: number, pan = 0, rate = 1) =>
     play((['moo1', 'moo2', 'moo3'] as const)[Math.floor(Math.random() * 3)], gain, pan, rate * between(0.86, 1));
 
+  /** Something wet: a hoof pulled out of the mud, or a cart splashing into it. */
+  function squelch(gain: number, pan: number, length: number) {
+    if (gain < 0.01) return;
+    const c = context!;
+    const now = c.currentTime;
+    const source = c.createBufferSource();
+    source.buffer = noise;
+    const tone = c.createBiquadFilter();
+    tone.type = 'bandpass';
+    tone.Q.value = 3;
+    // Upwards, like a kiss.
+    tone.frequency.setValueAtTime(between(220, 320), now);
+    tone.frequency.exponentialRampToValueAtTime(between(900, 1500), now + length);
+    const loudness = c.createGain();
+    loudness.gain.setValueAtTime(0.001, now);
+    loudness.gain.exponentialRampToValueAtTime(gain * 9, now + length * 0.3);
+    loudness.gain.exponentialRampToValueAtTime(0.001, now + length);
+    const side = c.createStereoPanner();
+    side.pan.value = Math.min(1, Math.max(-1, pan));
+    source.connect(tone).connect(loudness).connect(side).connect(master);
+    source.start(now, Math.random() * 2, length);
+  }
+
   return {
     isOn: () => on,
     toggle() {
@@ -173,7 +198,7 @@ export function createSound(places: Places) {
 
       const pace = Math.abs(self.speed);
       ease(rumble.gain, Math.min(1, pace / 12) * (self.offRoad ? 0.75 : 0.5));
-      ease(rumbleTone.frequency, 90 + pace * 26);
+      ease(rumbleTone.frequency, (90 + pace * 26) * (1 - 0.5 * self.mud));
       const hear = (name: Loop, gain: number, pan = 0) => {
         const loop = loops.get(name);
         if (!loop) return;
@@ -191,7 +216,7 @@ export function createSound(places: Places) {
       for (const id of steps.keys()) if (!all.some(([other]) => other === id)) steps.delete(id);
       for (const [id, cart] of all) {
         let step = steps.get(id);
-        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded }));
+        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded, muddy: false }));
         const mine = id === selfId;
         const { near, pan, distance } = mine ? { near: 1, pan: 0, distance: 0 } : from(cart, 9);
         const speed = Math.abs(cart.speed);
@@ -199,6 +224,9 @@ export function createSound(places: Places) {
         if (cart.winded && !step.winded) moo(0.5 * near, pan);
         step.lap = cart.lap;
         step.winded = cart.winded;
+        const muddy = cart.mud > 0.3;
+        if (muddy && !step.muddy) squelch(0.9 * near, pan, 0.45);
+        step.muddy = muddy;
         if (distance > HEARING || speed < 0.3) continue;
 
         // The same stride as the drawn oxen: four hoof beats each time, two of them per ox.
@@ -209,6 +237,7 @@ export function createSound(places: Places) {
           step.hoof %= 1;
           const weight = 0.1 + 0.2 * Math.min(1, speed / 12);
           play('hooves', weight * near * between(0.6, 1), pan + between(-0.15, 0.15), between(0.55, 0.75));
+          if (muddy) squelch(0.4 * near * between(0.5, 1), pan + between(-0.15, 0.15), between(0.12, 0.2));
           if (Math.random() < 0.16) play('bells', 0.13 * near * between(0.5, 1), pan, between(0.96, 1.05));
         }
         if (step.wheel >= 0.5) {

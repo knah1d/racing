@@ -61,6 +61,24 @@ test('rivals finish both laps on the road, without driving through each other', 
   }
 });
 
+test('after rain the rivals find their way round most of the mud', () => {
+  for (const mud of [5, 77]) {
+    const race = new ComputerRace(track, 5, luck(mud), { mud });
+    let [wet, all] = [0, 0];
+    while (race.heat.finished.size < 3) {
+      race.tick(NO_INPUT);
+      for (const [id, { cart }] of race.riders) {
+        if (id === race.selfId || cart.lap > LAPS) continue;
+        all++;
+        if (cart.mud > 0.3) wet++;
+        assert.ok(!cart.offRoad, `${id} left the road`);
+      }
+      assert.ok(race.heat.clock < 300 * TICK_RATE, 'somebody never finished');
+    }
+    assert.ok(wet / all < 0.08, `${((wet / all) * 100).toFixed(1)}% of the time in mud`);
+  }
+});
+
 test('pacing the oxen wins the first race; only trotting does not', () => {
   assert.equal(run(1, (cart) => autopilot(cart, 'smart')).heat.order()[0], 'you');
   assert.notEqual(run(1, (cart) => autopilot(cart, 'never')).heat.order()[0], 'you');

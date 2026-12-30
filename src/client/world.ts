@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Patch } from '../sim/mud.ts';
 import { locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { card, leafy, scatter, stir, type CardLook, type Spot } from './scenery.ts';
@@ -149,7 +150,8 @@ function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Pa
     map: images.road, normalMap: images['road-normal'], roughness: 1, transparent: true, depthWrite: false,
   });
   dirt.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    shader.uniforms.damp = damp;
+    shader.fragmentShader = `uniform float damp;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float across = vMapUv.x * ${tile.toFixed(2)};
         float along = vMapUv.y * ${((Math.PI * 2) / laps).toFixed(6)};
@@ -161,13 +163,16 @@ function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Pa
         ruts += 1.0 - smoothstep(0.05, 0.3, abs(across - wander + 0.95));
         ruts += 1.0 - smoothstep(0.05, 0.3, abs(across + wander - 0.95));
         ruts += 1.0 - smoothstep(0.05, 0.3, abs(across + wander - 2.75));
-        diffuseColor.rgb *= 1.0 - 0.27 * ruts;
+        diffuseColor.rgb *= 1.0 - (0.27 + 0.2 * damp) * ruts;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.68, 0.64), damp);
         diffuseColor.rgb *= 0.94 + 0.1 * sin(along * 43.0 + across * 0.6);
         float edge = ${w.toFixed(2)} + 0.25 * sin(along * 151.0) + 0.3 * sin(along * 67.0 + sign(across) * 2.0);
         diffuseColor.a = 1.0 - smoothstep(-0.7, 0.9, abs(across) - edge + (0.42 - grain) * 3.0);
       }`);
   };
   const road = new THREE.Mesh(strip, dirt);
+  // The mud goes on top of it.
+  road.renderOrder = -2;
   road.receiveShadow = true;
   scene.add(road);
 
@@ -185,6 +190,76 @@ function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Pa
       return { x: s.x - s.tz * d, z: s.z + s.tx * d, size: 1 };
     }));
   return [scatter(scene, model([bar([0, 0, 0], [0, 1.1, 0], 0.05, 0x9a7236)]), posts, 0, 110)];
+}
+
+/** How wet the whole road looks, 0..1. */
+const damp = { value: 0 };
+
+/** Pools of mud. The returned function lays them out for a race. */
+function addMud(scene: THREE.Scene, track: Track, images: Assets['images']) {
+  const material = new THREE.MeshStandardMaterial({
+    map: images.road, normalMap: images['road-normal'], transparent: true, depthWrite: false,
+  });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `attribute vec2 spot;\nvarying vec2 vSpot;\n${shader.vertexShader}`
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSpot = spot;');
+    shader.fragmentShader = `varying vec2 vSpot;\n${shader.fragmentShader}`
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        // Lumps, from the grain of the road at two sizes: about -0.6 to 0.6.
+        float lumps = (diffuseColor.g - 0.33) * 1.8 + (texture2D(map, vMapUv * 0.31 + 0.4).g - 0.33) * 9.0
+          + 0.3 * sin(vMapUv.x * 9.0 + vMapUv.y * 4.0) * sin(vMapUv.y * 7.0 - vMapUv.x * 3.0);
+        // The same shape as mudAt, with a ragged edge.
+        float deep = clamp((1.0 - vSpot.x * vSpot.x - pow(vSpot.y, 4.0)) * 2.5, 0.0, 1.0);
+        float puddle = smoothstep(0.0, 0.14, deep * 0.5 - 0.62 - lumps);
+        diffuseColor.rgb = mix(vec3(0.1, 0.06, 0.033) * (1.0 + lumps * 1.1), vec3(0.055, 0.04, 0.028), puddle);
+        diffuseColor.a = smoothstep(0.05, 0.4, deep - 0.12 + lumps * 0.7);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.55, 0.12, puddle);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, puddle * 0.93));')
+      // Standing water shows the sky, the more the flatter you look at it.
+      .replace('#include <opaque_fragment>', `
+        float glance = pow(1.0 - max(dot(normal, normalize(vViewPosition)), 0.0), 3.0);
+        vec3 sky = vec3(${new THREE.Color(HAZE).toArray().map((c) => c.toFixed(3)).join(', ')});
+        outgoingLight = mix(outgoingLight, sky, min(0.5, glance) * mix(0.1, 0.8, puddle));
+        #include <opaque_fragment>`);
+  };
+  const pools = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  pools.renderOrder = -1;
+  pools.receiveShadow = true;
+  pools.frustumCulled = false;
+  scene.add(pools);
+
+  const tile = 3.2;
+  const { samples, spacing } = track;
+  return (mud: readonly Patch[] = []) => {
+    const [positions, uvs, spots, index]: number[][] = [[], [], [], []];
+    // Without any mud, one that cannot be seen keeps its shader ready.
+    for (const patch of mud.length ? mud : [{ along: 0, side: 0, length: 0.01, width: 0 }]) {
+      const rows = Math.ceil((patch.length * 2) / 0.75);
+      for (let row = 0; row <= rows; row++) {
+        const u = (row / rows) * 2 - 1;
+        const place = (patch.along + u * patch.length) / spacing;
+        const [a, b] = [samples[Math.floor(place + samples.length) % samples.length], samples[Math.floor(place + samples.length + 1) % samples.length]];
+        const t = place - Math.floor(place);
+        const mix = (p: number, q: number) => p + (q - p) * t;
+        for (const v of [-1, 1]) {
+          const d = patch.side + v * patch.width;
+          if (row < rows && v < 0) index.push(...[0, 1, 3, 0, 3, 2].map((k) => positions.length / 3 + k));
+          positions.push(mix(a.x - a.tz * d, b.x - b.tz * d), 0.012, mix(a.z + a.tx * d, b.z + b.tx * d));
+          uvs.push(d / tile, (patch.along + u * patch.length) / tile);
+          spots.push(u, v);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('spot', new THREE.Float32BufferAttribute(spots, 2));
+    geometry.setIndex(index);
+    geometry.computeVertexNormals();
+    pools.geometry.dispose();
+    pools.geometry = geometry;
+    damp.value = mud.length ? 1 : 0;
+  };
 }
 
 function addStart(scene: THREE.Scene, track: Track): void {
@@ -446,6 +521,8 @@ export function createWorld(track: Track, assets: Assets) {
   const sky = addSky(scene, images.sky);
   addGround(scene, images);
   addStart(scene, track);
+  const setMud = addMud(scene, track, images);
+  setMud();
   const people = addPeople(scene, track, clear, homes, assets, seeded);
   const patches = [
     ...people.patches,
@@ -469,6 +546,7 @@ export function createWorld(track: Track, assets: Assets) {
     scene,
     /** Where sounds come from. */
     places: people.places,
+    setMud,
     setShadows(on: boolean) {
       // Not castShadow: that rebuilds every shader, which freezes a slow phone for seconds.
       sun.shadow.autoUpdate = on;

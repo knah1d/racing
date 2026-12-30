@@ -27,17 +27,20 @@ interface Setup {
   ping: number[];
   /** Extra random delay each way, in ms. */
   jitter: number;
+  /** Seed of the mud on the road. */
+  mud?: number;
 }
 
 /** Runs a server and its clients in simulated time. */
-function simulate({ ping, jitter }: Setup) {
+function simulate({ ping, jitter, mud = 0 }: Setup) {
   let seed = 1;
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   const ticks = (ms: number) => (ms * TICK_RATE) / 1000;
-  const race = new Race(track, 4);
+  const race = new Race(track, 4, () => mud);
   const clients = ping.map((ms, i) => {
     const id = `r${i}`;
-    race.join(id);
+    // Everybody in another cart.
+    race.join(id, '', '', i + 1);
     return {
       id, delay: ticks(ms / 2), extra: 0, frozen: false,
       view: new Prediction(track, id), up: new Wire<unknown>(), down: new Wire<ReturnType<Race['snapshot']>>(),
@@ -92,6 +95,16 @@ test('on a steady connection your own cart is never corrected', () => {
     sim.run(40);
     assert.ok(sim.clients[0].worst.own < 1e-6, `${ping}ms: corrected by ${sim.clients[0].worst.own}m`);
   }
+});
+
+test('nor is it on a muddy road: every phone has the same mud as the server', () => {
+  const sim = simulate({ ping: [150, 80], jitter: 0, mud: 5 });
+  sim.run(4);
+  sim.clearWorst();
+  let deepest = 0;
+  sim.run(30, () => (deepest = Math.max(deepest, sim.clients[0].view.self!.cart.mud)));
+  assert.ok(deepest > 0.5, 'never drove through any');
+  for (const c of sim.clients) assert.ok(c.worst.own < 1e-6, `corrected by ${c.worst.own}m`);
 });
 
 test('a jittery 150 ms connection still rides a clean lap with small corrections', (t) => {

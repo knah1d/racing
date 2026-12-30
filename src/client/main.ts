@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING, SEATS } from '../net/protocol.ts';
-import { TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { createCart, KINDS, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
+import { pickWeather } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
 import { loadAssets } from './assets.ts';
@@ -50,6 +51,7 @@ const menu = createMenu(hud.toast, {
   home: goHome,
   seats: (seats) => connection?.setSeats(seats),
   name: (name) => connection?.setName(name),
+  kind: chooseCart,
 });
 const results = createResults({ again, menu: menu.open });
 const coach = createCoach();
@@ -72,11 +74,29 @@ const createCartModel = createCartFactory(assets);
 const dust = createDust();
 world.scene.add(dust.object);
 
+// Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
+// moment. They are kept, because shaders that nothing uses are thrown away.
+const samples = KINDS.map((_, kind) => createCartModel(PAINTS[0], kind));
+for (const { object, update } of samples) {
+  update(createCart(track), 0);
+  world.scene.add(object);
+}
+const [start] = track.samples;
+world.follow(start.x, start.z, 0, 0);
+camera.position.set(start.x + 1, 30, start.z);
+camera.lookAt(start.x, 0, start.z);
+renderer.render(world.scene, camera);
+for (const { object } of samples) world.scene.remove(object);
+
 const models = new Map<string, ReturnType<typeof createCartModel>>();
 /** How good the computer's drivers are. Kept between visits. */
 let level = nextLevel(Number(localStorage.getItem('level')) || 1, 2, 4);
-menu.setLevel(level);
-let race: Prediction = Prediction.waiting(track);
+/** The mud of the next race against the computer. Known beforehand, to choose a cart for it; the very first race is dry. */
+let weather = localStorage.getItem('taught') ? pickWeather(Math.random) : 0;
+menu.setLevel(level, weather > 0);
+let race: Prediction = Prediction.waiting(track, menu.playerKind(), weather);
+/** The mud now drawn on the road. */
+let laid: Prediction['track']['mud'];
 let connection: Connection | null = null;
 /** Counts visits to rooms, so an answer that comes after leaving is ignored. */
 let visit = 0;
@@ -91,17 +111,26 @@ let outlook = '';
 let cameraYaw = 0;
 /** 1 while the camera shows the cart from the front, beside the menu or the results; 0 while driving. */
 let pose = 1;
+/** How high the camera looks from the front, on an upright phone. */
+let low = -0.1;
 
 function lineUp() {
   if (race.self) cameraYaw = race.self.cart.heading;
   called = Infinity;
   results.hide();
+  if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
 }
 lineUp();
 
 function show(next: Prediction) {
   race = next;
   lineUp();
+}
+
+/** For the next race. In a room the server passes it on to everybody. */
+function chooseCart(kind: number) {
+  if (connection) connection.setKind(kind);
+  else if (race.self) race.self.cart.kind = kind;
 }
 
 function again() {
@@ -119,25 +148,25 @@ function leaveRoom() {
 
 function goHome() {
   leaveRoom();
-  show(Prediction.waiting(track));
+  show(Prediction.waiting(track, menu.playerKind(), weather));
 }
 
 function raceComputer() {
   leaveRoom();
-  show(new ComputerRace(track, level));
+  show(new ComputerRace(track, level, Math.random, { kind: menu.playerKind(), mud: weather }));
   menu.setStatus(t('লেভেল {n}', { n: level }), false);
 }
 
 /** Goes to the room of friends, and back in whenever the connection drops. */
 async function join() {
   const mine = ++visit;
-  show(Prediction.waiting(track));
+  show(Prediction.waiting(track, menu.playerKind()));
   menu.setStatus(t('ঘরে ঢুকছে…'), false);
   while (mine === visit) {
     try {
       await stay(mine);
       if (mine !== visit) return;
-      if (!race.running) show(Prediction.waiting(track));
+      if (!race.running) show(Prediction.waiting(track, menu.playerKind()));
       menu.setStatus(t('লাইন কেটে গেছে। আবার ঢুকছে…'), false);
     } catch (error) {
       if (mine !== visit) return;
@@ -155,7 +184,7 @@ async function stay(mine: number) {
   let view: Prediction | null = null;
   const joined = await connect(
     roomCode(),
-    { name: menu.playerName(), seats: SEATS[0] },
+    { name: menu.playerName(), seats: SEATS[0], kind: menu.playerKind() },
     (snapshot, selfId) => {
       if (mine !== visit) return;
       const round = race.latest?.round;
@@ -171,6 +200,9 @@ async function stay(mine: number) {
   );
   if (mine !== visit) return joined.leave();
   connection = joined;
+  // Either may have changed while the server was waking up.
+  joined.setName(menu.playerName());
+  joined.setKind(menu.playerKind());
   told = '';
   menu.setStatus(t('বন্ধুদের ডাকো!'), true);
   await end;
@@ -180,16 +212,17 @@ async function stay(mine: number) {
 /** What friends are waiting for, if anything. */
 function news({ latest, heat, selfId, self }: Prediction): string {
   if (!latest) return '';
-  const { running, over, seats, wait, riders } = latest;
+  const { running, over, seats, wait, riders, rain } = latest;
   const seconds = (ticks: number) => ({ n: Math.ceil(ticks / TICK_RATE) });
   if (running && !over) {
     if (heat.finished.has(selfId)) return t('বাকিরা এখনো দৌড়াচ্ছে');
     const left = Math.min(...heat.finished.values()) + CLOSING - heat.clock;
     return left < CLOSING - 3 * TICK_RATE && self ? t('আর {n} সেকেন্ড!', seconds(left)) : '';
   }
+  const mud = rain ? ` · ${t('কাদার দৌড়')}` : '';
   const missing = seats - [...riders.values()].filter((r) => r.session).length;
-  if (missing > 0) return t('আরও {n} জন বাকি', { n: missing });
-  return wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু');
+  if (missing > 0) return t('আরও {n} জন বাকি', { n: missing }) + mud;
+  return (wait ? t('{n} সেকেন্ডে শুরু', seconds(wait)) : t('সবাই তৈরি হলেই শুরু')) + mud;
 }
 
 /** Lets the server know whether this player is waiting at the line or busy with a menu. */
@@ -216,9 +249,10 @@ function followRace(current: Prediction, text: string) {
     if (current instanceof ComputerRace) {
       const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
       const change = next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
-      outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ');
+      weather = pickWeather(Math.random);
+      outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ') + (weather ? ` · ${t('কাদার দৌড়')}` : '');
       level = next;
-      menu.setLevel(level);
+      menu.setLevel(level, weather > 0);
       localStorage.setItem('level', String(level));
     }
     results.show();
@@ -243,16 +277,19 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
   const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1);
   const yaw = cameraYaw + front * 2.45;
-  const back = mix(9.4 + pace * 0.8, 6.6, front);
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
   // From the front the cart stands in the half of the picture that the signs leave free.
   const wide = camera.aspect > 1;
+  const back = mix(9.4 + pace * 0.8, wide ? 6.6 : 7.6, front);
+  // Upright, the list of drivers takes more room than the home signs do.
+  low += ((menu.isHome() ? -0.1 : -1.3) - low) * (1 - Math.exp(-5 * dt));
+  const middle = (wide ? 1.1 : 1.8) * front;
   const aside = front * (wide ? 2.45 : 0);
   const reach = mix(5, 0, front);
-  const x = view.x - Math.sin(view.cartHeading) * 1.1 * front;
-  const z = view.z - Math.cos(view.cartHeading) * 1.1 * front;
+  const x = view.x - Math.sin(view.cartHeading) * middle;
+  const z = view.z - Math.cos(view.cartHeading) * middle;
   camera.position.set(x - sin * back - cos * aside, mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
-  camera.lookAt(x + sin * reach - cos * aside, mix(1.2, wide ? 1.25 : -0.1, front), z + cos * reach + sin * aside);
+  camera.lookAt(x + sin * reach - cos * aside, mix(1.2, wide ? 1.25 : low, front), z + cos * reach + sin * aside);
   camera.rotateZ(-view.tilt * 0.06 * (1 - front));
   camera.fov = mix(52 + pace * pace * 16, wide ? 42 : 68, front);
   camera.updateProjectionMatrix();
@@ -263,7 +300,7 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, CartState>();
   for (const [id, model] of models) {
-    if (current.riders.has(id)) continue;
+    if (current.riders.get(id)?.cart.kind === model.kind) continue;
     world.scene.remove(model.object);
     model.dispose();
     models.delete(id);
@@ -271,7 +308,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
   for (const [id, rider] of current.riders) {
     let model = models.get(id);
     if (!model) {
-      model = createCartModel(PAINTS[rider.slot % PAINTS.length]);
+      model = createCartModel(PAINTS[rider.slot % PAINTS.length], rider.cart.kind);
       models.set(id, model);
       world.scene.add(model.object);
     }
@@ -280,7 +317,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     if (paused) view.speed = view.turn = 0;
     views.set(id, view);
     model.update(view, dt);
-    dust.kick(view, dt);
+    dust.kick(view, dt, !!current.track.mud);
   }
   dust.update(dt);
   return views;
@@ -293,6 +330,11 @@ renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
+  if (race.track.mud !== laid) {
+    laid = race.track.mud;
+    world.setMud(laid);
+    hud.setMud(laid);
+  }
   if (race.self) {
     // Friends keep racing while one of them reads the menu; the computer waits.
     const paused = race instanceof ComputerRace && menu.isOpen();

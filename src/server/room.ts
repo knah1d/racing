@@ -3,11 +3,13 @@ import { schema, t } from '@colyseus/schema';
 import { cleanName, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
+import { pickWeather } from '../sim/mud.ts';
 import { track } from '../sim/track.ts';
 
 // Full-precision floats: the client replays inputs from these exact numbers.
 const RiderState = schema({
   slot: t.uint8(),
+  kind: t.uint8(),
   ack: t.uint32(),
   throttle: t.float32(),
   brake: t.float32(),
@@ -24,6 +26,7 @@ const RiderState = schema({
   stamina: t.float64(),
   winded: t.boolean(),
   offRoad: t.boolean(),
+  mud: t.float64(),
   lap: t.uint16(),
   nextCheckpoint: t.uint8(),
   lapTicks: t.uint32(),
@@ -40,6 +43,8 @@ const RaceState = schema({
   running: t.boolean(),
   over: t.boolean(),
   clock: t.int32(),
+  mud: t.uint32(),
+  rain: t.boolean(),
   seats: t.uint8(),
   host: t.string(),
   wait: t.uint16(),
@@ -52,6 +57,8 @@ const KEEP_EMPTY = 3 * 60 * TICK_RATE;
 interface JoinOptions {
   key?: unknown;
   name?: unknown;
+  /** Which cart they chose. */
+  kind?: unknown;
   /** How many friends to wait for. Only counts for whoever opens the room. */
   seats?: unknown;
 }
@@ -71,11 +78,12 @@ export class RaceRoom extends Room {
   }
 
   onCreate({ seats }: JoinOptions): void {
-    this.race = new Race(track, SEATS.find((n) => n === seats));
+    this.race = new Race(track, SEATS.find((n) => n === seats), () => pickWeather(Math.random));
     this.onMessage('input', (client: Client, message: unknown) => this.race.receive(client.sessionId, message));
     this.onMessage('ready', (client: Client, message: { round?: unknown; ready?: unknown } | null) =>
       this.race.setReady(client.sessionId, message?.round, message?.ready));
     this.onMessage('seats', (client: Client, seats: unknown) => this.race.setSeats(client.sessionId, seats));
+    this.onMessage('kind', (client: Client, kind: unknown) => this.race.setKind(client.sessionId, kind));
     this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, cleanName(name)));
     let ticks = 0;
     let empty = 0;
@@ -93,8 +101,8 @@ export class RaceRoom extends Room {
     this.patchRate = null;
   }
 
-  onJoin(client: Client, { key, name }: JoinOptions): void {
-    const joined = this.race.join(client.sessionId, typeof key === 'string' ? key.slice(0, 64) : '', cleanName(name));
+  onJoin(client: Client, { key, name, kind }: JoinOptions): void {
+    const joined = this.race.join(client.sessionId, typeof key === 'string' ? key.slice(0, 64) : '', cleanName(name), kind);
     if (!joined) throw new ServerError(ROOM_FULL, 'This room is full');
     this.publish();
   }

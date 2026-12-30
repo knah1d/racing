@@ -3,7 +3,8 @@
 import { autopilot, place } from './autopilot.ts';
 import type { CartInput, CartState } from './cart.ts';
 import { LAPS } from './heat.ts';
-import { track } from './track.ts';
+import { dryLine } from './mud.ts';
+import { track, type Track } from './track.ts';
 
 export const TOP_LEVEL = 10;
 
@@ -12,6 +13,8 @@ export interface Character {
   name: string;
   /** How much better or worse than the level: the levels run from 0 to 1. */
   talent: number;
+  /** Which cart they drive. */
+  kind: number;
   /** Which part of the road they like, in metres right of the middle. */
   side: number;
   /** Breath at which a gallop starts, and at which it stops. */
@@ -21,10 +24,10 @@ export interface Character {
 
 export const CHARACTERS: readonly Character[] = [
   // Gallops at once, until the oxen are breathless: quick away, then tired.
-  { id: 'kalu', name: 'কালু', talent: 0.1, side: -2, from: 0.35, until: 0 },
-  { id: 'jomidar', name: 'জমিদার', talent: 0.1, side: -0.4, from: 0.7, until: 0.08 },
+  { id: 'kalu', name: 'কালু', kind: 1, talent: 0.16, side: -2, from: 0.35, until: 0 },
+  { id: 'jomidar', name: 'জমিদার', kind: 3, talent: 0.06, side: -0.4, from: 0.7, until: 0.08 },
   // Never tires them, and never hurries.
-  { id: 'rahim', name: 'রহিম চাচা', talent: -0.02, side: 2, from: 0.75, until: 0.35 },
+  { id: 'rahim', name: 'রহিম চাচা', kind: 0, talent: 0.02, side: 2, from: 0.75, until: 0.35 },
 ];
 
 /** How hard they push the oxen between gallops, at the lowest and the highest level. */
@@ -48,22 +51,23 @@ export class Rival {
     this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * clamp(skill, 0, 1);
   }
 
-  drive(cart: CartState, others: Iterable<CartState>): CartInput {
+  /** `mud` is what lies on the road in this race. */
+  drive(cart: CartState, others: Iterable<CartState>, mud?: Track['mud']): CartInput {
     // Even the hasty ones have learnt by the last lap.
     const { from, until } = cart.lap < LAPS ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
     this.galloping = !cart.winded && cart.stamina > (this.galloping ? until : from);
     return autopilot(cart, 'smart', {
-      side: this.steerClear(cart, others),
+      side: this.steerClear(cart, others, mud),
       effort: this.effort,
       gallop: this.galloping,
     });
   }
 
   /** Keeps to their part of the road, or beside a cart that is in the way. */
-  private steerClear(cart: CartState, others: Iterable<CartState>): number {
+  private steerClear(cart: CartState, others: Iterable<CartState>, mud: Track['mud']): number {
     const here = place(cart);
     this.side ??= here.side;
-    let wanted = this.character.side;
+    let wanted = dryLine(mud, here.along, this.character.side, track.halfWidth);
     for (const other of others) {
       const there = place(other);
       const ahead = ((there.along - here.along + track.length * 1.5) % track.length) - track.length / 2;
@@ -73,7 +77,7 @@ export class Rival {
       if (ways.length) wanted = ways.reduce((a, b) => (Math.abs(a - here.side) < Math.abs(b - here.side) ? a : b));
     }
     // Moves over within a second or two, not at once.
-    this.side += clamp(clamp(wanted, -EDGE, EDGE) - this.side, -0.03, 0.03);
+    this.side += clamp(clamp(wanted, -EDGE, EDGE) - this.side, -0.04, 0.04);
     return this.side;
   }
 }

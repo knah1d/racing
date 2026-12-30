@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { TUNING, type CartState } from '../sim/cart.ts';
 import { wrapAngle } from '../sim/track.ts';
@@ -18,6 +19,7 @@ const TROT_PACE = 3.3;
 
 const ROPE = 0xb9a27a;
 const STICK = 0x9a7236;
+const MUD = new THREE.Color(0x4a3423);
 
 const { smoothstep, clamp } = THREE.MathUtils;
 
@@ -105,7 +107,50 @@ export function createCartFactory({ models, images }: Assets) {
   const reinHand = bone(driver, 'LeftHand').getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(...STAND));
   const reins = model([-1, 1].map((k) => bar([reinHand.x, reinHand.y, reinHand.z + 0.06], [k * 0.62, 1.5, 0.35], 0.008, ROPE)));
 
-  return function createCartModel(paint: number) {
+  // What makes each kind of cart look like itself, in the order of KINDS.
+  const flag = new THREE.Shape([[0, 0], [-0.85, 0.2], [0, 0.42]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const colored = [-1, 1].flatMap((k) => [
+    new THREE.ShapeGeometry(flag).rotateY(-Math.PI / 2).translate(k * 0.82, 2.72, -4.75),
+    new THREE.BoxGeometry(0.05, 0.16, 2.1).translate(k * 0.86, 1.2, -3.75),
+  ].map((part) => part.toNonIndexed()));
+  const racing = model([-1, 1].flatMap((k) => [
+    bar([k * 0.82, 1.1, -4.75], [k * 0.82, 3.2, -4.75], 0.022, STICK, 0.014),
+    // Marigolds along both sides.
+    ...Array.from({ length: 15 }, (_, i) => {
+      const swag = Math.abs(((i / 14) * 2) % 1 - 0.5) * 0.5;
+      return ball([k * 0.9, 1.32 + swag, -4.7 + i * 0.14], [0.065, 0.065, 0.065], i % 3 ? 0xf59a12 : 0xffd23a);
+    }),
+  ]));
+  const sack = (at: Vec, turn: number, tone: number) => [
+    shape(new THREE.SphereGeometry(1, 12, 9), tone, { scale: [0.52, 0.2, 0.3], turn: [0, turn, 0], at }),
+    ball([at[0] + Math.cos(turn) * 0.52, at[1], at[2] - Math.sin(turn) * 0.52], [0.07, 0.07, 0.06], 0x8d7443),
+  ];
+  const load = model([
+    ...[-4.65, -4.1, -3.6].flatMap((z, i) => [...sack([-0.42, 1.36, z], 0.1 - i * 0.12, 0xc2a26a), ...sack([0.45, 1.36, z + 0.05], Math.PI - 0.1 + i * 0.1, 0xb8965c)]),
+    ...[-4.4, -3.85].flatMap((z, i) => sack([i ? 0.12 : -0.1, 1.68, z], i ? 0.25 : Math.PI - 0.2, 0xccae78)),
+  ]);
+  // Straw on top, for the oxen on the way.
+  const straw = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.42, 1.1, 6, 14).rotateZ(Math.PI / 2).scale(1, 0.62, 1.15).translate(0, 1.98, -4.15),
+    new THREE.MeshLambertMaterial({ map: images.field, color: 0xf0cf86 }),
+  );
+  straw.castShadow = true;
+  load.add(straw, model([-0.4, 0.4].map((x) => shape(new THREE.TorusGeometry(0.43, 0.018, 5, 20), ROPE, { turn: [0, Math.PI / 2, 0], scale: [1, 0.64, 1.15], at: [x, 1.98, -4.15] }))));
+  const hood = new THREE.Group();
+  const arch = new THREE.CylinderGeometry(1, 1, 1.75, 18, 1, true, -Math.PI / 2, Math.PI);
+  const weave = images.bamboo.clone();
+  weave.repeat.set(3, 2);
+  hood.add(
+    new THREE.Mesh(arch.rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: weave, roughness: 1, side: THREE.DoubleSide })),
+    model([-0.87, 0, 0.87].map((z) => shape(new THREE.TorusGeometry(1.01, 0.035, 6, 18, Math.PI), STICK, { at: [0, 0, z] }))),
+  );
+  hood.scale.y = 1.12;
+  hood.position.set(0, 1.2, -4.2);
+  shadows(hood);
+  const extras: readonly (THREE.Object3D | null)[] = [null, racing, load, hood];
+  const bright = mergeGeometries(colored);
+
+  return function createCartModel(paint: number, kind: number) {
     const root = new THREE.Group();
     const color = new THREE.Color(paint);
 
@@ -139,7 +184,7 @@ export function createCartFactory({ models, images }: Assets) {
     const hinge = new THREE.Group();
     const tipping = new THREE.Group();
     hinge.add(tipping);
-    const painted = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    const painted = new THREE.MeshStandardMaterial({ color, roughness: 0.7, side: THREE.DoubleSide });
     const cloth = new THREE.MeshStandardMaterial({ color, roughness: 1, vertexColors: true });
     const wheels = [1, -1].map((side) => {
       const copy = wheel.clone();
@@ -158,15 +203,27 @@ export function createCartFactory({ models, images }: Assets) {
     (person.getObjectByName('turban') as THREE.Mesh).material = cloth;
     const joints = arm.map((name) => bone(person, name));
     tipping.add(bed.clone(), reins.clone(), ...wheels, person);
+    const extra = extras[kind];
+    if (extra) tipping.add(extra.clone());
+    if (extra === racing) {
+      const flags = new THREE.Mesh(bright, painted);
+      flags.castShadow = true;
+      tipping.add(flags);
+    }
     root.add(team, hinge);
 
     let spin = 0;
     let beat = 0;
     let droop = 0;
+    let dirt = 0;
     return {
       object: root,
+      kind,
       update(cart: CartState, dt: number) {
-        root.position.set(cart.x, 0, cart.z);
+        // Hooves and wheels sink in, and come out brown.
+        root.position.set(cart.x, -0.09 * cart.mud, cart.z);
+        dirt = clamp(dirt + dt * (cart.mud * 0.9 - 0.02), 0, 0.8);
+        painted.color.copy(color).lerp(MUD, dirt);
         const fold = wrapAngle(cart.heading - cart.cartHeading);
         // The oxen lean a little towards the cart, which keeps the pole between them.
         team.rotation.y = cart.heading - fold * 0.35;

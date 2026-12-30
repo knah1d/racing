@@ -1,6 +1,8 @@
 // Pure track geometry: no rendering imports, so the game server can share it.
 // World axes match Three.js: y is up, the track lies on the x/z plane.
 
+import type { Patch } from './mud.ts';
+
 export interface TrackSample {
   x: number;
   z: number;
@@ -20,6 +22,8 @@ export interface Track {
   halfWidth: number;
   /** Centre line to the fence. */
   wallDistance: number;
+  /** Left out when the road is dry. */
+  mud?: readonly Patch[];
 }
 
 export interface TrackPosition {

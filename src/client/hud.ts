@@ -1,6 +1,7 @@
 import type { PredictedRider, Prediction } from '../net/prediction.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
+import type { Patch } from '../sim/mud.ts';
 import type { Track } from '../sim/track.ts';
 import { el, usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
@@ -38,7 +39,7 @@ export function createHud(track: Track) {
   const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
   map.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) - minX} ${Math.max(...ys) - minY}`);
   const path = `M${xs.map((x, i) => `${x.toFixed(1)} ${ys[i].toFixed(1)}`).join('L')}Z`;
-  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/>`;
+  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="mud"/>`;
   const dots = new Map<string, SVGCircleElement>();
 
   function updateMap(riders: Map<string, PredictedRider>, selfId: string) {
@@ -90,6 +91,14 @@ export function createHud(track: Track) {
   };
 
   return {
+    /** Marks the muddy stretches on the map. */
+    setMud(mud: readonly Patch[] = []) {
+      const stretches = mud.map(({ along, length }) => {
+        const [from, to] = [along - length, along + length].map((m) => Math.round(m / track.spacing));
+        return `M${xs.slice(from, to + 1).map((x, i) => `${x.toFixed(1)} ${ys[from + i].toFixed(1)}`).join('L')}`;
+      });
+      map.querySelector('.mud')!.setAttribute('d', stretches.join(''));
+    },
     /** Shows a message for a few seconds. */
     toast,
     /** `news` stays up for as long as it is given. */

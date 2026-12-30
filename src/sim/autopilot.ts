@@ -1,6 +1,6 @@
 // Drives a cart like a person would, through the same controls. Used by the
 // computer's drivers, and by the tests to cover realistic laps.
-import { TUNING, type CartInput, type CartState } from './cart.ts';
+import { tuningOf, type CartInput, type CartState } from './cart.ts';
 import { locate, track, wrapAngle } from './track.ts';
 
 type Pacing = 'smart' | 'always' | 'never';
@@ -23,6 +23,7 @@ export function place(cart: CartState) {
 /** `pacing` is how it spends the oxen's breath. */
 export function autopilot(cart: CartState, pacing: Pacing = 'smart', style: Style = { side: 0, effort: 1 }): CartInput {
   const { samples, spacing } = track;
+  const T = tuningOf(cart);
   const here = Math.floor(locate(track, cart.x, cart.z).along / spacing);
   const ahead = (m: number) => samples[(here + Math.round(m / spacing)) % samples.length];
   const target = ahead(4 + cart.speed * 0.5);
@@ -32,11 +33,11 @@ export function autopilot(cart: CartState, pacing: Pacing = 'smart', style: Styl
 
   let allowed = Infinity;
   for (let m = 0; m < 30; m += spacing) {
-    const corner = Math.sqrt((TUNING.tiltStart * 0.9) / Math.max(Math.abs(ahead(m).curvature), 1e-4));
-    allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * TUNING.slowing * m));
+    const corner = Math.sqrt((T.tiltStart * 0.9) / Math.max(Math.abs(ahead(m).curvature), 1e-4));
+    allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * T.slowing * m));
   }
   // Gallop in long bursts: once above a trot, keep going until almost out of breath.
-  const fresh = style.gallop ?? cart.stamina > (cart.speed > TUNING.trotSpeed + 0.01 ? 0.06 : 0.5);
+  const fresh = style.gallop ?? cart.stamina > (cart.speed > T.trotSpeed + 0.01 ? 0.06 : 0.5);
   const urge = pacing === 'always' || (pacing === 'smart' && fresh && cart.speed < allowed);
   return {
     throttle: style.effort,

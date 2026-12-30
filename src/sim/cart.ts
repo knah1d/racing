@@ -1,6 +1,7 @@
 // Pure ox cart simulation, advanced in fixed ticks. Client and server must run the
 // same code, so keep rendering, wall-clock time and randomness out of here.
-import { locate, wrapAngle, type Track } from './track.ts';
+import { mudAt } from './mud.ts';
+import { locate, wrapAngle, type Track, type TrackPosition } from './track.ts';
 
 export const TICK_RATE = 60;
 const DT = 1 / TICK_RATE;
@@ -44,7 +45,19 @@ export const TUNING = {
   tiltFull: 12.5,
   /** Speed lost per second with a wheel fully up. */
   tiltDrag: 5,
+
+  /** Share of speed that deep mud takes away. */
+  mudDrag: 0.42,
 };
+
+/** The carts to choose from. They differ in how they win, not in how often. */
+export const KINDS: readonly { name: string; trait: string; tuning: Readonly<typeof TUNING> }[] = [
+  { name: 'গ্রামের গাড়ি', trait: 'সব রাস্তায় চলে', tuning: TUNING },
+  { name: 'দৌড়ের গাড়ি', trait: 'জোরে ছোটে, সহজে উল্টায়', tuning: { ...TUNING, gallopSpeed: 12.6, pull: 4.4, gallopTime: 6.1, tiltStart: 6.4, tiltFull: 10.8, mudDrag: 0.58 } },
+  { name: 'মালের গাড়ি', trait: 'কাদায় আটকায় না', tuning: { ...TUNING, trotSpeed: 7.6, gallopSpeed: 11.2, pull: 3.5, tiltStart: 8.6, tiltFull: 14, mudDrag: 0.14 } },
+  { name: 'ছইওয়ালা গাড়ি', trait: 'গরুর দম বেশি', tuning: { ...TUNING, gallopSpeed: 11.1, gallopTime: 10, recoverTime: 15.5 } },
+];
+export const tuningOf = (cart: CartState) => KINDS[cart.kind].tuning;
 const MAX_FOLD = 1.2;
 
 export interface CartInput {
@@ -63,6 +76,8 @@ export interface CartInput {
 export const NO_INPUT: Readonly<CartInput> = { throttle: 0, brake: 0, steer: 0, urge: false, reset: false };
 
 export interface CartState {
+  /** Which of the KINDS it is. */
+  kind: number;
   /** Position of the yoke, at the oxen's shoulders. */
   x: number;
   z: number;
@@ -81,6 +96,8 @@ export interface CartState {
   stamina: number;
   winded: boolean;
   offRoad: boolean;
+  /** How deep in mud the oxen and wheels are, 0..1. */
+  mud: number;
   /** 0 until the start line is first crossed. */
   lap: number;
   nextCheckpoint: number;
@@ -90,13 +107,14 @@ export interface CartState {
 }
 
 /** Places a cart on the starting grid; slot 0 is the front row. */
-export function createCart(track: Track, slot = 0): CartState {
+export function createCart(track: Track, slot = 0, kind = 0): CartState {
   // Start just behind the line, so crossing it begins lap 1.
   const behind = 4 + Math.floor(slot / 2) * 8;
   const start = track.samples[track.samples.length - Math.round(behind / track.spacing)];
   const right = slot % 2 ? -2 : 2;
   const heading = Math.atan2(start.tx, start.tz);
   return {
+    kind,
     x: start.x - start.tz * right,
     z: start.z + start.tx * right,
     heading,
@@ -108,6 +126,7 @@ export function createCart(track: Track, slot = 0): CartState {
     stamina: 1,
     winded: false,
     offRoad: false,
+    mud: 0,
     lap: 0,
     nextCheckpoint: 0,
     lapTicks: 0,
@@ -149,18 +168,19 @@ export function stepCart(cart: CartState, input: CartInput, track: Track): void 
 
 /** Speed and breath. */
 function pullCart(cart: CartState, input: CartInput): void {
-  const T = TUNING;
+  const T = tuningOf(cart);
   const braking = input.brake > 0;
   const galloping = input.urge && !cart.winded && !braking;
   let pace = cart.winded ? T.windedSpeed : galloping ? T.gallopSpeed : T.trotSpeed;
   if (cart.offRoad) pace *= T.fieldPace;
+  pace *= 1 - T.mudDrag * cart.mud;
 
   let v = cart.speed;
   if (braking) {
     v = v > 0 ? Math.max(0, v - T.braking * input.brake * DT) : approach(v, -T.reverseSpeed, 1.5 * DT);
   } else {
     const target = input.urge ? pace : pace * input.throttle;
-    const slowing = cart.offRoad ? T.slowing * 2 : T.slowing;
+    const slowing = (cart.offRoad ? T.slowing * 2 : T.slowing) + T.mudDrag * cart.mud * 14;
     // Getting a heavy cart moving is quick; the last bit of speed takes longer.
     const pulling = T.pull * (1 - (0.5 * Math.max(0, v)) / T.gallopSpeed);
     v = approach(v, target, (target > v ? pulling : slowing) * DT);
@@ -168,29 +188,31 @@ function pullCart(cart: CartState, input: CartInput): void {
   if (v > 0) v = Math.max(0, v - T.tiltDrag * Math.abs(cart.tilt) * DT);
   cart.speed = v;
 
-  const breath = galloping ? -1 / T.gallopTime : 1 / (Math.abs(v) > 1 ? T.recoverTime : T.restTime);
+  // Pulling a cart through mud is hard work.
+  const breath = galloping ? -(1 + 1.4 * T.mudDrag * cart.mud) / T.gallopTime : 1 / (Math.abs(v) > 1 ? T.recoverTime : T.restTime);
   cart.stamina = clamp(cart.stamina + breath * DT, 0, 1);
   if (cart.stamina === 0) cart.winded = true;
   else if (cart.stamina >= T.secondWind) cart.winded = false;
 }
 
 function steerOxen(cart: CartState, input: CartInput): void {
-  const T = TUNING;
+  const T = tuningOf(cart);
   const easing = input.steer * cart.turn < 0 || Math.abs(input.steer) < Math.abs(cart.turn);
   cart.turn = approach(cart.turn, input.steer, (easing ? T.steerReturnRate : T.steerRate) * DT);
   const pace = Math.abs(cart.speed);
-  const turnRate = Math.min(pace / T.tightestRadius, T.maxTurnRate, T.hoofGrip / Math.max(pace, 1));
+  const turnRate = Math.min(pace / T.tightestRadius, T.maxTurnRate, (T.hoofGrip * (1 - 0.35 * cart.mud)) / Math.max(pace, 1));
   cart.heading = wrapAngle(cart.heading - cart.turn * turnRate * Math.sign(cart.speed) * DT);
 }
 
 /** The cart follows its pole, but has weight: it is late into a turn and swings on after it. */
 function trailCart(cart: CartState): void {
-  const T = TUNING;
+  const T = tuningOf(cart);
   const v = cart.speed;
   const fold = wrapAngle(cart.heading - cart.cartHeading);
   const pulled = (v / T.poleLength) * Math.sin(fold);
   const haste = Math.min(1, Math.abs(v) / T.gallopSpeed);
-  const grip = T.cartGripSlow + (T.cartGripGallop - T.cartGripSlow) * haste;
+  // On mud the wheels slide, and the cart swings out.
+  const grip = (T.cartGripSlow + (T.cartGripGallop - T.cartGripSlow) * haste) * (1 - 0.6 * cart.mud);
   cart.cartSpin += (pulled - cart.cartSpin) * grip * DT;
   const next = wrapAngle(cart.cartHeading + cart.cartSpin * DT);
   cart.cartHeading = wrapAngle(cart.heading - clamp(wrapAngle(cart.heading - next), -MAX_FOLD, MAX_FOLD));
@@ -199,6 +221,9 @@ function trailCart(cart: CartState): void {
   const lift = clamp((Math.abs(sideways) - T.tiltStart) / (T.tiltFull - T.tiltStart), 0, 1);
   cart.tilt += (Math.sign(sideways) * lift - cart.tilt) * 5 * DT;
 }
+
+const mudUnder = ({ mud }: Track, at: TrackPosition, { x, z }: { x: number; z: number }) =>
+  mudAt(mud, at.along, (z - at.z) * at.tx - (x - at.x) * at.tz);
 
 function stayInsideFence(cart: CartState, track: Track): void {
   const at = locate(track, cart.x, cart.z);
@@ -221,6 +246,7 @@ function stayInsideFence(cart: CartState, track: Track): void {
   // The cart can also swing into the fence; that turns it on its pole.
   const axle = axlePosition(cart);
   const behind = locate(track, axle.x, axle.z);
+  cart.mud = (mudUnder(track, at, cart) + mudUnder(track, behind, axle)) / 2;
   if (behind.distance > track.wallDistance) {
     const inside = track.wallDistance / behind.distance;
     const x = behind.x + (axle.x - behind.x) * inside;

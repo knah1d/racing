@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from './autopilot.ts';
-import { axlePosition, createCart, NO_INPUT, stepCart, TICK_RATE, TUNING, type CartInput } from './cart.ts';
+import { axlePosition, createCart, KINDS, NO_INPUT, stepCart, TICK_RATE, TUNING, type CartInput } from './cart.ts';
+import { dryLine, mudAt, pickWeather, withMud } from './mud.ts';
 import { locate, track, wrapAngle } from './track.ts';
 
 const GO: CartInput = { ...NO_INPUT, throttle: 1 };
@@ -130,4 +131,55 @@ test('reset returns the cart to the centre line, facing forwards', () => {
   const at = locate(track, cart.x, cart.z);
   assert.ok(at.distance < 0.01);
   assert.ok(Math.sin(cart.heading) * at.tx + Math.cos(cart.heading) * at.tz > 0.99);
+});
+
+test('mud always leaves a dry way past it, and none lies at the start', () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const { mud } = withMud(track, seed);
+    assert.ok(mud!.length >= 5);
+    for (let along = 0; along < track.length; along += 2) {
+      const line = dryLine(mud, along, 0, track.halfWidth);
+      for (const side of [-1.1, 1.1]) assert.equal(mudAt(mud, along, line + side), 0, `seed ${seed}: wet at ${along}m`);
+      assert.ok(Math.abs(line) < track.halfWidth - 1);
+    }
+    for (let side = -4; side <= 4; side++) for (const along of [0, 30, track.length - 30]) assert.equal(mudAt(mud, along, side), 0);
+  }
+  assert.deepEqual(withMud(track, 7), withMud(track, 7));
+  assert.notDeepEqual(withMud(track, 7).mud, withMud(track, 8).mud);
+  assert.equal(withMud(withMud(track, 7), 0).mud, undefined);
+});
+
+test('about one race in three is muddy', () => {
+  const muddy = Array.from({ length: 999 }, (_, i) => pickWeather(() => i / 999)).filter(Boolean).length;
+  assert.equal(muddy, 333);
+});
+
+/** Seconds for two laps by a good driver, who goes round the mud or straight through it. */
+function twoLaps(kind: number, seed = 0, careful = false): number {
+  const road = withMud(track, seed);
+  const cart = createCart(road, 0, kind);
+  let galloping = false;
+  let side = 0;
+  let ticks = 0;
+  for (; cart.lap < 3; ticks++) {
+    assert.ok(ticks < 400 * TICK_RATE, 'never finished');
+    galloping = !cart.winded && cart.stamina > (galloping ? 0.06 : 0.6);
+    const line = careful ? dryLine(road.mud, locate(track, cart.x, cart.z).along, 0, track.halfWidth) : 0;
+    side += Math.min(0.04, Math.max(-0.04, line - side));
+    stepCart(cart, autopilot(cart, 'smart', { side, effort: 1, gallop: galloping }), road);
+  }
+  return ticks / TICK_RATE;
+}
+
+test('no cart is the best one: driven well, all four take about as long', (t) => {
+  const dry = KINDS.map((_, kind) => twoLaps(kind));
+  const wet = KINDS.map((_, kind) => twoLaps(kind, 11, true));
+  t.diagnostic(`dry ${dry.map((s) => s.toFixed(1))}, round the mud ${wet.map((s) => s.toFixed(1))}`);
+  for (const times of [dry, wet]) assert.ok(Math.max(...times) - Math.min(...times) < 3, `${times}`);
+});
+
+test('mud costs time: least with the heavy cart, most with the racing one', () => {
+  const lost = KINDS.map((_, kind) => twoLaps(kind, 11) - twoLaps(kind));
+  const [village, racer, loader] = lost;
+  assert.ok(loader > 2 && village > loader + 10 && racer > village + 5, `${lost}`);
 });

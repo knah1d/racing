@@ -96,13 +96,20 @@
         <button id="reset" type="button" class="tin" data-t>রাস্তায় ফেরো</button>
         <button id="home" type="button" class="tin" data-t>বাড়ি</button>
       </div>
-      <p id="extras" hidden>
-        <button id="sound" type="button"></button>
-        <button id="steering" class="for-touch" type="button"></button>
-        <button id="steady" class="for-touch" type="button"></button>
-        <button id="language" type="button"></button>
-        <a href="/credits.html" target="_blank" data-t>কৃতজ্ঞতা</a>
-      </p>
+      <div id="side">
+        <div id="carts" hidden>
+          <button id="cart-before" type="button" aria-label="◀"></button>
+          <p role="status"><b id="cart-name"></b><span id="cart-trait"></span></p>
+          <button id="cart-after" type="button" aria-label="▶"></button>
+        </div>
+        <p id="extras" hidden>
+          <button id="sound" type="button"></button>
+          <button id="steering" class="for-touch" type="button"></button>
+          <button id="steady" class="for-touch" type="button"></button>
+          <button id="language" type="button"></button>
+          <a href="/credits.html" target="_blank" data-t>কৃতজ্ঞতা</a>
+        </p>
+      </div>
     </dialog>
 
     <section id="results" aria-labelledby="verdict" hidden>

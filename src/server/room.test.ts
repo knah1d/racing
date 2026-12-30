@@ -98,3 +98,12 @@ test('the room waits for a host whose connection drops while sending the link', 
   assert.equal(friend.roomId, roomId);
   await until('the state arrives', () => friend.state.seats === 3);
 });
+
+test('the chosen cart and the weather reach everybody in the room', async () => {
+  const [a, b] = [await join('mmmmmm', { kind: 2 }), await join('mmmmmm', { kind: 99 })];
+  await until('b sees the cart of a', () => b.state.riders?.get(a.sessionId)?.kind === 2);
+  await until('b keeps the village cart', () => b.state.riders.get(b.sessionId)?.kind === 0);
+  b.send('kind', 3);
+  await until('a sees b change carts', () => a.state.riders.get(b.sessionId)?.kind === 3);
+  assert.equal(a.state.rain, a.state.mud > 0);
+});

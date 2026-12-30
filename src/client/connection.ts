@@ -6,6 +6,7 @@ export interface Connection {
   send(inputs: CartInput[]): void;
   setReady(round: number, ready: boolean): void;
   setSeats(seats: number): void;
+  setKind(kind: number): void;
   setName(name: string): void;
   leave(): void;
 }
@@ -48,7 +49,7 @@ function delayLine(): (deliver: () => void) => void {
 type FlatRider = CartState & CartInput & Omit<RiderSnapshot, 'input' | 'cart'>;
 type FlatRace = Omit<Snapshot, 'riders'> & { riders: Map<string, FlatRider> };
 
-function readSnapshot({ round, running, over, clock, seats, host, wait, riders: flat }: FlatRace): Snapshot {
+function readSnapshot({ round, running, over, clock, mud, rain, seats, host, wait, riders: flat }: FlatRace): Snapshot {
   const riders: Snapshot['riders'] = new Map();
   flat.forEach((r, id) => {
     riders.set(id, {
@@ -60,6 +61,7 @@ function readSnapshot({ round, running, over, clock, seats, host, wait, riders: 
       finish: r.finish,
       input: { throttle: r.throttle, brake: r.brake, steer: r.steer, urge: r.urge, reset: false },
       cart: {
+        kind: r.kind, mud: r.mud,
         x: r.x, z: r.z, heading: r.heading, speed: r.speed, turn: r.turn,
         cartHeading: r.cartHeading, cartSpin: r.cartSpin, tilt: r.tilt,
         stamina: r.stamina, winded: r.winded, offRoad: r.offRoad,
@@ -68,13 +70,13 @@ function readSnapshot({ round, running, over, clock, seats, host, wait, riders: 
       },
     });
   });
-  return { round, running, over, clock, seats, host, wait, riders };
+  return { round, running, over, clock, mud, rain, seats, host, wait, riders };
 }
 
 export async function connect(
   code: string,
   /** `seats` only counts for whoever opens the room. */
-  player: { name: string; seats: number },
+  player: { name: string; seats: number; kind: number },
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {
@@ -102,6 +104,7 @@ export async function connect(
     setReady: (round, ready) => open && room.send('ready', { round, ready }),
     setSeats: (seats) => open && room.send('seats', seats),
     setName: (name) => open && room.send('name', name),
+    setKind: (kind) => open && room.send('kind', kind),
     leave() {
       open = false;
       void room.leave();
