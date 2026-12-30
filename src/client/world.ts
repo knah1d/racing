@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
-import { blowWind, card, scatter, type CardLook, type Spot } from './scenery.ts';
-import { bar, model, paintedMaterial } from './shapes.ts';
+import { blowWind, card, leafy, scatter, type CardLook, type Spot } from './scenery.ts';
+import { bar, model } from './shapes.ts';
 
 /** The colour of the sky image at the horizon. */
 const HAZE = 0xe2d0b2;
@@ -11,6 +11,8 @@ const SUN = new THREE.Vector3(38, 25, -26).normalize();
 const SKY_TURN = 1.229;
 /** The fence stands back from the physics limit, so wheels do not clip through. */
 const FENCE_GAP = 1.3;
+
+type Patches = ReturnType<typeof scatter>[];
 
 /** Small seeded generator, so every player sees the same scenery. */
 function seeded(seed: number) {
@@ -76,6 +78,7 @@ function addSky(scene: THREE.Scene, map: THREE.Texture): THREE.Mesh {
   );
   dome.rotation.y = SKY_TURN;
   scene.add(dome);
+  scene.background = new THREE.Color(HAZE);
   // Winter mist over flat land.
   scene.fog = new THREE.Fog(HAZE, 45, 380);
   return dome;
@@ -86,19 +89,22 @@ const tiled = (texture: THREE.Texture) => {
   return texture;
 };
 
-/** Gives a flat shape texture coordinates in metres, so that every surface has the same grain. */
+/** Gives a shape texture coordinates in metres, so that every surface has the same grain. */
 function mapInMetres(geometry: THREE.BufferGeometry, tile: number): THREE.BufferGeometry {
   const { position, uv } = geometry.attributes;
-  for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / tile, -position.getZ(i) / tile);
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i);
+    uv.setXY(i, (position.getX(i) + y) / tile, (y - position.getZ(i)) / tile);
+  }
   return geometry;
 }
 
 function addGround(scene: THREE.Scene, images: Assets['images']): void {
-  const geometry = mapInMetres(new THREE.PlaneGeometry(1000, 1000, 100, 100).rotateX(-Math.PI / 2), 3.4);
+  const geometry = mapInMetres(new THREE.PlaneGeometry(1000, 1000, 50, 50).rotateX(-Math.PI / 2), 3.4);
   const { position } = geometry.attributes;
   const colors = new Float32Array(position.count * 3);
   const random = seeded(3);
-  const [green, dry] = [new THREE.Color(0xc9d08c), new THREE.Color(0xe6cf98)];
+  const [green, dry] = [new THREE.Color(0xb3d088), new THREE.Color(0xd9d29a)];
   const tone = new THREE.Color();
   for (let i = 0; i < position.count; i++) {
     const [x, z] = [position.getX(i), position.getZ(i)];
@@ -112,7 +118,7 @@ function addGround(scene: THREE.Scene, images: Assets['images']): void {
   scene.add(ground);
 }
 
-function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): void {
+function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Patches {
   const { halfWidth: w, wallDistance: wall, samples } = track;
   const n = samples.length;
   const random = seeded(11);
@@ -176,16 +182,12 @@ function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): vo
       scene.add(rail);
     }
   }
-  const every = 2;
-  const post = new THREE.InstancedMesh(bar([0, 0, 0], [0, 1.1, 0], 0.05, 0x9a7236), paintedMaterial, Math.floor(n / every) * 2);
-  const matrix = new THREE.Matrix4();
-  for (let i = 0; i < post.count; i++) {
-    const s = samples[Math.floor(i / 2) * every];
-    const d = (i % 2 ? 1 : -1) * (wall + FENCE_GAP);
-    post.setMatrixAt(i, matrix.makeTranslation(s.x - s.tz * d, 0, s.z + s.tx * d));
-  }
-  post.castShadow = true;
-  scene.add(post);
+  const posts = samples.filter((_, i) => i % 2 === 0).flatMap((s) =>
+    [-1, 1].map((side): Spot => {
+      const d = side * (wall + FENCE_GAP);
+      return { x: s.x - s.tz * d, z: s.z + s.tx * d, size: 1 };
+    }));
+  return [scatter(scene, model([bar([0, 0, 0], [0, 1.1, 0], 0.05, 0x9a7236)]), posts, 0, 110)];
 }
 
 function addStart(scene: THREE.Scene, track: Track): void {
@@ -251,8 +253,6 @@ function middle(track: Track): { x: number; z: number } {
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
 }
 
-type Patches = ReturnType<typeof scatter>[];
-
 /** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
 function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], images: Assets['images']): Patches {
   const random = seeded(5);
@@ -305,7 +305,12 @@ function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[
   const tone = new THREE.Color();
   kinds.forEach(({ map, tile, color, height }, kind) => {
     const box = new THREE.BoxGeometry(w, height, d).translate(0, height / 2 - 0.02, 0);
-    const mesh = new THREE.InstancedMesh(mapInMetres(box, tile), new THREE.MeshLambertMaterial({ map }), plots[kind].length);
+    // Leaves below, whatever is on top.
+    const shade = Float32Array.from({ length: box.attributes.position.count * 3 }, (_, i) =>
+      box.attributes.normal.getY(Math.floor(i / 3)) > 0.5 ? 1 : [0.32, 0.42, 0.25][i % 3]);
+    box.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+    const material = new THREE.MeshLambertMaterial({ map, vertexColors: true });
+    const mesh = new THREE.InstancedMesh(mapInMetres(box, tile), material, plots[kind].length);
     plots[kind].forEach(({ x, y }, i) => {
       mesh.setMatrixAt(i, matrix.makeTranslation(x, 0, y));
       mesh.setColorAt(i, tone.set(color).multiplyScalar(0.88 + random() * 0.2));
@@ -327,7 +332,7 @@ function addVerges(scene: THREE.Scene, track: Track, images: Assets['images']): 
   const outer = track.wallDistance + FENCE_GAP + 2.5;
   for (const s of track.samples) {
     for (const side of [-1, 1]) {
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 34; i++) {
         const share = Math.sqrt(random());
         const d = side * (inner + (outer - inner) * share);
         const slide = random() * track.spacing;
@@ -335,7 +340,7 @@ function addVerges(scene: THREE.Scene, track: Track, images: Assets['images']): 
         if (locate(track, x, z).distance < inner) continue;
         const tone = 0.8 + random() * 0.35;
         const dry = random() * 0.25;
-        spots.push({ x, z, size: (0.45 + random() * 0.55) * (0.6 + share * 0.6), color: new THREE.Color(tone + dry, tone, tone * 0.85) });
+        spots.push({ x, z, size: (0.5 + random() * 0.6) * (0.55 + share * 0.7), color: new THREE.Color((0.72 + dry) * tone, 0.92 * tone, 0.6 * tone) });
       }
     }
   }
@@ -401,6 +406,10 @@ function addVillage(scene: THREE.Scene, track: Track, clear: number, homes: Yard
       // Cheaper to light than the material in the file.
       const { map, alphaTest, side } = o.material as THREE.MeshStandardMaterial;
       o.material = new THREE.MeshLambertMaterial({ map, alphaTest, side });
+      if (alphaTest) {
+        o.material.color.setScalar(1.25);
+        leafy(o.geometry, o.material);
+      }
       o.castShadow = o.receiveShadow = true;
     });
   }
@@ -409,10 +418,10 @@ function addVillage(scene: THREE.Scene, track: Track, clear: number, homes: Yard
     return card(images[`tree-${name}`], look);
   };
   // Palms and bananas are solid when close, and pictures further away.
-  const close = 58;
+  const close = 46;
   const all = 1000;
   return [
-    scatter(scene, models.house.scene, houses, 0, 190),
+    scatter(scene, models.house.scene, houses, 0, 170),
     scatter(scene, models.palm.scene, palms, 0, close),
     scatter(scene, tree('palm', 3.21, 0.978, 0.05, false), palms, close, all),
     scatter(scene, models.banana.scene, bananas, 0, close),
@@ -430,9 +439,9 @@ export function createWorld(track: Track, assets: Assets) {
   const homes = yards(track);
   const sky = addSky(scene, images.sky);
   addGround(scene, images);
-  addRoad(scene, track, images);
   addStart(scene, track);
   const patches = [
+    ...addRoad(scene, track, images),
     ...addFields(scene, track, clear, homes, images),
     ...addVerges(scene, track, images),
     ...addVillage(scene, track, clear, homes, assets),
@@ -451,12 +460,12 @@ export function createWorld(track: Track, assets: Assets) {
   return {
     scene,
     /** Keeps the shadow area, sky and nearby plants around the player. */
-    follow(x: number, z: number, dt: number) {
+    follow(x: number, z: number, yaw: number, dt: number) {
       sun.target.position.set(x, 0, z);
       sun.position.copy(sun.target.position).add(sunOffset);
       sky.position.set(x, 0, z);
       blowWind(dt);
-      for (const patch of patches) patch.follow(x, z);
+      for (const patch of patches) patch.follow(x, z, Math.sin(yaw), Math.cos(yaw));
     },
   };
 }

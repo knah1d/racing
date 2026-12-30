@@ -51,7 +51,7 @@ export interface CardLook {
 
 /** A plant drawn as one picture that always faces the camera. */
 export function card(map: THREE.Texture, { width, height, sink = 0, sway, low, shadow }: CardLook): THREE.Mesh {
-  const geometry = new THREE.PlaneGeometry(width, height, 2, 2).translate(0, height / 2 - sink, 0);
+  const geometry = new THREE.PlaneGeometry(width, height, low ? 1 : 2, low ? 1 : 2).translate(0, height / 2 - sink, 0);
   const { normal, uv } = geometry.attributes;
   for (let i = 0; i < normal.count; i++) {
     if (low) normal.setXYZ(i, 0, 1, 0.25);
@@ -68,6 +68,26 @@ export function card(map: THREE.Texture, { width, height, sink = 0, sway, low, s
     mesh.customDepthMaterial = depth;
   }
   return mesh;
+}
+
+/** Leaves of a solid plant: lit softly from both sides, as light shines through them. */
+export function leafy(geometry: THREE.BufferGeometry, material: THREE.Material): void {
+  const { normal } = geometry.attributes;
+  const n = new THREE.Vector3();
+  const soft = new THREE.Float32BufferAttribute(normal.count * 3, 3);
+  for (let i = 0; i < normal.count; i++) {
+    n.fromBufferAttribute(normal, i);
+    n.y = Math.abs(n.y) + 1;
+    soft.setXYZ(i, ...n.normalize().toArray());
+  }
+  geometry.setAttribute('normal', soft);
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
+      float faceDirection = 1.0;
+      vec3 normal = normalize(vNormal);
+      vec3 nonPerturbedNormal = normal;`);
+  };
+  material.customProgramCacheKey = () => 'leafy';
 }
 
 interface Block {
@@ -130,10 +150,12 @@ export function scatter(scene: THREE.Scene, source: THREE.Object3D, spots: Spot[
 
   let shown = '';
   return {
-    follow(x: number, z: number) {
+    /** `aheadX`, `aheadZ` is the way the camera looks. Plants behind it are left out, once their shadows are too. */
+    follow(x: number, z: number, aheadX: number, aheadZ: number) {
       const wanted = blocks.filter((b) => {
         const distance = Math.hypot(b.x - x, b.z - z);
-        return distance >= from && distance < to;
+        const ahead = (b.x - x) * aheadX + (b.z - z) * aheadZ;
+        return distance >= from && distance < to && (distance < 1.5 * CELL || ahead > distance * 0.3);
       });
       const key = wanted.map((b) => `${b.x},${b.z}`).join(' ');
       if (key === shown) return;

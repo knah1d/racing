@@ -79,9 +79,9 @@ function updateCamera(view: CartState, dt: number) {
   cameraYaw += wrapAngle(facing - cameraYaw) * (1 - Math.exp(-4.5 * dt));
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.gallopSpeed);
   const jolt = Math.sin(performance.now() * 0.021) * 0.05 * pace * (view.offRoad ? 2.5 : 1);
-  const back = 9.6 + pace * 0.8;
-  camera.position.set(view.x - Math.sin(cameraYaw) * back, 4.1 + jolt, view.z - Math.cos(cameraYaw) * back);
-  camera.lookAt(view.x + Math.sin(cameraYaw) * 5, 1.1, view.z + Math.cos(cameraYaw) * 5);
+  const back = 9.4 + pace * 0.8;
+  camera.position.set(view.x - Math.sin(cameraYaw) * back, 5.1 + jolt, view.z - Math.cos(cameraYaw) * back);
+  camera.lookAt(view.x + Math.sin(cameraYaw) * 5, 1.2, view.z + Math.cos(cameraYaw) * 5);
   camera.rotateZ(-view.tilt * 0.06);
   camera.fov = 52 + pace * pace * 16;
   camera.updateProjectionMatrix();
@@ -130,8 +130,8 @@ renderer.setAnimationLoop((now: number) => {
     const { self } = race;
     const view = race.view(self, pending / STEP);
     drawCarts(race, pending / STEP, dt);
-    world.follow(view.x, view.z, dt);
     updateCamera(view, dt);
+    world.follow(view.x, view.z, cameraYaw, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     hud.update(self.cart, facing < -0.3 && self.cart.speed > 1.5, race.riders, race.selfId);
@@ -141,8 +141,8 @@ renderer.setAnimationLoop((now: number) => {
     menu.setRecord([best, quality.summary()].filter(Boolean).join(' · '));
   } else {
     // Show the starting grid while connecting.
-    world.follow(empty.x, empty.z, dt);
     updateCamera(empty, dt);
+    world.follow(empty.x, empty.z, cameraYaw, dt);
   }
   renderer.render(world.scene, camera);
 });

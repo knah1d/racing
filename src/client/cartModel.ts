@@ -9,6 +9,8 @@ const WHEEL_RADIUS = 0.78;
 const WHEEL_SIDE = 0.95;
 const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
+/** Where the driver's feet are, on the front planks. */
+const STAND: Vec = [0, 1.02, -2.95];
 
 /** Speeds in m/s at which the hooves of each recorded gait stay put on the ground. */
 const WALK_PACE = 1.2;
@@ -100,7 +102,8 @@ export function createCartFactory({ models, images }: Assets) {
     ...[-0.92, -0.32, 0.32, 0.92].map((x) => bar([x, 1.42, 0.2], [x * 0.98, 0.98, 0.24], 0.018, STICK)),
     ...[-0.62, 0.62].map((x) => bar([x - 0.28, 0.99, 0.24], [x + 0.28, 0.99, 0.24], 0.016, ROPE)),
   ]);
-  const reins = model([-1, 1].map((k) => bar([0.17, 2.05, -2.45], [k * 0.62, 1.5, 0.35], 0.008, ROPE)));
+  const reinHand = bone(driver, 'LeftHand').getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(...STAND));
+  const reins = model([-1, 1].map((k) => bar([reinHand.x, reinHand.y, reinHand.z + 0.06], [k * 0.62, 1.5, 0.35], 0.008, ROPE)));
 
   return function createCartModel(paint: number) {
     const root = new THREE.Group();
@@ -146,7 +149,7 @@ export function createCartFactory({ models, images }: Assets) {
       return holder;
     });
     const person = clone(driver);
-    person.position.set(0, 1.0, -2.95);
+    person.position.set(...STAND);
     (person.getObjectByName('turban') as THREE.Mesh).material = cloth;
     const joints = arm.map((name) => bone(person, name));
     tipping.add(bed.clone(), reins.clone(), ...wheels, person);
@@ -200,7 +203,7 @@ export function createCartFactory({ models, images }: Assets) {
         joints.forEach((joint, i) => joint.quaternion.slerpQuaternions(resting[i], raised[i], lift));
         person.rotation.x = 0.04 + urging * 0.14;
         person.rotation.z = -angle * 0.8;
-        person.position.y = 1.0 + Math.sin(beat * 1.3) * 0.012 * Math.min(1, pace / 4);
+        person.position.y = STAND[1] + Math.sin(beat * 1.3) * 0.012 * Math.min(1, pace / 4);
       },
       /** Frees what belongs to this cart alone. Shapes and coats are shared. */
       dispose() {
