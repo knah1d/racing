@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
-import { blowWind, card, leafy, scatter, type CardLook, type Spot } from './scenery.ts';
+import { card, leafy, scatter, stir, type CardLook, type Spot } from './scenery.ts';
 import { bar, model } from './shapes.ts';
+import { addPeople, inYard, type Yard } from './village.ts';
 
 /** The colour of the sky image at the horizon. */
 const HAZE = 0xe2d0b2;
@@ -84,11 +85,6 @@ function addSky(scene: THREE.Scene, map: THREE.Texture): THREE.Mesh {
   return dome;
 }
 
-const tiled = (texture: THREE.Texture) => {
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  return texture;
-};
-
 /** Gives a shape texture coordinates in metres, so that every surface has the same grain. */
 function mapInMetres(geometry: THREE.BufferGeometry, tile: number): THREE.BufferGeometry {
   const { position, uv } = geometry.attributes;
@@ -112,7 +108,7 @@ function addGround(scene: THREE.Scene, images: Assets['images']): void {
     tone.lerpColors(green, dry, patch).multiplyScalar(0.85 + random() * 0.3).toArray(colors, i * 3);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const ground = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: tiled(images.grass), vertexColors: true }));
+  const ground = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: images.grass, vertexColors: true }));
   ground.position.y = -0.03;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -149,7 +145,7 @@ function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): Pa
   strip.setIndex(index);
   strip.computeVertexNormals();
   const dirt = new THREE.MeshStandardMaterial({
-    map: tiled(images.road), normalMap: tiled(images['road-normal']), roughness: 1, transparent: true, depthWrite: false,
+    map: images.road, normalMap: images['road-normal'], roughness: 1, transparent: true, depthWrite: false,
   });
   dirt.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -235,12 +231,13 @@ function addStart(scene: THREE.Scene, track: Track): void {
   scene.add(group);
 }
 
-type Yard = { x: number; z: number; tx: number; tz: number; side: number };
-
 /** Where families live beside the road: distance along the lap and side of the road. */
 function yards(track: Track): Yard[] {
   const { samples } = track;
-  return ([[0.06, 1], [0.13, -1], [0.27, -1], [0.41, 1], [0.55, -1], [0.68, 1], [0.8, -1], [0.93, 1]] as const).map(([share, side]) => {
+  return ([
+    [0.05, 1], [0.12, -1], [0.18, 1], [0.25, -1], [0.33, 1], [0.41, 1], [0.47, -1],
+    [0.55, -1], [0.62, 1], [0.69, 1], [0.75, -1], [0.81, -1], [0.88, 1], [0.95, 1],
+  ] as const).map(([share, side]) => {
     const s = samples[Math.floor(share * samples.length)];
     const d = side * 21;
     return { x: s.x - s.tz * d, z: s.z + s.tx * d, tx: s.tx, tz: s.tz, side };
@@ -256,16 +253,17 @@ function middle(track: Track): { x: number; z: number } {
 /** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
 function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], images: Assets['images']): Patches {
   const random = seeded(5);
-  const bloom = tiled(canvasTexture(256, 256, (c) => {
+  const bloom = canvasTexture(256, 256, (c) => {
     c.fillStyle = '#8d8a2c';
     c.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 5200; i++) {
       c.fillStyle = ['#e6bd17', '#f2cd2a', '#c99f12', '#5f7030'][Math.floor(random() * 4)];
       c.fillRect(random() * 256, random() * 256, 2 + random() * 3, 2 + random() * 3);
     }
-  }));
+  });
+  bloom.wrapS = bloom.wrapT = THREE.RepeatWrapping;
   const kinds = [
-    { map: tiled(images.field), tile: 3.4, color: 0xffffff, height: 0.03, share: 0.4 },
+    { map: images.field, tile: 3.4, color: 0xffffff, height: 0.03, share: 0.4 },
     { map: bloom, tile: 2.6, color: 0xffffff, height: 0.55, share: 0.38 },
     { map: images.grass, tile: 3.4, color: 0xb9dd80, height: 0.12, share: 0.22 },
   ];
@@ -283,7 +281,7 @@ function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[
       const kind = pick < kinds[0].share ? 0 : pick < kinds[0].share + kinds[1].share ? 1 : 2;
       const near = locate(track, x, z).distance;
       if (near < clear + Math.hypot(cellW, cellD) / 2) continue;
-      if (homes.some((home) => Math.hypot(home.x - x, home.z - z) < 20)) continue;
+      if (homes.some((home) => Math.hypot(home.x - x, home.z - z) < 24)) continue;
       plots[kind].push(new THREE.Vector2(x, z));
       // Single plants only where someone on the road can see them.
       if (!kind || near > 55) continue;
@@ -360,19 +358,17 @@ function addVillage(scene: THREE.Scene, track: Track, clear: number, homes: Yard
     list.push({ x, z, size: between(small, big), turn: random() * Math.PI * 2, color: new THREE.Color(tone, tone, tone) });
   };
 
-  for (const { x, z, tx, tz, side } of homes) {
+  for (const home of homes) {
+    const at = (along: number, back: number) => inYard(home, along, back);
+    const [hx, hz] = at(0, 0);
     // Doors look at the road.
-    const door = Math.atan2(side * tz, -side * tx);
-    /** Metres along the road, and further away from it. */
-    const at = (along: number, back: number) => [x + tx * along - tz * side * back, z + tz * along + tx * side * back] as const;
-    for (const [along, back] of [[0, 0], [13, 5]]) {
-      const [hx, hz] = at(along, back);
-      if (free(hx, hz, 5)) houses.push({ x: hx, z: hz, size: 0.72, turn: door + between(-0.25, 0.25) });
-    }
-    for (let i = 0; i < 9; i++) put(bananas, ...at(-9 + between(-3.5, 3.5), between(-6, 4)), 0.8, 0.8, 1.25);
-    for (let i = 0; i < 4; i++) put(palms, ...at(between(-14, 20), between(-8, 7)), 1.5, 1.15, 1.7);
-    put(mangoes, ...at(7, -7), 2, 1.3, 1.7);
-    put(jacarandas, ...at(between(-6, 8), 13), 6, 0.45, 0.6);
+    const door = Math.atan2(home.side * home.tz, -home.side * home.tx);
+    if (free(hx, hz, 5)) houses.push({ x: hx, z: hz, size: 0.72, turn: door + between(-0.25, 0.25) });
+    for (let i = 0; i < 9; i++) put(bananas, ...at(-17 + between(-3, 3), between(-5, 5)), 0.8, 0.8, 1.25);
+    for (let i = 0; i < 4; i++) put(palms, ...at(between(-20, 20), between(9, 17)), 1.5, 1.15, 1.7);
+    put(mangoes, ...at(17, -6), 2, 1.3, 1.7);
+    put(mangoes, ...at(between(-8, 0), 15), 2, 1.6, 2.2);
+    put(jacarandas, ...at(between(4, 14), 19), 6, 0.45, 0.6);
   }
   // Along the road, so there is always something close to pass by.
   const { samples } = track;
@@ -440,7 +436,9 @@ export function createWorld(track: Track, assets: Assets) {
   const sky = addSky(scene, images.sky);
   addGround(scene, images);
   addStart(scene, track);
+  const people = addPeople(scene, track, clear, homes, assets, seeded);
   const patches = [
+    ...people.patches,
     ...addRoad(scene, track, images),
     ...addFields(scene, track, clear, homes, images),
     ...addVerges(scene, track, images),
@@ -459,12 +457,14 @@ export function createWorld(track: Track, assets: Assets) {
 
   return {
     scene,
+    /** Where sounds come from. */
+    places: people.places,
     /** Keeps the shadow area, sky and nearby plants around the player. */
     follow(x: number, z: number, yaw: number, dt: number) {
       sun.target.position.set(x, 0, z);
       sun.position.copy(sun.target.position).add(sunOffset);
       sky.position.set(x, 0, z);
-      blowWind(dt);
+      stir(x, z, dt);
       for (const patch of patches) patch.follow(x, z, Math.sin(yaw), Math.cos(yaw));
     },
   };

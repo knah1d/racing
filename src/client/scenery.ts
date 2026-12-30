@@ -11,9 +11,13 @@ export interface Spot {
   color?: THREE.Color;
 }
 
-/** Shared by all plants, so one update moves the wind everywhere. */
+/** Shared by all plants and people, so one update moves them everywhere. */
 const wind = { value: 0 };
-export const blowWind = (dt: number) => (wind.value += dt);
+const player = { value: new THREE.Vector2() };
+export function stir(x: number, z: number, dt: number): void {
+  wind.value += dt;
+  player.value.set(x, z);
+}
 
 /** Stands a flat picture upright and turns it to the viewer, or to the sun when drawing shadows. */
 function faceViewer(material: THREE.Material, sway: number, shadow: boolean): void {
@@ -88,6 +92,43 @@ export function leafy(geometry: THREE.BufferGeometry, material: THREE.Material):
       vec3 nonPerturbedNormal = normal;`);
   };
   material.customProgramCacheKey = () => 'leafy';
+}
+
+export interface Mood {
+  /** Movements per second. */
+  tempo: number;
+  /** Gets excited when the player comes near. */
+  lively: boolean;
+}
+
+/** A person or animal that keeps moving between the two poses in its file. */
+export function figure({ geometry }: THREE.Mesh, { tempo, lively }: Mood, onlyShadow = false): THREE.Mesh {
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // Shadows stand still. Nobody will notice, and it saves a second set of shaders.
+  if (onlyShadow) material.colorWrite = material.depthWrite = false;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.wind = wind;
+    shader.uniforms.player = player;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 _pose;
+        uniform float wind;
+        uniform vec2 player;`)
+      // The fourth colour channel says how much of a point is cloth in the wearer's own colour.
+      .replace('#include <color_vertex>', 'vColor = vec4(color.rgb * mix(vec3(1.0), instanceColor, color.a), 1.0);')
+      .replace('#include <begin_vertex>', `
+        vec2 spot = instanceMatrix[3].xz;
+        float own = fract(sin(dot(spot, vec2(12.99, 78.23))) * 437.58);
+        float joy = ${lively ? '0.35 + 0.65 * (1.0 - smoothstep(9.0, 34.0, distance(spot, player)))' : '1.0'};
+        float beat = sin(6.2832 * (wind * ${tempo.toFixed(2)} * (0.85 + 0.3 * own) + own));
+        vec3 transformed = mix(position, _pose, 0.5 + 0.5 * beat * joy);
+        ${lively ? 'transformed.y += max(0.0, beat) * 0.13 * max(0.0, joy - 0.5) * step(0.45, own);' : ''}`);
+  };
+  material.customProgramCacheKey = () => `figure ${tempo} ${lively}`;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = onlyShadow;
+  mesh.receiveShadow = !onlyShadow;
+  return mesh;
 }
 
 interface Block {
