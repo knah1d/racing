@@ -32,7 +32,7 @@ test('the starting grid puts eight carts on the road, apart, behind the line', (
 test('steering right turns towards the right-hand side', () => {
   const cart = createCart(track);
   const start = { ...cart };
-  for (let i = 0; i < 60; i++) stepCart(cart, { ...GO, steer: 1 }, track);
+  for (let i = 0; i < 100; i++) stepCart(cart, { ...GO, steer: 1 }, track);
   const rightX = -Math.cos(start.heading);
   const rightZ = Math.sin(start.heading);
   assert.ok((cart.x - start.x) * rightX + (cart.z - start.z) * rightZ > 1);

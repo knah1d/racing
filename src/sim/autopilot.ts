@@ -17,8 +17,8 @@ export function autopilot(cart: CartState, pacing: Pacing = 'smart'): CartInput 
     const corner = Math.sqrt((TUNING.tiltStart * 0.9) / Math.max(Math.abs(ahead(m).curvature), 1e-4));
     allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * TUNING.slowing * m));
   }
-  // Gallop in long bursts, and stop just before the oxen run out of breath.
-  const fresh = cart.stamina > (cart.speed > TUNING.trotSpeed + 0.5 ? 0.06 : 0.5);
+  // Gallop in long bursts: once above a trot, keep going until almost out of breath.
+  const fresh = cart.stamina > (cart.speed > TUNING.trotSpeed + 0.01 ? 0.06 : 0.5);
   const urge = pacing === 'always' || (pacing === 'smart' && fresh && cart.speed < allowed);
   return {
     throttle: 1,
