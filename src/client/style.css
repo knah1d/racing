@@ -93,6 +93,7 @@ html:not(.touch) #steer-base { display: none; }
 #riders li::before { content: ""; display: inline-block; width: 0.7em; height: 0.7em; margin-right: 8px; border-radius: 50%; background: var(--paint); }
 #riders { columns: 2; margin-top: 4px; }
 #record { margin-top: 6px; font-size: 14px; opacity: 0.85; }
+#credits { display: inline-block; padding-block: 8px; font-size: 14px; color: inherit; opacity: 0.85; }
 #actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 10px; padding: 0 20px 16px; }
 #actions button, #turn button { flex: 1 1 140px; min-height: 50px; padding: 8px 16px; font-weight: 700; background: rgb(255 244 220 / 0.14); border-radius: 6px; }
 #actions .main { flex-grow: 1.6; font-size: 20px; color: var(--night); background: var(--marigold); }
