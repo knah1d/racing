@@ -267,8 +267,13 @@ html:not(.friends) #lobby { display: none; }
 #results ~ .road { position: absolute; top: var(--edge-top); left: var(--edge-left); width: calc(48vw - var(--edge-left)); }
 .road p { flex: 1; display: grid; grid-template-columns: 100%; justify-items: center; width: 0; white-space: nowrap; }
 .menu-open #results ~ .road, #results[hidden] ~ .road { display: none; }
-#extras { display: flex; flex-wrap: wrap; }
-#extras > * { min-height: 44px; padding: 8px 10px 8px 0; font: inherit; font-size: 13px; font-weight: 700; line-height: 28px; color: var(--cream); text-decoration: none; background: none; text-shadow: var(--edge); }
+#extras, #pages { display: flex; flex-wrap: wrap; }
+#extras > *, #pages > * { min-height: 44px; padding: 8px 10px 8px 0; font: inherit; font-size: 13px; font-weight: 700; line-height: 28px; color: var(--cream); text-decoration: none; background: none; text-shadow: var(--edge); }
+
+/* Things to read, only at home */
+#pages { margin-top: -8px; }
+#pages > * { min-height: 36px; padding-block: 4px; }
+#menu:not(:has(#modes:not([hidden]))) #pages { display: none; }
 
 /* The results board */
 #results { position: fixed; top: 50%; right: var(--edge-right); translate: 0 -50%; display: grid; width: min(480px, 54vw); max-height: 100dvh; font-variant-numeric: tabular-nums; }
@@ -376,13 +381,14 @@ html:not(.friends) #lobby { display: none; }
 }
 @media (orientation: portrait) and (max-width: 640px) {
   /* The name of the game on top, your cart in the middle, and everything to press below it. */
-  #menu[open] { grid-template: "title" auto "." 1fr "cart" auto "body" auto "actions" auto "extras" auto / 1fr; place-content: stretch; gap: 0; overflow-y: auto; touch-action: pan-y; }
+  #menu[open] { grid-template: "title" auto "." 1fr "cart" auto "body" auto "actions" auto "extras" auto "pages" auto / 1fr; place-content: stretch; gap: 0; overflow-y: auto; touch-action: pan-y; }
   #menu:has(#loading:not([hidden])) { grid-template: "title" auto "body" auto / 1fr; place-content: center; gap: 14px; }
   #menu > *, #side > *, #results, #closet { width: calc(100vw - var(--edge-left) - var(--edge-right)); }
   #menu #side { display: contents; }
   #carts { grid-area: cart; margin-bottom: 8px; }
   #actions { margin-top: 12px; }
   #extras { grid-area: extras; justify-content: space-between; margin-top: 8px; }
+  #pages { grid-area: pages; justify-content: center; column-gap: 26px; }
   #extras > * { padding: 8px 0; }
   #modes { grid-template-columns: 1fr; gap: 12px; }
   #modes button { grid-template: "ox name" 1fr "ox note" 1fr / 112px 1fr; justify-items: start; text-align: left; }

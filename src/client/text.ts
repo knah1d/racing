@@ -36,6 +36,8 @@ const ENGLISH: Record<string, string> = {
   'স্টিয়ারিং: তীর': 'Steering: arrows',
   'সাহায্য: আছে': 'Help: on',
   'সাহায্য: নেই': 'Help: off',
+  'খেলার নিয়ম': 'How to play',
+  'গোপনীয়তা': 'Privacy',
   'কৃতজ্ঞতা': 'Credits',
   'থামো': 'Stop',
   'হাট!': 'Hut!',
