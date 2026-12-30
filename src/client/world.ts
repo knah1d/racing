@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { locate, type Track } from '../sim/track.ts';
-import { ball, bar, merge, model, paintedMaterial, shape } from './shapes.ts';
+import type { Assets } from './assets.ts';
+import { blowWind, card, scatter, type CardLook, type Spot } from './scenery.ts';
+import { bar, model, paintedMaterial } from './shapes.ts';
 
-const HAZE = 0xe9d3ae;
+/** The colour of the sky image at the horizon. */
+const HAZE = 0xe2d0b2;
+/** Towards the sun. The sky image is turned to match. */
+const SUN = new THREE.Vector3(38, 25, -26).normalize();
+const SKY_TURN = 1.229;
 /** The fence stands back from the physics limit, so wheels do not clip through. */
 const FENCE_GAP = 1.3;
 
@@ -59,28 +65,54 @@ function ribbon(track: Track, left: Edge, right: Edge, colorAt: (i: number) => T
   return mesh;
 }
 
-function addSky(scene: THREE.Scene): void {
-  const texture = canvasTexture(4, 512, (c) => {
-    const sky = c.createLinearGradient(0, 0, 0, 512);
-    sky.addColorStop(0, '#7fa9c9');
-    sky.addColorStop(0.2, '#9dbccd');
-    sky.addColorStop(0.34, '#c6cfc6');
-    sky.addColorStop(0.44, '#e2d3b3');
-    sky.addColorStop(0.5, '#e9d3ae');
-    c.fillStyle = sky;
-    c.fillRect(0, 0, 4, 512);
-  });
+function addSky(scene: THREE.Scene, map: THREE.Texture): THREE.Mesh {
+  const geometry = new THREE.SphereGeometry(900, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+  // Seen from the inside, the picture would be mirrored.
+  const { uv } = geometry.attributes;
+  for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(900, 32, 64),
-    new THREE.MeshBasicMaterial({ map: texture, side: THREE.BackSide, fog: false, depthWrite: false }),
+    geometry,
+    new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false }),
   );
-  dome.name = 'sky';
+  dome.rotation.y = SKY_TURN;
   scene.add(dome);
   // Winter mist over flat land.
-  scene.fog = new THREE.Fog(HAZE, 60, 430);
+  scene.fog = new THREE.Fog(HAZE, 45, 380);
+  return dome;
 }
 
-function addRoad(scene: THREE.Scene, track: Track): void {
+const tiled = (texture: THREE.Texture) => {
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+};
+
+/** Gives a flat shape texture coordinates in metres, so that every surface has the same grain. */
+function mapInMetres(geometry: THREE.BufferGeometry, tile: number): THREE.BufferGeometry {
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / tile, -position.getZ(i) / tile);
+  return geometry;
+}
+
+function addGround(scene: THREE.Scene, images: Assets['images']): void {
+  const geometry = mapInMetres(new THREE.PlaneGeometry(1000, 1000, 100, 100).rotateX(-Math.PI / 2), 3.4);
+  const { position } = geometry.attributes;
+  const colors = new Float32Array(position.count * 3);
+  const random = seeded(3);
+  const [green, dry] = [new THREE.Color(0xc9d08c), new THREE.Color(0xe6cf98)];
+  const tone = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const [x, z] = [position.getX(i), position.getZ(i)];
+    const patch = 0.5 + 0.25 * Math.sin(x * 0.05 + Math.sin(z * 0.03) * 2) + 0.25 * Math.sin(z * 0.07 + x * 0.02);
+    tone.lerpColors(green, dry, patch).multiplyScalar(0.85 + random() * 0.3).toArray(colors, i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const ground = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map: tiled(images.grass), vertexColors: true }));
+  ground.position.y = -0.03;
+  ground.receiveShadow = true;
+  scene.add(ground);
+}
+
+function addRoad(scene: THREE.Scene, track: Track, images: Assets['images']): void {
   const { halfWidth: w, wallDistance: wall, samples } = track;
   const n = samples.length;
   const random = seeded(11);
@@ -89,28 +121,52 @@ function addRoad(scene: THREE.Scene, track: Track): void {
     const tones = Array.from({ length: n }, () => new THREE.Color(hex).multiplyScalar(1 + (random() - 0.5) * variation));
     return (i: number) => tones[i];
   };
-  /** An uneven edge that joins up after a full lap. */
-  const ragged = (offset: number, amount: number) => (i: number) => {
-    const a = (i / n) * Math.PI * 2;
-    return offset + (Math.sin(a * 61) + Math.sin(a * 97 + 2) + Math.sin(a * 151 + offset)) * amount;
+
+  // One strip of dirt. Its soft edges and wheel ruts are worked out per pixel.
+  const reach = w + 1.6;
+  const tile = 3.2;
+  const laps = Math.round(track.length / tile);
+  const positions = new Float32Array((n + 1) * 2 * 3);
+  const uvs = new Float32Array((n + 1) * 2 * 2);
+  const index: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const s = samples[i % n];
+    [-reach, reach].forEach((d, k) => {
+      positions.set([s.x - s.tz * d, 0, s.z + s.tx * d], (i * 2 + k) * 3);
+      uvs.set([d / tile, (i / n) * laps], (i * 2 + k) * 2);
+    });
+    if (i < n) index.push(i * 2, i * 2 + 1, i * 2 + 3, i * 2, i * 2 + 3, i * 2 + 2);
+  }
+  const strip = new THREE.BufferGeometry();
+  strip.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  strip.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  strip.setIndex(index);
+  strip.computeVertexNormals();
+  const dirt = new THREE.MeshStandardMaterial({
+    map: tiled(images.road), normalMap: tiled(images['road-normal']), roughness: 1, transparent: true, depthWrite: false,
+  });
+  dirt.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        float across = vMapUv.x * ${tile.toFixed(2)};
+        float along = vMapUv.y * ${((Math.PI * 2) / laps).toFixed(6)};
+        float grain = diffuseColor.g;
+        float wander = 0.12 * sin(along * 61.0) + 0.09 * sin(along * 97.0 + 2.0);
+        // Ruts worn by years of cart wheels.
+        float ruts = 0.0;
+        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across - wander + 2.75));
+        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across - wander + 0.95));
+        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across + wander - 0.95));
+        ruts += 1.0 - smoothstep(0.05, 0.3, abs(across + wander - 2.75));
+        diffuseColor.rgb *= 1.0 - 0.27 * ruts;
+        diffuseColor.rgb *= 0.94 + 0.1 * sin(along * 43.0 + across * 0.6);
+        float edge = ${w.toFixed(2)} + 0.25 * sin(along * 151.0) + 0.3 * sin(along * 67.0 + sign(across) * 2.0);
+        diffuseColor.a = 1.0 - smoothstep(-0.7, 0.9, abs(across) - edge + (0.42 - grain) * 3.0);
+      }`);
   };
-  const flat = (from: Edge['offset'], to: Edge['offset'], y: number, colorAt: (i: number) => THREE.Color | null) =>
-    scene.add(ribbon(track, { offset: from, y }, { offset: to, y }, colorAt));
-
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(880, 48),
-    new THREE.MeshStandardMaterial({ color: 0xa79f5c, roughness: 1 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.06;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  flat(-wall - FENCE_GAP, wall + FENCE_GAP, 0, earth(0x8d9a4c, 0.14));
-  flat(ragged(-w - 0.3, 0.16), ragged(w + 0.3, 0.16), 0.02, earth(0xb59a62, 0.12));
-  flat(ragged(-w + 0.3, 0.12), ragged(w - 0.3, 0.12), 0.035, earth(0xc29a68, 0.08));
-  // Ruts worn by years of cart wheels.
-  for (const x of [-3.1, -1.2, 0.7, 2.6]) flat(ragged(x - 0.2, 0.05), ragged(x + 0.2, 0.05), 0.05, earth(0xa67d50, 0.1));
+  const road = new THREE.Mesh(strip, dirt);
+  road.receiveShadow = true;
+  scene.add(road);
 
   for (const side of [-1, 1]) {
     const at = side * (wall + FENCE_GAP);
@@ -177,45 +233,16 @@ function addStart(scene: THREE.Scene, track: Track): void {
   scene.add(group);
 }
 
-/** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
-function addFields(scene: THREE.Scene, track: Track, clear: number): void {
-  const random = seeded(5);
-  const kinds = [
-    { color: 0xc7ab63, height: 0.1, share: 0.45 },
-    { color: 0xf0c81e, height: 0.75, share: 0.3 },
-    { color: 0x7fa845, height: 0.3, share: 0.25 },
-  ];
-  const plots: { x: number; z: number; w: number; d: number; kind: number }[] = [];
-  const [cellW, cellD] = [19, 13];
-  const mid = middle(track);
-  for (let i = -16; i <= 16; i++) {
-    for (let k = -24; k <= 24; k++) {
-      const x = mid.x + i * cellW;
-      const z = mid.z + k * cellD + (i % 2) * 5;
-      const pick = random();
-      const kind = pick < kinds[0].share ? 0 : pick < kinds[0].share + kinds[1].share ? 1 : 2;
-      const near = locate(track, x, z).distance;
-      if (near < clear + Math.hypot(cellW, cellD) / 2) continue;
-      plots.push({ x, z, w: cellW - 1.2, d: cellD - 1.2, kind });
-    }
-  }
-  const matrix = new THREE.Matrix4();
-  const tone = new THREE.Color();
-  kinds.forEach(({ color, height }, kind) => {
-    const own = plots.filter((p) => p.kind === kind);
-    const mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ roughness: 1 }),
-      own.length,
-    );
-    own.forEach((p, i) => {
-      matrix.makeScale(p.w, height, p.d).setPosition(p.x, height / 2 - 0.05, p.z);
-      mesh.setMatrixAt(i, matrix);
-      mesh.setColorAt(i, tone.set(color).multiplyScalar(0.92 + random() * 0.16));
-    });
-    mesh.receiveShadow = true;
-    scene.add(mesh);
-  });
+type Yard = { x: number; z: number; tx: number; tz: number; side: number };
+
+/** Where families live beside the road: distance along the lap and side of the road. */
+function yards(track: Track): Yard[] {
+  const { samples } = track;
+  return ([[0.06, 1], [0.13, -1], [0.27, -1], [0.41, 1], [0.55, -1], [0.68, 1], [0.8, -1], [0.93, 1]] as const).map(([share, side]) => {
+    const s = samples[Math.floor(share * samples.length)];
+    const d = side * 21;
+    return { x: s.x - s.tz * d, z: s.z + s.tx * d, tx: s.tx, tz: s.tz, side };
+  }).filter((yard) => locate(track, yard.x, yard.z).distance > 18);
 }
 
 function middle(track: Track): { x: number; z: number } {
@@ -224,106 +251,212 @@ function middle(track: Track): { x: number; z: number } {
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
 }
 
-function palm(): THREE.BufferGeometry {
-  const parts = [
-    bar([0, 0, 0], [0.25, 3.6, 0], 0.2, 0x7d6248, 0.16),
-    bar([0.25, 3.6, 0], [0.7, 7, 0.1], 0.16, 0x7d6248, 0.12),
+type Patches = ReturnType<typeof scatter>[];
+
+/** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
+function addFields(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], images: Assets['images']): Patches {
+  const random = seeded(5);
+  const bloom = tiled(canvasTexture(256, 256, (c) => {
+    c.fillStyle = '#8d8a2c';
+    c.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 5200; i++) {
+      c.fillStyle = ['#e6bd17', '#f2cd2a', '#c99f12', '#5f7030'][Math.floor(random() * 4)];
+      c.fillRect(random() * 256, random() * 256, 2 + random() * 3, 2 + random() * 3);
+    }
+  }));
+  const kinds = [
+    { map: tiled(images.field), tile: 3.4, color: 0xffffff, height: 0.03, share: 0.4 },
+    { map: bloom, tile: 2.6, color: 0xffffff, height: 0.55, share: 0.38 },
+    { map: images.grass, tile: 3.4, color: 0xb9dd80, height: 0.12, share: 0.22 },
   ];
-  for (let i = 0; i < 11; i++) {
-    const a = (i / 11) * Math.PI * 2;
-    const rise = i % 2 ? 0.35 : 0.05;
-    // Each frond is two flat leaves: out from the crown, then drooping.
-    const leaf = (length: number, width: number, angle: number, out: number, up: number) => {
-      const g = new THREE.ConeGeometry(width, length, 4);
-      g.scale(1, 1, 0.12);
-      g.rotateX(Math.PI / 2);
-      return shape(g, i % 2 ? 0x5f8f3a : 0x4c7a33)
-        .applyMatrix4(new THREE.Matrix4().makeRotationX(angle))
-        .translate(0, up, out)
-        .applyMatrix4(new THREE.Matrix4().makeRotationY(a))
-        .translate(0.7, 7, 0.1);
-    };
-    parts.push(leaf(2.2, 0.32, -rise, 1, 0.1 + rise), leaf(1.9, 0.34, 0.75 - rise, 2.5, -0.25 + rise * 1.6));
+  const [cellW, cellD] = [19, 13];
+  const [w, d] = [cellW - 1.2, cellD - 1.2];
+  const mid = middle(track);
+  const plots: THREE.Vector2[][] = [[], [], []];
+  const mustard: Spot[] = [];
+  const rice: Spot[] = [];
+  for (let i = -16; i <= 16; i++) {
+    for (let k = -24; k <= 24; k++) {
+      const x = mid.x + i * cellW;
+      const z = mid.z + k * cellD + (i % 2) * 5;
+      const pick = random();
+      const kind = pick < kinds[0].share ? 0 : pick < kinds[0].share + kinds[1].share ? 1 : 2;
+      const near = locate(track, x, z).distance;
+      if (near < clear + Math.hypot(cellW, cellD) / 2) continue;
+      if (homes.some((home) => Math.hypot(home.x - x, home.z - z) < 20)) continue;
+      plots[kind].push(new THREE.Vector2(x, z));
+      // Single plants only where someone on the road can see them.
+      if (!kind || near > 55) continue;
+      const [spots, step] = kind === 1 ? [mustard, 0.95] : [rice, 0.8];
+      for (let a = -w / 2 + 0.3; a < w / 2; a += step) {
+        for (let b = -d / 2 + 0.3; b < d / 2; b += step) {
+          const tone = 0.85 + random() * 0.3;
+          spots.push({
+            x: x + a + random() * 0.4,
+            z: z + b + random() * 0.4,
+            size: 0.85 + random() * 0.35,
+            color: kind === 1 ? new THREE.Color(tone, tone, tone) : new THREE.Color(0.75 * tone, 1.15 * tone, 0.55 * tone),
+          });
+        }
+      }
+    }
   }
-  return merge(parts);
+  const matrix = new THREE.Matrix4();
+  const tone = new THREE.Color();
+  kinds.forEach(({ map, tile, color, height }, kind) => {
+    const box = new THREE.BoxGeometry(w, height, d).translate(0, height / 2 - 0.02, 0);
+    const mesh = new THREE.InstancedMesh(mapInMetres(box, tile), new THREE.MeshLambertMaterial({ map }), plots[kind].length);
+    plots[kind].forEach(({ x, y }, i) => {
+      mesh.setMatrixAt(i, matrix.makeTranslation(x, 0, y));
+      mesh.setColorAt(i, tone.set(color).multiplyScalar(0.88 + random() * 0.2));
+    });
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  });
+  return [
+    scatter(scene, card(images.mustard, { width: 1.35, height: 1.15, sway: 0.05, low: true }), mustard, 0, 72),
+    scatter(scene, card(images.tuft, { width: 1.1, height: 0.62, sway: 0.05, low: true }), rice, 0, 60),
+  ];
 }
 
-function mango(): THREE.BufferGeometry {
-  const leaves = (x: number, y: number, z: number, r: number, color: number) =>
-    shape(new THREE.IcosahedronGeometry(r, 1), color, { at: [x, y, z], scale: [1, 0.8, 1] });
-  return merge([
-    bar([0, 0, 0], [0.1, 2.6, 0], 0.28, 0x5f4632, 0.2),
-    leaves(0, 4.6, 0, 2.3, 0x47702f),
-    leaves(1.4, 3.9, 0.6, 1.5, 0x3d6329),
-    leaves(-1.3, 4.1, -0.5, 1.6, 0x527c35),
-    leaves(0.1, 3.8, -1.4, 1.4, 0x426a2c),
-  ]);
+/** Grass on both verges, thickest away from the wheels. */
+function addVerges(scene: THREE.Scene, track: Track, images: Assets['images']): Patches {
+  const random = seeded(23);
+  const spots: Spot[] = [];
+  const inner = track.halfWidth - 0.1;
+  const outer = track.wallDistance + FENCE_GAP + 2.5;
+  for (const s of track.samples) {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 20; i++) {
+        const share = Math.sqrt(random());
+        const d = side * (inner + (outer - inner) * share);
+        const slide = random() * track.spacing;
+        const [x, z] = [s.x - s.tz * d + s.tx * slide, s.z + s.tx * d + s.tz * slide];
+        if (locate(track, x, z).distance < inner) continue;
+        const tone = 0.8 + random() * 0.35;
+        const dry = random() * 0.25;
+        spots.push({ x, z, size: (0.45 + random() * 0.55) * (0.6 + share * 0.6), color: new THREE.Color(tone + dry, tone, tone * 0.85) });
+      }
+    }
+  }
+  return [scatter(scene, card(images.tuft, { width: 1.15, height: 0.58, sway: 0.06, low: true }), spots, 0, 58)];
 }
 
-function addTrees(scene: THREE.Scene, track: Track, clear: number): void {
+/** Homes with banana plants and coconut palms, trees along the road, and hazy tree lines far away. */
+function addVillage(scene: THREE.Scene, track: Track, clear: number, homes: Yard[], { models, images }: Assets): Patches {
   const random = seeded(42);
   const mid = middle(track);
-  const matrix = new THREE.Matrix4();
-  const turn = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const plant = (geometry: THREE.BufferGeometry, count: number, gap: number) => {
-    const mesh = new THREE.InstancedMesh(geometry, paintedMaterial, count);
-    for (let i = 0; i < count;) {
-      const x = mid.x + (random() - 0.5) * 330;
-      const z = mid.z + (random() - 0.5) * 400;
-      if (locate(track, x, z).distance < clear + gap) continue;
-      const size = 0.75 + random() * 0.55;
-      turn.setFromAxisAngle(up, random() * Math.PI * 2);
-      matrix.compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(size, size, size));
-      mesh.setMatrixAt(i++, matrix);
-    }
-    mesh.castShadow = true;
-    // Instances are spread over the whole map, so culling them as one is useless.
-    mesh.frustumCulled = false;
-    scene.add(mesh);
+  const between = (from: number, to: number) => from + random() * (to - from);
+  const free = (x: number, z: number, gap: number) => locate(track, x, z).distance > clear + gap;
+  const [houses, palms, bananas, jacarandas, slender, mangoes]: Spot[][] = [[], [], [], [], [], []];
+  const put = (list: Spot[], x: number, z: number, gap: number, small: number, big: number) => {
+    if (!free(x, z, gap)) return;
+    const tone = between(0.85, 1.12);
+    list.push({ x, z, size: between(small, big), turn: random() * Math.PI * 2, color: new THREE.Color(tone, tone, tone) });
   };
-  plant(palm(), 70, 2.5);
-  plant(mango(), 80, 4);
 
-  // The next villages, as hazy tree lines on the horizon.
-  const far = new THREE.InstancedMesh(ball([0, 0, 0], [1, 1, 1], 0x6b8250), paintedMaterial, 260);
-  for (let i = 0; i < far.count; i++) {
-    const a = (i / far.count) * Math.PI * 2;
-    const distance = 270 + random() * 60;
-    matrix.makeScale(5 + random() * 6, 4 + random() * 4.5, 5 + random() * 6);
-    matrix.setPosition(mid.x + Math.cos(a) * distance, 0, mid.z + Math.sin(a) * distance);
-    far.setMatrixAt(i, matrix);
+  for (const { x, z, tx, tz, side } of homes) {
+    // Doors look at the road.
+    const door = Math.atan2(side * tz, -side * tx);
+    /** Metres along the road, and further away from it. */
+    const at = (along: number, back: number) => [x + tx * along - tz * side * back, z + tz * along + tx * side * back] as const;
+    for (const [along, back] of [[0, 0], [13, 5]]) {
+      const [hx, hz] = at(along, back);
+      if (free(hx, hz, 5)) houses.push({ x: hx, z: hz, size: 0.72, turn: door + between(-0.25, 0.25) });
+    }
+    for (let i = 0; i < 9; i++) put(bananas, ...at(-9 + between(-3.5, 3.5), between(-6, 4)), 0.8, 0.8, 1.25);
+    for (let i = 0; i < 4; i++) put(palms, ...at(between(-14, 20), between(-8, 7)), 1.5, 1.15, 1.7);
+    put(mangoes, ...at(7, -7), 2, 1.3, 1.7);
+    put(jacarandas, ...at(between(-6, 8), 13), 6, 0.45, 0.6);
   }
-  far.frustumCulled = false;
-  scene.add(far);
+  // Along the road, so there is always something close to pass by.
+  const { samples } = track;
+  for (let i = 0; i < samples.length; i += 9) {
+    const s = samples[i];
+    const d = (random() < 0.5 ? 1 : -1) * (clear + between(1.5, 9));
+    const [x, z] = [s.x - s.tz * d, s.z + s.tx * d];
+    if (homes.some((home) => Math.hypot(home.x - x, home.z - z) < 13)) continue;
+    const pick = random();
+    if (pick < 0.35) put(palms, x, z, 1, 1.15, 1.75);
+    else if (pick < 0.6) put(mangoes, x, z, 2, 1.2, 1.9);
+    else if (pick < 0.85) put(slender, x, z, 1.5, 1.5, 2.3);
+    else put(jacarandas, x, z, 6, 0.42, 0.6);
+  }
+  for (let i = 0; i < 130; i++) {
+    const [x, z] = [mid.x + between(-190, 190), mid.z + between(-220, 220)];
+    const [list, small, big] = ([[jacarandas, 0.45, 0.75], [slender, 1.6, 2.4], [mangoes, 1.4, 2.3], [palms, 1.2, 1.7]] as const)[i % 4];
+    put(list, x, z, 9, small, big);
+  }
+  // The next villages.
+  for (let i = 0; i < 230; i++) {
+    const a = (i / 230) * Math.PI * 2;
+    const distance = between(235, 330);
+    const [list, small, big] = ([[jacarandas, 0.6, 1], [mangoes, 2, 3.4], [palms, 1.6, 2.2]] as const)[Math.floor(random() * 2.4)];
+    put(list, mid.x + Math.cos(a) * distance, mid.z + Math.sin(a) * distance, 20, small, big);
+  }
+
+  for (const { scene: plant } of [models.palm, models.banana, models.house]) {
+    plant.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      // Cheaper to light than the material in the file.
+      const { map, alphaTest, side } = o.material as THREE.MeshStandardMaterial;
+      o.material = new THREE.MeshLambertMaterial({ map, alphaTest, side });
+      o.castShadow = o.receiveShadow = true;
+    });
+  }
+  const tree = (name: 'jacaranda' | 'small' | 'island' | 'palm' | 'banana', half: number, base: number, sway: number, shadow = true) => {
+    const look: CardLook = { width: half * 2, height: half * 2, sink: half * (1 - base) + 0.05, sway, shadow };
+    return card(images[`tree-${name}`], look);
+  };
+  // Palms and bananas are solid when close, and pictures further away.
+  const close = 58;
+  const all = 1000;
+  return [
+    scatter(scene, models.house.scene, houses, 0, 190),
+    scatter(scene, models.palm.scene, palms, 0, close),
+    scatter(scene, tree('palm', 3.21, 0.978, 0.05, false), palms, close, all),
+    scatter(scene, models.banana.scene, bananas, 0, close),
+    scatter(scene, tree('banana', 1.475, 0.978, 0.03, false), bananas, close, 200),
+    scatter(scene, tree('jacaranda', 12.45, 0.782, 0.12), jacarandas, 0, all),
+    scatter(scene, tree('small', 2.324, 0.98, 0.04), slender, 0, all),
+    scatter(scene, tree('island', 2.564, 0.98, 0.04), mangoes, 0, all),
+  ];
 }
 
-export function createWorld(track: Track) {
+export function createWorld(track: Track, assets: Assets) {
+  const { images } = assets;
   const scene = new THREE.Scene();
   const clear = track.wallDistance + FENCE_GAP;
-  addSky(scene);
-  addRoad(scene, track);
+  const homes = yards(track);
+  const sky = addSky(scene, images.sky);
+  addGround(scene, images);
+  addRoad(scene, track, images);
   addStart(scene, track);
-  addFields(scene, track, clear);
-  addTrees(scene, track, clear);
+  const patches = [
+    ...addFields(scene, track, clear, homes, images),
+    ...addVerges(scene, track, images),
+    ...addVillage(scene, track, clear, homes, assets),
+  ];
 
-  scene.add(new THREE.HemisphereLight(0xdfe8ee, 0x9a8450, 1.7));
-  const sun = new THREE.DirectionalLight(0xffdfb0, 2.7);
-  const sunOffset = new THREE.Vector3(38, 42, -26);
+  scene.add(new THREE.HemisphereLight(0xc3d8ee, 0xa58a5c, 1.9));
+  const sun = new THREE.DirectionalLight(0xffdcae, 3.6);
+  const sunOffset = SUN.clone().multiplyScalar(75);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 140 });
-  sun.shadow.normalBias = 0.04;
+  Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 160 });
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
-  const sky = scene.getObjectByName('sky')!;
 
   return {
     scene,
-    /** Keeps the shadow area and sky dome centred on the player. */
-    follow(x: number, z: number) {
+    /** Keeps the shadow area, sky and nearby plants around the player. */
+    follow(x: number, z: number, dt: number) {
       sun.target.position.set(x, 0, z);
       sun.position.copy(sun.target.position).add(sunOffset);
       sky.position.set(x, 0, z);
+      blowWind(dt);
+      for (const patch of patches) patch.follow(x, z);
     },
   };
 }

@@ -1,218 +1,215 @@
 import * as THREE from 'three';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { TUNING, type CartState } from '../sim/cart.ts';
 import { wrapAngle } from '../sim/track.ts';
-import { ball, bar, box, limb, model, shape, type Vec } from './shapes.ts';
+import type { Assets } from './assets.ts';
+import { ball, bar, model, shape, type Vec } from './shapes.ts';
 
 const WHEEL_RADIUS = 0.78;
 const WHEEL_SIDE = 0.95;
 const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
-const HIP = 0.88;
 
-const BAMBOO = 0xc79a4e;
-const BAMBOO_DARK = 0x9a7236;
-const WOOD = 0x6e4526;
-const SKIN = 0x8a5a3a;
-const MARIGOLD = 0xf59a1b;
+/** Speeds in m/s at which the hooves of each recorded gait stay put on the ground. */
+const WALK_PACE = 1.2;
+const TROT_PACE = 3.3;
 
-/** One ox facing +z, with its shoulders at the origin. */
-function createOx(coat: number, shade: number, paint: number) {
-  const group = new THREE.Group();
-  const body = new THREE.Group();
-  group.add(body);
-  body.add(model([
-    ball([0, 1.08, -0.68], [0.33, 0.38, 0.88], coat),
-    ball([0, 1.14, -1.3], [0.29, 0.32, 0.32], coat),
-    ball([0, 1.05, -0.05], [0.29, 0.36, 0.34], coat),
-    // The hump of a deshi ox.
-    ball([0, 1.47, -0.16], [0.14, 0.2, 0.24], shade),
-    limb([0, 1.28, -1.55], [0, 0.72, -1.66], 0.025, shade),
-    ball([0, 0.62, -1.67], [0.05, 0.13, 0.05], 0x2a211c),
-  ]));
+const ROPE = 0xb9a27a;
+const STICK = 0x9a7236;
 
-  const head = new THREE.Group();
-  head.position.set(0, 1.22, 0.1);
-  const horn = (side: number): THREE.BufferGeometry[] => [
-    bar([side * 0.09, 0.4, 0.5], [side * 0.27, 0.56, 0.48], 0.04, paint, 0.034),
-    bar([side * 0.27, 0.56, 0.48], [side * 0.25, 0.82, 0.55], 0.034, paint, 0.01),
-    ball([side * 0.21, 0.32, 0.45], [0.13, 0.045, 0.07], shade),
-    ball([side * 0.1, 0.27, 0.66], [0.022, 0.03, 0.03], 0x17110d),
-  ];
-  head.add(model([
-    limb([0, -0.02, 0], [0, 0.22, 0.42], 0.18, coat),
-    ball([0, -0.12, 0.2], [0.05, 0.24, 0.24], shade),
-    limb([0, 0.3, 0.52], [0, 0.06, 0.82], 0.115, coat),
-    ball([0, 0.02, 0.87], [0.1, 0.09, 0.09], 0x3b2d27),
-    shape(new THREE.TorusGeometry(0.23, 0.05, 6, 14), MARIGOLD, { at: [0, 0.08, 0.16], turn: [0.35, 0, 0], scale: [1, 1.15, 1] }),
-    ...horn(1),
-    ...horn(-1),
-  ]));
-  body.add(head);
+const { smoothstep, clamp } = THREE.MathUtils;
 
-  // Order: front left, front right, hind left, hind right.
-  const legs = ([[0.18, -0.02], [-0.18, -0.02], [0.18, -1.3], [-0.18, -1.3]] as const).map(([x, z]) => {
-    const leg = model([
-      limb([0, 0.05, 0], [0, -0.38, 0.02], 0.1, coat),
-      limb([0, -0.4, 0.02], [0, -0.76, 0], 0.055, coat),
-      bar([0, -HIP, 0.01], [0, -0.77, 0], 0.085, 0x2a211c, 0.065),
-    ]);
-    leg.position.set(x, HIP, z);
-    group.add(leg);
-    return leg;
+const shadows = (root: THREE.Object3D) =>
+  root.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
   });
 
-  return {
-    group,
-    animate(phase: number, speed: number, winded: boolean) {
-      const pace = Math.abs(speed);
-      const effort = Math.min(1, pace / 2);
-      const gallop = THREE.MathUtils.smoothstep(pace, 7.5, 10);
-      const swing = effort * (0.3 + (0.35 * pace) / TUNING.gallopSpeed);
-      // At a trot diagonal legs move together; at a gallop, front and hind pairs do.
-      const trot = [0, Math.PI, Math.PI, 0];
-      const bound = [0, 0.5, 2.6, 3.1];
-      legs.forEach((leg, i) => {
-        leg.rotation.x = Math.sin(phase + trot[i] + (bound[i] - trot[i]) * gallop) * swing;
-      });
-      body.position.y = Math.abs(Math.sin(phase)) * 0.05 * effort;
-      body.rotation.x = Math.sin(phase + 1) * 0.07 * gallop;
-      const droop = winded ? 0.4 : 0;
-      head.rotation.x += (droop + Math.sin(phase * (winded ? 0.5 : 1)) * 0.06 * effort - head.rotation.x) * 0.2;
-    },
+function bone(root: THREE.Object3D, start: string): THREE.Object3D {
+  let found: THREE.Object3D | undefined;
+  root.traverse((o) => {
+    if (!found && o.name.startsWith(start)) found = o;
+  });
+  if (!found) throw new Error(`The model has no bone ${start}`);
+  return found;
+}
+
+/** Turns a bone so that the next one lies in the given direction. */
+function aim(root: THREE.Object3D, from: string, to: string, direction: Vec): void {
+  root.updateMatrixWorld(true);
+  const joint = bone(root, from);
+  const now = bone(root, to).getWorldPosition(new THREE.Vector3()).sub(joint.getWorldPosition(new THREE.Vector3()));
+  const turn = new THREE.Quaternion().setFromUnitVectors(now.normalize(), new THREE.Vector3(...direction).normalize());
+  const world = joint.getWorldQuaternion(new THREE.Quaternion()).premultiply(turn);
+  joint.quaternion.copy(joint.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+}
+
+/** Prepares the shared parts once. The returned function builds one cart per driver. */
+export function createCartFactory({ models, images }: Assets) {
+  const coats = [images['ox-white'], images['ox-brown']].map(
+    (map) => new THREE.MeshStandardMaterial({ map, roughness: 0.78 }),
+  );
+  models.ox.scene.rotation.y = -Math.PI / 2;
+  shadows(models.ox.scene);
+
+  shadows(models.cart.scene);
+  const [bed, yoke, wheel] = ['bed', 'yoke', 'wheel'].map((name) => models.cart.scene.getObjectByName(name)!);
+
+  // The driver stands, reins in the left hand and a stick in the right.
+  const driver = new THREE.Group();
+  const man = models.driver.scene;
+  man.rotation.y = Math.PI / 2;
+  man.scale.setScalar(0.92);
+  man.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = new THREE.MeshStandardMaterial({ map: images.driver, roughness: 0.9, side: THREE.DoubleSide });
+  });
+  shadows(man);
+  driver.add(man);
+  aim(driver, 'LeftArm', 'LeftForeArm', [0.25, -0.8, 0.5]);
+  aim(driver, 'LeftForeArm', 'LeftHand', [-0.35, 0.05, 1]);
+  const arm = ['RightArm', 'RightForeArm'] as const;
+  const pose = (upper: Vec, lower: Vec) => {
+    aim(driver, 'RightArm', 'RightForeArm', upper);
+    aim(driver, 'RightForeArm', 'RightHand', lower);
+    return arm.map((name) => bone(driver, name).quaternion.clone());
   };
-}
-
-function createWheel(paint: number): THREE.Mesh {
-  const parts = [
-    shape(new THREE.TorusGeometry(WHEEL_RADIUS - 0.06, 0.06, 8, 26), WOOD, { turn: [0, Math.PI / 2, 0] }),
-    shape(new THREE.TorusGeometry(WHEEL_RADIUS - 0.16, 0.045, 6, 26), paint, { turn: [0, Math.PI / 2, 0] }),
-    shape(new THREE.CylinderGeometry(0.13, 0.13, 0.26, 10), paint, { turn: [0, 0, Math.PI / 2] }),
-  ];
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const r = WHEEL_RADIUS - 0.15;
-    parts.push(bar([0, Math.cos(a) * 0.1, Math.sin(a) * 0.1], [0, Math.cos(a) * r, Math.sin(a) * r], 0.035, WOOD));
-  }
-  return model(parts);
-}
-
-/** The bamboo cart, with its yoke end at the origin and its body towards -z. */
-function createBed(paint: number): THREE.Mesh {
-  const parts = [
-    bar([0, 1.5, 0.12], [0, 1.0, -2.1], 0.05, BAMBOO, 0.075),
-    bar([-WHEEL_SIDE, WHEEL_RADIUS, AXLE], [WHEEL_SIDE, WHEEL_RADIUS, AXLE], 0.06, WOOD),
-    box([0, 0.9, AXLE], [1.1, 0.16, 0.16], WOOD),
-  ];
-  for (const side of [-1, 1]) {
-    const x = side * 0.66;
-    const corner: Vec = [x, 1.02, -2.75];
-    parts.push(
-      bar([0, 1.0, -1.9], corner, 0.055, BAMBOO),
-      bar(corner, [x, 1.02, -5.05], 0.055, BAMBOO),
-      bar([x, 1.42, -2.85], [x, 1.42, -5.0], 0.035, BAMBOO_DARK),
-      bar([x, 1.0, -5.0], [x, 2.5, -5.08], 0.022, BAMBOO),
-      // Pennant in the driver's colour.
-      shape(new THREE.ConeGeometry(0.2, 0.62, 3), paint, { scale: [0.06, 1, 1], turn: [-Math.PI / 2, 0, 0], at: [x, 2.3, -5.38] }),
-    );
-    for (let z = -2.85; z >= -5.01; z -= 0.43) parts.push(bar([x, 1.0, z], [x, 1.42, z], 0.025, BAMBOO_DARK));
-  }
-  for (let z = -2.75; z >= -5.05; z -= 0.115) {
-    parts.push(bar([-0.66, 1.07, z], [0.66, 1.07, z], 0.042, Math.round(z * 100) % 2 ? BAMBOO : 0xb98a42));
-  }
-  return model(parts);
-}
-
-function createDriver(paint: number) {
-  const group = new THREE.Group();
-  group.position.set(0, 1.1, -2.95);
-  group.add(model([
-    // Lungi, vest, head with a gamcha tied round it.
-    ball([0, 0.13, 0.02], [0.3, 0.17, 0.28], 0x35528a),
-    limb([0.14, 0.15, 0.1], [0.17, 0.12, 0.5], 0.09, 0x35528a),
-    limb([-0.14, 0.15, 0.1], [-0.17, 0.12, 0.5], 0.09, 0x35528a),
-    limb([0.17, 0.1, 0.55], [0.17, -0.18, 0.62], 0.05, SKIN),
-    limb([-0.17, 0.1, 0.55], [-0.17, -0.18, 0.62], 0.05, SKIN),
-    limb([0, 0.25, 0], [0, 0.58, 0.06], 0.16, 0xf3ead8),
-    limb([0, 0.7, 0.07], [0, 0.78, 0.08], 0.055, SKIN),
-    ball([0, 0.92, 0.1], [0.115, 0.14, 0.125], SKIN),
-    shape(new THREE.TorusGeometry(0.115, 0.045, 6, 14), paint, { at: [0, 0.98, 0.1], turn: [Math.PI / 2, 0, 0] }),
-    ball([0, 1.02, 0.09], [0.11, 0.07, 0.115], 0x1d1714),
-    limb([-0.12, 0.95, -0.01], [-0.16, 0.74, -0.09], 0.035, paint),
-    // Left arm on the reins.
-    limb([0.2, 0.62, 0.06], [0.24, 0.4, 0.22], 0.045, SKIN),
-    limb([0.24, 0.4, 0.22], [0.1, 0.42, 0.45], 0.04, SKIN),
-  ]));
-  const arm = new THREE.Group();
-  arm.position.set(-0.2, 0.62, 0.06);
-  arm.add(model([
-    limb([0, 0, 0], [-0.06, -0.2, 0.18], 0.045, SKIN),
-    limb([-0.06, -0.2, 0.18], [-0.02, -0.12, 0.42], 0.04, SKIN),
-    bar([-0.02, -0.16, 0.38], [0.02, 0.42, 1.2], 0.014, BAMBOO_DARK),
-  ]));
-  group.add(arm);
-  return { group, arm };
-}
-
-export function createCartModel(paint: number) {
-  const root = new THREE.Group();
-
-  const team = new THREE.Group();
-  const oxen = [createOx(0xeee4d4, 0xb9aa98, paint), createOx(0xa9673a, 0x7a4526, paint)];
-  oxen[0].group.position.x = 0.56;
-  oxen[1].group.position.x = -0.56;
-  const yoke = model([
-    bar([-0.95, 1.52, 0.12], [0.95, 1.52, 0.12], 0.055, WOOD),
-    ...[-0.82, -0.3, 0.3, 0.82].map((x) => bar([x, 1.56, 0.12], [x, 1.05, 0.16], 0.022, BAMBOO)),
+  const raised = pose([-0.55, 0.25, 0.7], [0.1, 0.9, 0.5]);
+  const resting = pose([-0.3, -0.75, 0.5], [0.1, 0.15, 1]);
+  driver.updateMatrixWorld(true);
+  const hand = bone(driver, 'RightHand');
+  const grip = hand.getWorldPosition(new THREE.Vector3());
+  const stick = model([bar([0, -0.12, -0.12], [0.05, 0.75, 0.85], 0.012, STICK, 0.007)]);
+  stick.position.copy(grip).add(new THREE.Vector3(0, 0, 0.07));
+  driver.add(stick);
+  stick.updateMatrixWorld(true);
+  hand.attach(stick);
+  const head = bone(driver, 'Head_');
+  const crown = head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.15, 0.01));
+  // Its white parts are tinted in the driver's colour.
+  const turban = model([
+    shape(new THREE.TorusGeometry(0.098, 0.036, 7, 18), 0xffffff, { turn: [Math.PI / 2 - 0.12, 0, 0], scale: [1, 1.12, 1] }),
+    shape(new THREE.TorusGeometry(0.09, 0.034, 7, 18), 0xe0e0e0, { turn: [Math.PI / 2 + 0.16, 0, 0.05], scale: [0.98, 1.1, 1], at: [0, 0.035, 0] }),
+    ball([0, 0.035, 0], [0.09, 0.055, 0.1], 0xd0d0d0),
   ]);
-  team.add(oxen[0].group, oxen[1].group, yoke);
+  turban.name = 'turban';
+  turban.position.copy(crown);
+  driver.add(turban);
+  turban.updateMatrixWorld(true);
+  head.attach(turban);
 
-  const hinge = new THREE.Group();
-  const tipping = new THREE.Group();
-  hinge.add(tipping);
-  const wheels = [1, -1].map((side) => {
-    const wheel = createWheel(paint);
-    wheel.position.set(side * WHEEL_SIDE, WHEEL_RADIUS, AXLE);
-    return wheel;
-  });
-  const driver = createDriver(paint);
-  tipping.add(createBed(paint), ...wheels, driver.group);
-  root.add(team, hinge);
+  const ropes = model([
+    ...[-0.92, -0.32, 0.32, 0.92].map((x) => bar([x, 1.42, 0.2], [x * 0.98, 0.98, 0.24], 0.018, STICK)),
+    ...[-0.62, 0.62].map((x) => bar([x - 0.28, 0.99, 0.24], [x + 0.28, 0.99, 0.24], 0.016, ROPE)),
+  ]);
+  const reins = model([-1, 1].map((k) => bar([0.17, 2.05, -2.45], [k * 0.62, 1.5, 0.35], 0.008, ROPE)));
 
-  let phase = 0;
-  let spin = 0;
-  return {
-    object: root,
-    update(cart: CartState, dt: number) {
-      root.position.set(cart.x, 0, cart.z);
-      const fold = wrapAngle(cart.heading - cart.cartHeading);
-      // The oxen lean a little towards the cart, which keeps the pole between them.
-      team.rotation.y = cart.heading - fold * 0.35;
-      hinge.rotation.y = cart.cartHeading;
+  return function createCartModel(paint: number) {
+    const root = new THREE.Group();
+    const color = new THREE.Color(paint);
 
-      // Tip over whichever wheel is still on the ground.
-      const angle = cart.tilt * MAX_TILT;
-      const pivot = -Math.sign(angle) * WHEEL_SIDE;
-      tipping.rotation.z = angle;
-      tipping.position.set(pivot * (1 - Math.cos(angle)), -pivot * Math.sin(angle), 0);
-
-      const distance = cart.speed * dt;
-      spin += distance / WHEEL_RADIUS;
-      for (const wheel of wheels) wheel.rotation.x = spin;
-      // Strides get longer as they speed up.
-      phase += (distance * Math.PI * 2) / (1.5 + Math.abs(cart.speed) * 0.18);
-      oxen[0].animate(phase, cart.speed, cart.winded);
-      oxen[1].animate(phase + 0.7, cart.speed, cart.winded);
-
-      const urging = THREE.MathUtils.smoothstep(cart.speed, 7.3, 9);
-      driver.arm.rotation.x = -0.15 - urging * (0.5 + Math.sin(phase) * 0.25);
-      driver.group.rotation.x = urging * 0.16;
-      driver.group.rotation.z = -cart.tilt * 0.45;
-    },
-    /** Frees GPU memory when a driver leaves. The material is shared. */
-    dispose() {
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.geometry.dispose();
+    const team = new THREE.Group();
+    const oxen = coats.map((coat, i) => {
+      const body = clone(models.ox.scene);
+      body.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.material = coat;
       });
-    },
+      const group = new THREE.Group();
+      group.add(body);
+      group.position.set(i ? -0.62 : 0.62, 0, -0.42);
+      team.add(group);
+      const mixer = new THREE.AnimationMixer(body);
+      const [idle, walk, trot] = ['idle', 'walk', 'trot'].map((name) => {
+        const action = mixer.clipAction(THREE.AnimationClip.findByName(models.ox.animations, name)!);
+        action.play();
+        // Two oxen in perfect step look like toys.
+        action.time = i * 0.13;
+        return action;
+      });
+      return { group, mixer, idle, walk, trot, neck: bone(body, 'DEF-spine008') };
+    });
+    team.add(yoke.clone(), ropes.clone());
+
+    const hinge = new THREE.Group();
+    const tipping = new THREE.Group();
+    hinge.add(tipping);
+    const painted = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+    const cloth = new THREE.MeshStandardMaterial({ color, roughness: 1, vertexColors: true });
+    const wheels = [1, -1].map((side) => {
+      const copy = wheel.clone();
+      copy.traverse((o) => {
+        if (o instanceof THREE.Mesh && o.material.name === 'paint') o.material = painted;
+      });
+      // Mirrored, so that the painted face is on the outside of both wheels.
+      const holder = new THREE.Group();
+      holder.position.set(side * WHEEL_SIDE, WHEEL_RADIUS, AXLE);
+      holder.scale.x = side;
+      holder.add(copy);
+      return holder;
+    });
+    const person = clone(driver);
+    person.position.set(0, 1.0, -2.95);
+    (person.getObjectByName('turban') as THREE.Mesh).material = cloth;
+    const joints = arm.map((name) => bone(person, name));
+    tipping.add(bed.clone(), reins.clone(), ...wheels, person);
+    root.add(team, hinge);
+
+    let spin = 0;
+    let beat = 0;
+    let droop = 0;
+    return {
+      object: root,
+      update(cart: CartState, dt: number) {
+        root.position.set(cart.x, 0, cart.z);
+        const fold = wrapAngle(cart.heading - cart.cartHeading);
+        // The oxen lean a little towards the cart, which keeps the pole between them.
+        team.rotation.y = cart.heading - fold * 0.35;
+        hinge.rotation.y = cart.cartHeading;
+
+        // Tip over whichever wheel is still on the ground.
+        const angle = cart.tilt * MAX_TILT;
+        const pivot = -Math.sign(angle) * WHEEL_SIDE;
+        tipping.rotation.z = angle;
+        tipping.position.set(pivot * (1 - Math.cos(angle)), -pivot * Math.sin(angle), 0);
+
+        spin += (cart.speed * dt) / WHEEL_RADIUS;
+        for (const w of wheels) w.rotation.x = spin;
+
+        const pace = Math.abs(cart.speed);
+        const way = Math.sign(cart.speed) || 1;
+        const standing = 1 - smoothstep(pace, 0.1, 0.8);
+        const trotting = smoothstep(pace, 1.6, 3);
+        // Faster than the recorded trot, strides get longer too, so the legs speed up less.
+        const hurry = pace < TROT_PACE ? pace / TROT_PACE : 1 + (pace - TROT_PACE) * 0.13;
+        const gallop = smoothstep(pace, 7.5, 10);
+        droop += ((cart.winded ? 0.3 : 0) - droop) * Math.min(1, dt * 4);
+        beat += dt * hurry * 10;
+        oxen.forEach((ox, i) => {
+          ox.idle.setEffectiveWeight(standing);
+          ox.walk.setEffectiveWeight((1 - standing) * (1 - trotting));
+          ox.trot.setEffectiveWeight(trotting);
+          ox.walk.timeScale = way * clamp(pace / WALK_PACE, 0.4, 2.2);
+          ox.trot.timeScale = way * Math.max(0.6, hurry * (i ? 1.03 : 1));
+          ox.mixer.update(dt);
+          if (droop > 0.01) ox.neck.rotateX(droop);
+          // Galloping oxen rock from hind legs to front legs.
+          ox.group.rotation.x = Math.sin(beat + i) * 0.07 * gallop;
+          ox.group.position.y = Math.abs(Math.sin(beat + i)) * 0.07 * gallop;
+        });
+
+        const urging = smoothstep(cart.speed, 7.3, 9);
+        const lift = urging * (0.75 + Math.sin(beat) * 0.25);
+        joints.forEach((joint, i) => joint.quaternion.slerpQuaternions(resting[i], raised[i], lift));
+        person.rotation.x = 0.04 + urging * 0.14;
+        person.rotation.z = -angle * 0.8;
+        person.position.y = 1.0 + Math.sin(beat * 1.3) * 0.012 * Math.min(1, pace / 4);
+      },
+      /** Frees what belongs to this cart alone. Shapes and coats are shared. */
+      dispose() {
+        root.traverse((o) => {
+          if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
+        });
+        painted.dispose();
+        cloth.dispose();
+      },
+    };
   };
 }

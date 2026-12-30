@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { Prediction } from '../net/prediction.ts';
 import { createCart, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
-import { createCartModel } from './cartModel.ts';
+import { loadAssets } from './assets.ts';
+import { createCartFactory } from './cartModel.ts';
 import { connect, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
 import { createHud, formatTime } from './hud.ts';
@@ -28,10 +29,15 @@ new ResizeObserver(() => {
   camera.updateProjectionMatrix();
 }).observe(canvas);
 
-const world = createWorld(track);
 listenForInput();
 const hud = createHud(track);
 const menu = createMenu(hud.toast);
+const assets = await loadAssets(menu.setLoading).catch((error) => {
+  menu.setStatus('The game could not load. Check your connection and reload.', false);
+  throw error;
+});
+const world = createWorld(track, assets);
+const createCartModel = createCartFactory(assets);
 const dust = createDust();
 world.scene.add(dust.object);
 
@@ -124,7 +130,7 @@ renderer.setAnimationLoop((now: number) => {
     const { self } = race;
     const view = race.view(self, pending / STEP);
     drawCarts(race, pending / STEP, dt);
-    world.follow(view.x, view.z);
+    world.follow(view.x, view.z, dt);
     updateCamera(view, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
@@ -135,7 +141,7 @@ renderer.setAnimationLoop((now: number) => {
     menu.setRecord([best, quality.summary()].filter(Boolean).join(' · '));
   } else {
     // Show the starting grid while connecting.
-    world.follow(empty.x, empty.z);
+    world.follow(empty.x, empty.z, dt);
     updateCamera(empty, dt);
   }
   renderer.render(world.scene, camera);

@@ -18,8 +18,9 @@ async function fillScreen(): Promise<void> {
 /** The start screen, which doubles as the pause menu, and the "turn your phone" screen. */
 export function createMenu(toast: (text: string) => void) {
   const menu = el<HTMLDialogElement>('menu');
-  const [status, list, invite, play, reset, turn, record] =
-    ['status', 'riders', 'invite', 'play', 'reset', 'turn', 'record'].map((id) => el(id));
+  const [status, list, invite, reset, turn, record] =
+    ['status', 'riders', 'invite', 'reset', 'turn', 'record'].map((id) => el(id));
+  const play = el<HTMLButtonElement>('play');
   const upright = matchMedia('(orientation: portrait)');
   let uprightAllowed = false;
   let started = false;
@@ -36,6 +37,8 @@ export function createMenu(toast: (text: string) => void) {
   };
 
   play.addEventListener('click', () => menu.close());
+  // Esc would close the menu before there is a road to drive on.
+  menu.addEventListener('cancel', (e) => play.disabled && e.preventDefault());
   menu.addEventListener('close', () => {
     started = true;
     play.textContent = 'Continue';
@@ -82,6 +85,12 @@ export function createMenu(toast: (text: string) => void) {
   update();
 
   return {
+    /** Shows the finished share of the download, 0..1. At 1 the race can start. */
+    setLoading(share: number) {
+      play.disabled = share < 1;
+      play.textContent = share < 1 ? `Loading ${Math.floor(share * 100)}%` : 'Start';
+      if (share === 1) play.focus();
+    },
     setStatus(text: string, canInvite: boolean) {
       status.textContent = text;
       invite.hidden = !canInvite;
