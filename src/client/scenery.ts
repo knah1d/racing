@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 const CELL = 24;
+/** Marks pictures that turn to the camera by themselves. */
+const CARD = 'card';
 
 export interface Spot {
   x: number;
@@ -64,6 +66,7 @@ export function card(map: THREE.Texture, { width, height, sink = 0, sway, low, s
   const material = new THREE.MeshLambertMaterial({ map, alphaTest: 0.35 });
   faceViewer(material, sway, false);
   const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = CARD;
   mesh.receiveShadow = !!low;
   if (shadow) {
     mesh.castShadow = true;
@@ -155,7 +158,7 @@ export function scatter(scene: THREE.Scene, source: THREE.Object3D, spots: Spot[
     const matrices = new Float32Array(cell.length * 16);
     const colors = new Float32Array(cell.length * 3);
     cell.forEach(({ x, z, size, turn: angle = 0, color = white }, i) => {
-      turn.setFromAxisAngle(up, angle);
+      turn.setFromAxisAngle(up, source.name === CARD ? 0 : angle);
       matrix.compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(size, size, size)).toArray(matrices, i * 16);
       color.toArray(colors, i * 3);
     });

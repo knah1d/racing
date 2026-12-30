@@ -197,10 +197,10 @@ function bunting(track: Track, clear: number): THREE.Mesh {
       parts.push(shape(flag, FLAGS[i % FLAGS.length]));
     }
   };
-  const pole = (i: number, side: number) => {
+  const pole = (i: number, side: number, height = 4.3) => {
     const s = samples[(i + n) % n];
     const d = side * (clear - 0.4);
-    return new THREE.Vector3(s.x - s.tz * d, 4.3, s.z + s.tx * d);
+    return new THREE.Vector3(s.x - s.tz * d, height, s.z + s.tx * d);
   };
   const stops = [-14, -7, 7, 14, 21, 28];
   for (const side of [-1, 1]) {
@@ -210,7 +210,12 @@ function bunting(track: Track, clear: number): THREE.Mesh {
       if (k) string(pole(stops[k - 1], side), p, 0.7);
     });
   }
-  for (const i of [-14, 14, 28]) string(pole(i, -1), pole(i, 1), 1);
+  // Those across the road hang above the camera.
+  for (const i of [-14, 14, 28]) {
+    const [left, right] = [pole(i, -1, 7.4), pole(i, 1, 7.4)];
+    for (const p of [left, right]) parts.push(bar([p.x, 0, p.z], [p.x, 7.6, p.z], 0.07, BAMBOO));
+    string(left, right, 0.9);
+  }
   const mesh = new THREE.Mesh(merge(parts), paintedMaterial);
   mesh.castShadow = true;
   return mesh;

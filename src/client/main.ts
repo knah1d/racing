@@ -11,6 +11,7 @@ import { listenForInput, readInput } from './input.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
+import { createSound } from './sound.ts';
 import { createWorld } from './world.ts';
 
 const STEP = 1 / TICK_RATE;
@@ -21,7 +22,6 @@ renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1200);
-const quality = createQuality(renderer);
 // Watching the canvas itself also catches phones that settle late after turning.
 new ResizeObserver(() => {
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
@@ -37,6 +37,9 @@ const assets = await loadAssets(menu.setLoading).catch((error) => {
   throw error;
 });
 const world = createWorld(track, assets);
+const quality = createQuality(renderer, world.setShadows);
+const sound = createSound(world.places);
+menu.addSoundButton(sound);
 const createCartModel = createCartFactory(assets);
 const dust = createDust();
 world.scene.add(dust.object);
@@ -87,8 +90,9 @@ function updateCamera(view: CartState, dt: number) {
   camera.updateProjectionMatrix();
 }
 
-/** Adds, removes and moves cart models to match the race. */
+/** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number) {
+  const views = new Map<string, CartState>();
   for (const [id, model] of models) {
     if (current.riders.has(id)) continue;
     world.scene.remove(model.object);
@@ -103,10 +107,12 @@ function drawCarts(current: Prediction, t: number, dt: number) {
       world.scene.add(model.object);
     }
     const view = current.view(rider, t);
+    views.set(id, view);
     model.update(view, dt);
     dust.kick(view, dt);
   }
   dust.update(dt);
+  return views;
 }
 
 let lastFrame = performance.now();
@@ -129,8 +135,9 @@ renderer.setAnimationLoop((now: number) => {
 
     const { self } = race;
     const view = race.view(self, pending / STEP);
-    drawCarts(race, pending / STEP, dt);
+    const views = drawCarts(race, pending / STEP, dt);
     updateCamera(view, dt);
+    sound.update(views, race.selfId, cameraYaw, menu.isOpen(), dt);
     world.follow(view.x, view.z, cameraYaw, dt);
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;

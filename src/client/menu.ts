@@ -85,6 +85,17 @@ export function createMenu(toast: (text: string) => void) {
   update();
 
   return {
+    isOpen: () => menu.open,
+    addSoundButton(sound: { isOn: () => boolean; toggle: () => void }) {
+      const button = el('sound');
+      const label = () => (button.textContent = sound.isOn() ? 'Sound: on' : 'Sound: off');
+      button.addEventListener('click', () => {
+        sound.toggle();
+        label();
+      });
+      label();
+      button.hidden = false;
+    },
     /** Shows the finished share of the download, 0..1. At 1 the race can start. */
     setLoading(share: number) {
       play.disabled = share < 1;

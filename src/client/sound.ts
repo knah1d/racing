@@ -1,0 +1,227 @@
+import type { CartState } from '../sim/cart.ts';
+import type { Place, Places } from './village.ts';
+
+/** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
+const LEAD = 0.2;
+const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2 } as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'bells'] as const;
+/** Files with several short sounds in a row: how many, and seconds for each. */
+const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], bells: [3, 1.15] } as const;
+
+type Loop = keyof typeof LOOPS;
+type Name = Loop | (typeof ONCE)[number];
+
+const WHEEL_TURN = 4.9;
+const HEARING = 45;
+const between = (from: number, to: number) => from + Math.random() * (to - from);
+
+interface Steps {
+  hoof: number;
+  wheel: number;
+  lap: number;
+  winded: boolean;
+}
+
+/** Everything that can be heard. Silent until the player first touches the page, as browsers demand. */
+export function createSound(places: Places) {
+  let on = localStorage.getItem('sound') !== 'off';
+  const files = new Map([...Object.keys(LOOPS), ...ONCE].map((name) => [
+    name as Name,
+    fetch(`/sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${name}: ${r.status}`)))),
+  ]));
+  // Reported once, when decoding; an early failure must not count as unhandled.
+  for (const file of files.values()) file.catch(() => {});
+
+  let context: AudioContext | null = null;
+  let master: GainNode;
+  let rumble: GainNode;
+  let rumbleTone: BiquadFilterNode;
+  const sounds = new Map<Name, AudioBuffer>();
+  const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
+  const steps = new Map<string, Steps>();
+  const wait = { moo: 9, herd: 5, crow: 12, rooster: 20 };
+  let quiet = true;
+
+  const volume = () => (on ? (quiet ? 0.25 : 1) : 0);
+  /** Moves a setting smoothly, without clicks. */
+  const ease = (param: AudioParam, value: number, seconds = 0.15) => param.setTargetAtTime(value, context!.currentTime, seconds);
+
+  function build(c: AudioContext) {
+    master = c.createGain();
+    master.gain.value = 0;
+    // Keeps a full field of carts from distorting.
+    master.connect(c.createDynamicsCompressor()).connect(c.destination);
+
+    // Iron tyres on dirt: deep noise that gets louder and brighter with speed.
+    const noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
+    const data = noise.getChannelData(0);
+    let level = 0;
+    for (let i = 0; i < data.length; i++) data[i] = (level = (level + (Math.random() * 2 - 1) * 0.04) * 0.985) * 3;
+    const source = c.createBufferSource();
+    source.buffer = noise;
+    source.loop = true;
+    rumbleTone = c.createBiquadFilter();
+    rumbleTone.type = 'lowpass';
+    rumble = c.createGain();
+    rumble.gain.value = 0;
+    source.connect(rumbleTone).connect(rumble).connect(master);
+    source.start();
+
+    for (const [name, file] of files) {
+      file.then((bytes) => c.decodeAudioData(bytes)).then((buffer) => {
+        sounds.set(name, buffer);
+        if (!(name in LOOPS)) return;
+        const player = c.createBufferSource();
+        player.buffer = buffer;
+        player.loop = true;
+        player.loopStart = LEAD;
+        player.loopEnd = LEAD + LOOPS[name as Loop];
+        const gain = c.createGain();
+        gain.gain.value = 0;
+        const pan = c.createStereoPanner();
+        player.connect(gain).connect(pan).connect(master);
+        player.start(0, LEAD);
+        loops.set(name as Loop, { gain, pan });
+      }).catch((error) => console.error('Missing sound', name, error));
+    }
+  }
+
+  /** Browsers allow sound only after a touch or key press, and may stop it again later. */
+  function wake() {
+    if (document.hidden) return;
+    if (!context) build((context = new AudioContext()));
+    if (context.state !== 'running') void context.resume();
+    ease(master.gain, volume());
+  }
+  for (const type of ['pointerup', 'keydown'] as const) addEventListener(type, wake);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) void context?.suspend();
+    else if (context) wake();
+  });
+
+  function play(name: (typeof ONCE)[number], gain: number, pan = 0, rate = 1) {
+    const buffer = sounds.get(name);
+    if (!buffer || gain < 0.004) return;
+    const c = context!;
+    const source = c.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    const loudness = c.createGain();
+    loudness.gain.value = gain;
+    const side = c.createStereoPanner();
+    side.pan.value = Math.min(1, Math.max(-1, pan));
+    source.connect(loudness).connect(side).connect(master);
+    if (name in SETS) {
+      const [count, length] = SETS[name as keyof typeof SETS];
+      // MP3 files start with a few hundredths of silence.
+      source.start(0, Math.floor(Math.random() * count) * length, length);
+    } else source.start();
+  }
+  const moo = (gain: number, pan = 0, rate = 1) =>
+    play((['moo1', 'moo2', 'moo3'] as const)[Math.floor(Math.random() * 3)], gain, pan, rate * between(0.86, 1));
+
+  return {
+    isOn: () => on,
+    toggle() {
+      on = !on;
+      localStorage.setItem('sound', on ? 'on' : 'off');
+      wake();
+    },
+    /** Call once per frame. `resting` means the menu is open. */
+    update(carts: Iterable<readonly [string, CartState]>, selfId: string, yaw: number, resting: boolean, dt: number) {
+      if (!context || context.state !== 'running') return;
+      if (quiet !== resting) {
+        quiet = resting;
+        ease(master.gain, volume(), 0.3);
+      }
+      const all = [...carts];
+      const self = all.find(([id]) => id === selfId)?.[1];
+      if (!self) return;
+
+      /** How loud and how far to the right something is. */
+      const from = ({ x, z }: { x: number; z: number }, reach: number) => {
+        const [dx, dz] = [x - self.x, z - self.z];
+        const distance = Math.hypot(dx, dz);
+        const right = (-dx * Math.cos(yaw) + dz * Math.sin(yaw)) / Math.max(distance, 4);
+        return { near: 1 / (1 + (distance / reach) ** 2), pan: right * 0.8, distance };
+      };
+      const gather = (list: Place[], reach: number) => {
+        let [total, pan] = [0, 0];
+        for (const place of list) {
+          const heard = from(place, reach);
+          total += heard.near * place.size;
+          pan += heard.near * place.size * heard.pan;
+        }
+        return { total, pan: total ? pan / total : 0 };
+      };
+
+      const pace = Math.abs(self.speed);
+      ease(rumble.gain, Math.min(1, pace / 12) * (self.offRoad ? 0.75 : 0.5));
+      ease(rumbleTone.frequency, 90 + pace * 26);
+      const hear = (name: Loop, gain: number, pan = 0) => {
+        const loop = loops.get(name);
+        if (!loop) return;
+        ease(loop.gain.gain, gain, 0.25);
+        ease(loop.pan.pan, pan, 0.25);
+      };
+      const crowd = gather(places.crowds, 11);
+      // People get louder when somebody gallops past them.
+      const thrill = 0.65 + 0.35 * Math.min(1, pace / 12);
+      hear('crowd', Math.min(0.85, crowd.total / 26) * thrill, crowd.pan);
+      const drums = gather(places.drums, 17);
+      hear('dhol', Math.min(0.75, drums.total * 0.5), drums.pan);
+      hear('fields', 0.8 - 0.5 * Math.min(1, crowd.total / 26));
+
+      for (const id of steps.keys()) if (!all.some(([other]) => other === id)) steps.delete(id);
+      for (const [id, cart] of all) {
+        let step = steps.get(id);
+        if (!step) steps.set(id, (step = { hoof: 0, wheel: 0, lap: cart.lap, winded: cart.winded }));
+        const mine = id === selfId;
+        const { near, pan, distance } = mine ? { near: 1, pan: 0, distance: 0 } : from(cart, 9);
+        const speed = Math.abs(cart.speed);
+        if (cart.lap > step.lap && step.lap > 0) play('roar', mine ? 0.9 : 0.5);
+        if (cart.winded && !step.winded) moo(0.5 * near, pan);
+        step.lap = cart.lap;
+        step.winded = cart.winded;
+        if (distance > HEARING || speed < 0.3) continue;
+
+        // The same stride as the drawn oxen: four hoof beats each time, two of them per ox.
+        const strides = speed < 2.3 ? Math.max(0.35, speed / 1.2 / 0.92) : (1 + Math.max(0, speed - 3.3) * 0.13) / 0.63;
+        step.hoof += dt * strides * 4;
+        step.wheel += (dt * speed) / WHEEL_TURN;
+        if (step.hoof >= 1) {
+          step.hoof %= 1;
+          const weight = 0.1 + 0.2 * Math.min(1, speed / 12);
+          play('hooves', weight * near * between(0.6, 1), pan + between(-0.15, 0.15), between(0.55, 0.75));
+          if (Math.random() < 0.16) play('bells', 0.13 * near * between(0.5, 1), pan, between(0.96, 1.05));
+        }
+        if (step.wheel >= 0.5) {
+          step.wheel %= 0.5;
+          if (Math.random() < 0.75) play('creaks', 0.2 * near * between(0.4, 1), pan, between(0.6, 0.95));
+        }
+      }
+
+      const due = (key: keyof typeof wait, min: number, max: number) => {
+        wait[key] -= dt;
+        if (wait[key] > 0) return false;
+        wait[key] = between(min, max);
+        return true;
+      };
+      /** One of the places in earshot, the nearest most often. */
+      const pick = (list: Place[], reach: number) => {
+        const heard = list.map((place) => from(place, reach)).filter((h) => h.near > 0.12);
+        return heard.sort((a, b) => b.near * Math.random() - a.near * Math.random())[0];
+      };
+      if (due('moo', 14, 34)) moo(0.32);
+      if (due('herd', 5, 14)) {
+        const cow = pick(places.herds, 14);
+        if (cow) moo(0.55 * cow.near, cow.pan, 0.95);
+      }
+      if (due('crow', 9, 26)) play('crow', between(0.06, 0.16), between(-0.8, 0.8), between(0.95, 1.05));
+      if (due('rooster', 18, 45)) {
+        const home = pick(places.homes, 24);
+        if (home) play('rooster', 0.3 * home.near, home.pan, between(0.95, 1.03));
+      }
+    },
+  };
+}
