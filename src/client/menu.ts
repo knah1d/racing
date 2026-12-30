@@ -3,7 +3,9 @@ import { cleanName, SEATS } from '../net/protocol.ts';
 import { KINDS } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
 import { el, pressReset, setActive, setArrows, usingArrows, usingTouch } from './input.ts';
+import { formatTime } from './hud.ts';
 import { cssPaint } from './paint.ts';
+import { share } from './share.ts';
 import { digits, language, switchLanguage, t } from './text.ts';
 
 /** Fills the screen sideways. iPhones refuse both, so this may quietly do nothing. */
@@ -18,11 +20,13 @@ async function fillScreen(): Promise<void> {
 }
 
 /** Nobody to race yet, or the kind of race the player chose. */
-type Mode = 'home' | 'computer' | 'friends';
+type Mode = 'home' | 'computer' | 'friends' | 'challenge';
 
 /** The signs beside the player's cart, which double as the pause menu, and the "turn your phone" screen. */
 export function createMenu(toast: (text: string) => void, on: {
   computer: () => void;
+  /** Races the lap that a friend has sent. */
+  challenge: () => void;
   friends: () => void;
   home: () => void;
   seats: (seats: number) => void;
@@ -71,7 +75,7 @@ export function createMenu(toast: (text: string) => void, on: {
     restart.hidden = mode !== 'computer';
     invite.hidden = true;
     play.disabled = mode === 'friends';
-    play.textContent = t(mode === 'friends' ? 'আমি তৈরি' : 'চালিয়ে যাও');
+    play.textContent = t(mode === 'friends' ? 'আমি তৈরি' : mode === 'challenge' ? 'চ্যালেঞ্জ নাও' : 'চালিয়ে যাও');
   };
   const open = () => {
     if (menu.open) return;
@@ -84,9 +88,18 @@ export function createMenu(toast: (text: string) => void, on: {
     menu.close();
   };
 
-  play.addEventListener('click', () => menu.close());
+  const takeChallenge = () => {
+    // The rivals are there from the start; they did not "come".
+    names = new Map();
+    on.challenge();
+    play.textContent = t('চালিয়ে যাও');
+    restart.hidden = false;
+    menu.close();
+  };
+
+  play.addEventListener('click', () => (mode === 'challenge' && !started ? takeChallenge() : menu.close()));
   computer.addEventListener('click', raceComputer);
-  restart.addEventListener('click', raceComputer);
+  restart.addEventListener('click', () => (mode === 'challenge' ? takeChallenge() : raceComputer()));
   el('friends').addEventListener('click', () => {
     setMode('friends');
     on.friends();
@@ -97,14 +110,17 @@ export function createMenu(toast: (text: string) => void, on: {
     computer.focus();
   });
   name.value = localStorage.getItem('name') ?? '';
-  name.addEventListener('change', () => {
-    name.value = cleanName(name.value);
+  const setName = (raw: string) => {
+    name.value = cleanName(raw);
     localStorage.setItem('name', name.value);
+  };
+  name.addEventListener('change', () => {
+    setName(name.value);
     on.name(name.value);
   });
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
   // Esc would close the menu before there is a road to drive on.
-  menu.addEventListener('cancel', (e) => (mode === 'home' || play.disabled) && e.preventDefault());
+  menu.addEventListener('cancel', (e) => (mode === 'home' || play.disabled || (mode === 'challenge' && !started)) && e.preventDefault());
   menu.addEventListener('close', () => {
     started = true;
     if (usingTouch()) void fillScreen();
@@ -128,22 +144,7 @@ export function createMenu(toast: (text: string) => void, on: {
   // Leaving the app or the full screen pauses, so nobody comes back to a runaway cart.
   document.addEventListener('visibilitychange', () => document.hidden && started && open());
 
-  invite.addEventListener('click', async () => {
-    const url = `${location.origin}${location.pathname}${location.hash}`;
-    try {
-      if (usingTouch() && navigator.share) {
-        await navigator.share({ title: document.title, text: t('আয়, গরুর গাড়ি দৌড়াই!'), url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      invite.textContent = t('লিংক কপি হয়েছে');
-      setTimeout(() => (invite.textContent = t('বন্ধুদের ডাকো')), 2000);
-    } catch (error) {
-      // Closing the share sheet is not a failure.
-      if ((error as Error).name === 'AbortError') return;
-      prompt(t('এই লিংকটা পাঠাও:'), url);
-    }
-  });
+  invite.addEventListener('click', () => void share(invite, t('আয়, গরুর গাড়ি দৌড়াই!'), `${location.origin}${location.pathname}${location.hash}`));
 
   const showKind = () => {
     el('cart-name').textContent = t(KINDS[kind].name);
@@ -182,6 +183,7 @@ export function createMenu(toast: (text: string) => void, on: {
     open,
     close: () => menu.close(),
     playerName: () => name.value,
+    setName,
     playerKind: () => kind,
     addSwitch,
     setLevel: (n: number, mud: boolean) => (level.textContent = [t('লেভেল {n}', { n }), mud && t('কাদার দৌড়')].filter(Boolean).join(' · ')),
@@ -190,14 +192,19 @@ export function createMenu(toast: (text: string) => void, on: {
       loading.style.setProperty('--share', String(share));
       el('loaded').textContent = t('আসছে {n}%', { n: Math.floor(share * 100) });
     },
+    /** Something to know before choosing a race. */
+    warn(text: string) {
+      el('trouble').textContent = text;
+      el('trouble').hidden = false;
+    },
     /** Says why there will be no game. */
     setFailed: (text: string) => (el('loaded').textContent = text),
-    /** Everything is there. Invited players go straight to their friends. */
-    ready(invited: boolean) {
+    /** Everything is there. Whoever comes from a friend's link goes straight to what it is about. */
+    ready(from: 'home' | 'friends' | 'challenge') {
       loading.hidden = true;
       extras.hidden = false;
-      setMode(invited ? 'friends' : 'home');
-      if (!invited) computer.focus();
+      setMode(from);
+      if (from === 'home') computer.focus();
     },
     /** `connected` is about the room of friends. */
     setStatus(text: string, connected: boolean) {
@@ -215,7 +222,7 @@ export function createMenu(toast: (text: string) => void, on: {
       if (el('picture').textContent !== picture) el('picture').textContent = picture;
     },
     /** Shows who is here, and in a room of friends how far along everybody is. */
-    showRace({ riders, names: now, latest, running, selfId, heat }: Prediction, news: string) {
+    showRace({ riders, names: now, latest, running, selfId, heat, ghost }: Prediction, news: string) {
       reset.hidden = !running;
       // In the middle of a race there is no changing carts.
       carts.hidden = running && !latest?.over && !heat.finished.has(selfId);
@@ -239,6 +246,7 @@ export function createMenu(toast: (text: string) => void, on: {
         const note = rider && !rider.session ? t('কম্পিউটার চালাচ্ছে') : t(KINDS[cart.kind].name);
         return { name: `${t(now.get(id)!)}${rider?.ready ? ' ✓' : ''}`, note, paint: cssPaint(slot) };
       });
+      if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
       const seen = JSON.stringify(drivers);
       if (seen === shown) return;
       shown = seen;

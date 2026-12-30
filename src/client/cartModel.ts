@@ -118,7 +118,13 @@ export function createCartFactory(assets: Assets) {
     rein.geometry.attributes.position.needsUpdate = true;
   }
 
-  return function createCartModel(paint: number, kind: number) {
+  // One pale thing from nose to tail. There is never more than one ghost, so it can all share this.
+  const mist = new THREE.MeshLambertMaterial({
+    color: 0xd8ecff, emissive: 0x5f9fd6, emissiveIntensity: 0.45, transparent: true, opacity: 0.45, side: THREE.DoubleSide, forceSinglePass: true,
+  });
+
+  /** `ghostly` makes it see-through. */
+  return function createCartModel(paint: number, kind: number, ghostly = false) {
     const root = new THREE.Group();
     const color = new THREE.Color(paint);
 
@@ -185,6 +191,13 @@ export function createCartFactory(assets: Assets) {
       tipping.add(flags);
     }
     root.add(team, hinge);
+    if (ghostly) {
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.material = mist;
+        o.castShadow = o.receiveShadow = false;
+      });
+    }
 
     let spin = 0;
     let beat = 0;
@@ -195,6 +208,8 @@ export function createCartFactory(assets: Assets) {
     return {
       object: root,
       kind,
+      /** Only for a ghost: 0 (gone) .. 1. */
+      fade: (strength: number) => (mist.opacity = 0.45 * strength),
       /** Where the smoke of the driver's biri rises. */
       ember: driver.ember,
       /** Above the driver's head. */

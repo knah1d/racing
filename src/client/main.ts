@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING, SEATS } from '../net/protocol.ts';
+import { broken, challenge, keepBest, ownBest, sendChallenge } from './challenge.ts';
 import { AWAY, axlePosition, createCart, KINDS, NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
+import { haunt, type Ghost, type Setting } from '../sim/ghost.ts';
 import { leap } from '../sim/heat.ts';
 import { pickWeather } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
@@ -12,12 +14,12 @@ import { createCartFactory } from './cartModel.ts';
 import { createCoach } from './coach.ts';
 import { connect, forgetRoom, invited, isFull, roomCode, type Connection } from './connection.ts';
 import { createDust } from './dust.ts';
-import { createHud, formatTime } from './hud.ts';
+import { createHud, formatGap, formatTime } from './hud.ts';
 import { listenForInput, readInput, usingTouch } from './input.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
-import { createResults } from './results.ts';
+import { createResults, NEAR, type Words } from './results.ts';
 import { paintSigns } from './signs.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
@@ -48,6 +50,7 @@ listenForInput();
 const hud = createHud(track);
 const menu = createMenu(hud.toast, {
   computer: raceComputer,
+  challenge: raceChallenge,
   friends: () => void join(),
   home: goHome,
   seats: (seats) => connection?.setSeats(seats),
@@ -55,7 +58,7 @@ const menu = createMenu(hud.toast, {
   name: (name) => connection?.setName(name),
   kind: chooseCart,
 });
-const results = createResults({ again, menu: menu.open });
+const results = createResults({ again, menu: menu.open, send });
 const coach = createCoach();
 const assets = await loadAssets(menu.setLoading).catch((error) => {
   menu.setFailed(t('গেমটা আসেনি। ইন্টারনেট দেখে আবার খোলো।'));
@@ -79,7 +82,7 @@ world.scene.add(dust.object);
 
 // Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
 // moment. They are kept, because shaders that nothing uses are thrown away.
-const samples = KINDS.map((_, kind) => createCartModel(PAINTS[0], kind));
+const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind)), createCartModel(PAINTS[0], 0, true)];
 for (const { object, update } of samples) {
   update(createCart(track), 0);
   world.scene.add(object);
@@ -111,6 +114,8 @@ let seen = -1;
 let told = '';
 /** What the results say about the next race against the computer. */
 let outlook = '';
+/** The lap just driven against the computer. */
+let lap: Ghost | null = null;
 let cameraYaw = 0;
 /** 1 while the camera shows the cart from the front, beside the menu or the results; 0 while driving. */
 let pose = 1;
@@ -121,7 +126,8 @@ function lineUp() {
   if (race.self) cameraYaw = race.self.cart.heading;
   called = Infinity;
   results.hide();
-  if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
+  if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
+  else if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
 }
 lineUp();
 
@@ -137,7 +143,7 @@ function chooseCart(kind: number) {
 }
 
 function again() {
-  if (race instanceof ComputerRace) return raceComputer();
+  if (race instanceof ComputerRace) return race.ghost && race.ghost === challenge ? raceChallenge() : raceComputer();
   seen = race.latest?.round ?? -1;
   results.hide();
 }
@@ -156,8 +162,35 @@ function goHome() {
 
 function raceComputer() {
   leaveRoom();
-  show(new ComputerRace(track, level, Math.random, { kind: menu.playerKind(), mud: weather }));
+  const setting: Setting = { level, form: Math.floor(Math.random() * 65536), mud: weather };
+  show(new ComputerRace(track, setting, menu.playerKind(), weather ? null : ownBest()));
   menu.setStatus(t('লেভেল {n}', { n: level }), false);
+}
+
+/** The same road, mud and rivals as the friend had, with the friend's ghost among them. */
+function raceChallenge() {
+  if (challenge) show(new ComputerRace(track, challenge, menu.playerKind(), challenge));
+}
+
+/** Sends the lap just driven to a friend. */
+function send(button: HTMLElement, name: string) {
+  if (name.trim()) menu.setName(name);
+  if (lap) sendChallenge(button, { ...lap, name: menu.playerName() });
+}
+
+/** How the lap compares with the ghost. */
+function compare(ghost: Ghost | null, time: number): Words {
+  const words: Words = { send: t('চ্যালেঞ্জ পাঠাও') };
+  if (!ghost) return words;
+  const won = ghost.time - time;
+  const about = { name: t(ghost.name), gap: formatGap(Math.abs(won)) };
+  if (ghost === challenge) {
+    words.verdict = t(won > 0 ? '{name}কে হারিয়েছো!' : '{name} জিতে গেছে', about);
+    words.margin = t(won > 0 ? '{gap} সেকেন্ড আগে পৌঁছেছো!' : won > -NEAR ? 'আর {gap} সেকেন্ড হলেই {name}কে ধরতে!' : '{name} {gap} সেকেন্ড আগে পৌঁছেছে', about);
+    words.send = t('পাল্টা চ্যালেঞ্জ');
+  } else if (won > 0) words.margin = t('নতুন রেকর্ড! আগের চেয়ে {gap} সেকেন্ড কম!', about);
+  else if (won > -3 * TICK_RATE) words.margin = t('তোমার সেরা থেকে মাত্র {gap} সেকেন্ড দূরে!', about);
+  return words;
 }
 
 /** Goes to the room of friends, and back in whenever the connection drops. */
@@ -249,7 +282,11 @@ function followRace(current: Prediction, text: string) {
   const home = finish !== undefined && heat.clock >= finish + AFTER_FINISH;
   if ((!home && !latest?.over) || (latest && seen === latest.round)) return;
   if (!results.isOpen()) {
-    if (current instanceof ComputerRace) {
+    lap = current instanceof ComputerRace ? current.recording() : null;
+    const words = lap ? compare(current.ghost, lap.time) : {};
+    if (lap) keepBest(lap);
+    outlook = '';
+    if (current instanceof ComputerRace && !(challenge && current.ghost === challenge)) {
       const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
       const change = next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
       weather = pickWeather(Math.random);
@@ -258,13 +295,18 @@ function followRace(current: Prediction, text: string) {
       menu.setLevel(level, weather > 0);
       localStorage.setItem('level', String(level));
     }
-    results.show();
+    results.show(words, !!menu.playerName());
   }
   results.update(current, latest ? text : outlook);
 }
 
-menu.ready(invited());
+menu.ready(invited() ? 'friends' : challenge ? 'challenge' : 'home');
 if (invited()) void join();
+else if (challenge) {
+  show(Prediction.waiting(track, menu.playerKind(), challenge.mud, challenge));
+  const mud = challenge.mud ? ` · ${t('কাদার দৌড়')}` : '';
+  menu.setStatus(t('{name} চ্যালেঞ্জ দিয়েছে!', { name: t(challenge.name) }) + mud, false);
+} else if (broken) menu.warn(t('লিংকটা পুরো আসেনি। আবার পাঠাতে বলো।'));
 // Opening another invite link in this tab only changes the hash.
 addEventListener('hashchange', () => location.reload());
 
@@ -358,6 +400,30 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
   return views;
 }
 
+let ghostModel: ReturnType<typeof createCartModel> | null = null;
+
+/** Moves the ghost along, if there is one. Returns what is shown of it. */
+function drawGhost(current: Prediction, own: CartState, t: number, dt: number, paused: boolean): CartState | null {
+  const { ghost, heat, running } = current;
+  const clock = heat.clock + t - 1;
+  // It dissolves once it is home.
+  const left = ghost && running ? 1 - Math.max(0, clock - ghost.time) / TICK_RATE : 0;
+  if (ghostModel && (left <= 0 || ghostModel.kind !== ghost!.kind)) {
+    world.scene.remove(ghostModel.object);
+    ghostModel.dispose();
+    ghostModel = null;
+  }
+  if (!ghost || left <= 0) return null;
+  if (!ghostModel) world.scene.add((ghostModel = createCartModel(PAINTS[0], ghost.kind, true)).object);
+  const view = haunt(ghost, current.track, clock);
+  if (paused) view.speed = 0;
+  ghostModel.update(view, dt);
+  // Right around the player it would only be in the way.
+  const near = Math.hypot(view.x - own.x, view.z - own.z);
+  ghostModel.fade(Math.min(1, left) * Math.min(1, Math.max(0.3, (near - 2) / 5)));
+  return view;
+}
+
 let lastFrame = performance.now();
 let pending = 0;
 renderer.setAnimationLoop((now: number) => {
@@ -394,6 +460,7 @@ renderer.setAnimationLoop((now: number) => {
     const { self } = race;
     const views = drawCarts(race, pending / STEP, dt, paused);
     const view = views.get(race.selfId)!;
+    const spirit = drawGhost(race, view, pending / STEP, dt, paused);
     const posing = menu.isOpen() || results.isOpen();
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
@@ -405,7 +472,7 @@ renderer.setAnimationLoop((now: number) => {
     const at = locate(track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     const text = news(race);
-    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, own.urge);
+    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, own.urge, spirit);
     if (race.running && !paused) followRace(race, text);
     menu.showRace(race, text);
     reportReady(race);

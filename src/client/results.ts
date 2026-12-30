@@ -6,7 +6,7 @@ import { cssPaint } from './paint.ts';
 import { t } from './text.ts';
 
 /** Closer than this counts as "nearly", in ticks. */
-const NEAR = 6 * TICK_RATE;
+export const NEAR = 6 * TICK_RATE;
 /** For whoever was further behind. One at a time. */
 const TIPS = [
   'বাঁকের আগে গরুর দম বাঁচাও, সোজা রাস্তায় হাট!',
@@ -14,15 +14,41 @@ const TIPS = [
   'অন্য গাড়ির ঠিক পেছনে ছুটলে গরুর দম কম যায়!',
 ];
 
+/** What there is to say about the ghost, in place of the usual words; and what the button to send this lap says. */
+export interface Words {
+  verdict?: string;
+  margin?: string;
+  send?: string;
+}
+
 /** What everybody sees after the finish. Racing again is one tap away. */
-export function createResults(on: { again: () => void; menu: () => void }) {
+export function createResults(on: { again: () => void; menu: () => void; send: (button: HTMLElement, name: string) => void }) {
   const [box, verdict, margin, standing, next, again] =
     ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map((id) => el(id));
+  const [send, challenger] = [el('send'), el<HTMLInputElement>('challenger')];
   let shown = '';
   let tip = 0;
+  let words: Words = {};
+  let known = false;
 
   again.addEventListener('click', on.again);
   el('to-menu').addEventListener('click', on.menu);
+  send.addEventListener('click', () => {
+    if (!known && challenger.hidden) {
+      // A friend wants to know whose ghost it is. Asked once, and it may stay empty.
+      challenger.hidden = false;
+      standing.hidden = true;
+      challenger.focus();
+      return;
+    }
+    known = true;
+    on.send(send, challenger.value);
+  });
+  challenger.addEventListener('keydown', (e) => {
+    // Enter ends the name; it does not start a race.
+    e.stopPropagation();
+    if (e.key === 'Enter') challenger.blur();
+  });
   // Not Space: that may still be held from the last gallop.
   addEventListener('keydown', (e) => {
     if (e.code !== 'Enter' || e.repeat || box.hidden || el('menu').hasAttribute('open')) return;
@@ -33,7 +59,15 @@ export function createResults(on: { again: () => void; menu: () => void }) {
   return {
     isOpen: () => !box.hidden,
     hide: () => (box.hidden = true),
-    show() {
+    /** `named` when the player has given a name before. */
+    show(about: Words = {}, named = true) {
+      words = about;
+      send.hidden = !words.send;
+      send.textContent = words.send ?? '';
+      delete send.dataset.label;
+      known = named;
+      challenger.hidden = true;
+      standing.hidden = false;
       shown = '';
       tip = (tip + 1) % TIPS.length;
       box.hidden = false;
@@ -55,6 +89,9 @@ export function createResults(on: { again: () => void; menu: () => void }) {
       if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
       else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
       else margin.textContent = t(TIPS[tip]);
+
+      if (words.verdict) verdict.textContent = words.verdict;
+      if (words.margin) margin.textContent = words.margin;
 
       standing.replaceChildren(...order.map((id, i) => {
         const row = document.createElement('li');

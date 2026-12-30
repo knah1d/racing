@@ -1,5 +1,6 @@
 // A race against the computer. It runs on the player's own phone and needs no server.
 import { createCart, NO_INPUT, type CartInput } from '../sim/cart.ts';
+import { luck, Recorder, type Ghost, type Setting } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
@@ -9,13 +10,19 @@ import { Prediction } from './prediction.ts';
 export class ComputerRace extends Prediction {
   private readonly called: ReadonlyMap<string, string>;
   private readonly rivals = new Map<string, Rival>();
+  private readonly setting: Setting;
+  private readonly recorder: Recorder;
 
-  /** `kind` is the player's cart, `mud` the weather. */
-  constructor(track: Track, level: number, random: () => number = Math.random, { kind = 0, mud = 0 } = {}) {
-    super(withMud(track, mud), 'you');
+  /** `kind` is the player's cart. `ghost` drives along, but touches nobody. */
+  constructor(track: Track, setting: Setting, kind = 0, ghost: Ghost | null = null) {
+    super(withMud(track, setting.mud), 'you');
+    this.setting = setting;
+    this.ghost = ghost;
+    this.recorder = new Recorder(this.track);
+    const random = luck(setting.form);
     CHARACTERS.forEach((character, slot) => {
       this.add(character.id, slot, createCart(track, slot, character.kind), { ...NO_INPUT });
-      this.rivals.set(character.id, new Rival(character, level, random));
+      this.rivals.set(character.id, new Rival(character, setting.level, random));
     });
     // From the back row the player sees everyone they have to pass.
     this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length, kind), { ...NO_INPUT });
@@ -29,6 +36,13 @@ export class ComputerRace extends Prediction {
 
   override get running(): boolean {
     return true;
+  }
+
+  /** What the player just drove, to race against later. Null until the finish. */
+  recording(name = ''): Ghost | null {
+    const { cart } = this.self!;
+    const time = this.heat.finished.get(this.selfId);
+    return time === undefined ? null : this.recorder.ghost(this.setting, cart.kind, time, name);
   }
 
   override tick(input: CartInput): void {
@@ -47,6 +61,7 @@ export class ComputerRace extends Prediction {
     }
     raceTogether(carts, clock, this.heat.laps);
     this.heat.tick(this.riders);
+    this.recorder.note(this.self!.cart, this.heat.clock);
   }
 }
 

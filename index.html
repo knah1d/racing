@@ -5,6 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content" />
     <title>গরুর গাড়ি দৌড়</title>
     <meta name="description" content="Race ox carts with your friends down a Bangladeshi village road." />
+    <!-- What a chat shows with an invitation or a challenge. -->
+    <meta property="og:title" content="গরুর গাড়ি দৌড়" />
+    <meta property="og:description" content="লাগাম ধরো, হাট বলো! গ্রামের রাস্তায় বন্ধুর সাথে দৌড়াও।" />
+    <meta property="og:image" content="https://gorur-gari-race.onrender.com/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#1c1828" />
     <!-- Added to the home screen, the game opens without browser bars. iPhones have no other way. -->
     <meta name="mobile-web-app-capable" content="yes" />
@@ -51,6 +59,7 @@
       <svg id="map" aria-hidden="true"></svg>
       <p id="place" hidden></p>
       <p id="gap" hidden></p>
+      <p id="ghost-gap" hidden></p>
       <p id="bar"><span><span data-t>পাক</span> <b id="lap"></b></span> <b id="time"></b> <span id="kmh" hidden></span></p>
       <p id="count" role="status" hidden></p>
       <p id="notice" role="status" hidden></p>
@@ -80,6 +89,7 @@
       <h1 id="title" data-t>গরুর গাড়ি দৌড়</h1>
       <div id="loading"><svg><use href="#wheel" /></svg><p id="loaded" data-t>আসছে…</p></div>
       <div id="modes" hidden>
+        <p id="trouble" role="alert" hidden></p>
         <button id="computer" type="button"><svg><use href="#ox" /></svg><b data-t>কম্পিউটারের সাথে</b><span id="level"></span></button>
         <button id="friends" type="button"><span class="herd"><svg><use href="#ox" /></svg><svg><use href="#ox" /></svg></span><b data-t>বন্ধুর সাথে</b><span data-t>২, ৩ বা ৪ জন</span></button>
       </div>
@@ -121,8 +131,10 @@
       <p id="margin"></p>
       <ol id="standing"></ol>
       <p id="next"></p>
+      <input id="challenger" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" hidden />
       <div>
         <button id="to-menu" type="button" class="tin" data-t>মেনু</button>
+        <button id="send" type="button" class="tin"></button>
         <button id="again" type="button" class="tin main" data-t>আবার!</button>
       </div>
     </section>

@@ -7,16 +7,10 @@ import { TOP_LEVEL } from '../sim/rivals.ts';
 import { track } from '../sim/track.ts';
 import { ComputerRace, nextLevel } from './computerRace.ts';
 
-/** The same luck every time, so the tests always see the same races. */
-function luck(seed: number): () => number {
-  let s = seed;
-  return () => (s = (s * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32;
-}
-
 const GO: CartInput = { ...NO_INPUT, throttle: 1, urge: true };
 
-function run(level: number, drive: (cart: CartState) => CartInput, each?: (race: ComputerRace) => void) {
-  const race = new ComputerRace(track, level, luck(level));
+function run(level: number, drive: (cart: CartState) => CartInput, each?: (race: ComputerRace) => void, form = level) {
+  const race = new ComputerRace(track, { level, form, mud: 0 });
   while (race.heat.finished.size < race.riders.size) {
     race.tick(drive(race.self!.cart));
     each?.(race);
@@ -28,7 +22,7 @@ function run(level: number, drive: (cart: CartState) => CartInput, each?: (race:
 const seconds = (race: ComputerRace, id: string) => race.heat.finished.get(id)! / TICK_RATE;
 
 test('nobody moves before the start signal, however hard they urge', () => {
-  const race = new ComputerRace(track, 1, luck(1));
+  const race = new ComputerRace(track, { level: 1, form: 1, mud: 0 });
   // Everything but the moment of the call, which is what they are holding back for.
   const still = () => JSON.stringify([...race.riders.values()].map(({ cart }) => ({ ...cart, called: 0 })));
   const grid = still();
@@ -44,16 +38,18 @@ test('nobody moves before the start signal, however hard they urge', () => {
 });
 
 test('the player starts behind everybody else', () => {
-  assert.equal(new ComputerRace(track, 1).heat.order().at(-1), 'you');
+  assert.equal(new ComputerRace(track, { level: 1, form: 1, mud: 0 }).heat.order().at(-1), 'you');
 });
 
-test('rivals finish on the road, without driving through each other', () => {
+test('rivals finish, never drive through each other, and leave the road only when shoved', () => {
   for (const level of [1, 4, 7, TOP_LEVEL]) {
     let overlap = 0;
+    const shoved = new Map<CartState, number>();
     const race = run(level, (cart) => autopilot(cart), ({ riders, selfId, heat }) => {
       const rivals = [...riders].filter(([id]) => id !== selfId).map(([, { cart }]) => cart);
       rivals.forEach((cart, i) => {
-        assert.ok(!cart.offRoad, `off the road on level ${level}`);
+        if (cart.jolt > 0.05) shoved.set(cart, heat.clock);
+        assert.ok(!cart.offRoad || heat.clock - (shoved.get(cart) ?? -Infinity) < 3 * TICK_RATE, `off the road on level ${level}`);
         for (const other of rivals.slice(i + 1)) if (Math.hypot(cart.x - other.x, cart.z - other.z) < 2) overlap++;
       });
       assert.equal(new Set(heat.order()).size, riders.size);
@@ -65,7 +61,7 @@ test('rivals finish on the road, without driving through each other', () => {
 
 test('after rain the rivals find their way round most of the mud', () => {
   for (const mud of [5, 77]) {
-    const race = new ComputerRace(track, 5, luck(mud), { mud });
+    const race = new ComputerRace(track, { level: 5, form: mud, mud });
     let [wet, all] = [0, 0];
     while (race.heat.finished.size < 3) {
       race.tick(NO_INPUT);
@@ -88,13 +84,15 @@ test('pacing the oxen wins the first race; only trotting does not', () => {
 
 test('rivals get faster with the level, but never faster than good driving allows', (t) => {
   const best = [1, 4, 7, TOP_LEVEL].map((level) => {
-    const race = run(level, (cart) => autopilot(cart, 'smart'));
-    t.diagnostic(`level ${level}: ${race.heat.order().map((id) => `${id} ${seconds(race, id).toFixed(1)}s`).join(', ')}`);
-    return Math.min(...['kalu', 'jomidar', 'rahim'].map((id) => seconds(race, id)));
+    // Their form differs from day to day, so this looks at a few races.
+    const races = [1, 2, 3].map((form) => run(level, (cart) => autopilot(cart, 'smart'), undefined, form));
+    const times = races.map((race) => Math.min(...['kalu', 'jomidar', 'rahim'].map((id) => seconds(race, id))));
+    t.diagnostic(`level ${level}: best rival ${times.map((time) => time.toFixed(1)).join('s, ')}s`);
+    // On an empty road and with a flying start, the best the autopilot can do in one lap from the player's place is 80.8 seconds.
+    assert.ok(Math.min(...times) > 81);
+    return times.reduce((a, b) => a + b) / times.length;
   });
   best.slice(1).forEach((time, i) => assert.ok(time < best[i] - 2, `${best}`));
-  // On an empty road and with a flying start, the best the autopilot can do in one lap from the player's place is 80.8 seconds.
-  assert.ok(best.at(-1)! > 81);
 });
 
 test('the player cannot slow the rivals down by waiting: their pace does not depend on the player', () => {
@@ -114,7 +112,7 @@ test('places follow the distance driven, and then the order of finishing', () =>
 });
 
 test('the gap on the road is the time until the cart behind reaches the same spot', () => {
-  const race = new ComputerRace(track, 1, luck(1));
+  const race = new ComputerRace(track, { level: 1, form: 1, mud: 0 });
   assert.equal(race.heat.gap('kalu', 'you'), null);
   while (race.heat.clock < 20 * TICK_RATE) race.tick(NO_INPUT);
   assert.equal(race.heat.gap('kalu', 'you'), null, 'the player never left the grid');

@@ -1,5 +1,7 @@
 import type { PredictedRider, Prediction } from '../net/prediction.ts';
-import { TICK_RATE } from '../sim/cart.ts';
+import { TICK_RATE, type CartState } from '../sim/cart.ts';
+import { timeAt } from '../sim/ghost.ts';
+import { progress } from '../sim/heat.ts';
 import type { Patch } from '../sim/mud.ts';
 import type { Track } from '../sim/track.ts';
 import { el, usingTouch } from './input.ts';
@@ -28,8 +30,8 @@ function write(on: HTMLElement, text: string): void {
 }
 
 export function createHud(track: Track) {
-  const [lap, time, kmh, gap, place, count, notice, map, gallop, gallopLabel] =
-    ['lap', 'time', 'kmh', 'gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map((id) => el(id));
+  const [lap, time, kmh, gap, ghostGap, place, count, notice, map, gallop, gallopLabel] =
+    ['lap', 'time', 'kmh', 'gap', 'ghost-gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map((id) => el(id));
   const breath = gallop.querySelector<SVGCircleElement>('.breath')!;
 
   // Seen from above with +z up the screen, +x points left, so both axes flip.
@@ -38,7 +40,8 @@ export function createHud(track: Track) {
   const [minX, minY] = [Math.min(...xs), Math.min(...ys)];
   map.setAttribute('viewBox', `${minX} ${minY} ${Math.max(...xs) - minX} ${Math.max(...ys) - minY}`);
   const path = `M${xs.map((x, i) => `${x.toFixed(1)} ${ys[i].toFixed(1)}`).join('L')}Z`;
-  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="mud"/>`;
+  map.innerHTML = `<path class="edge" d="${path}"/><path class="road" d="${path}"/><path class="mud"/><circle class="ghost" r="8"/>`;
+  const ghostDot = map.querySelector<SVGCircleElement>('.ghost')!;
   const dots = new Map<string, SVGCircleElement>();
 
   function updateMap(riders: Map<string, PredictedRider>, selfId: string) {
@@ -62,6 +65,22 @@ export function createHud(track: Track) {
       dot.setAttribute('cx', String(-cart.x));
       dot.setAttribute('cy', String(-cart.z));
     }
+  }
+
+  /** How far the ghost is. The place on the road counts, not where it is at this moment. */
+  function updateGhost({ heat, ghost, selfId, self }: Prediction, spirit: CartState | null) {
+    ghostDot.style.display = spirit ? '' : 'none';
+    if (spirit) {
+      ghostDot.setAttribute('cx', String(-spirit.x));
+      ghostDot.setAttribute('cy', String(-spirit.z));
+    }
+    // The first metres say nothing yet.
+    ghostGap.hidden = !ghost || heat.clock < 3 * TICK_RATE;
+    if (!ghost || ghostGap.hidden) return;
+    const finish = heat.finished.get(selfId);
+    const behind = finish === undefined ? heat.clock - timeAt(ghost, progress(track, self!.cart)) : finish - ghost.time;
+    ghostGap.classList.toggle('ahead', behind < 0);
+    write(ghostGap, t(behind < 0 ? 'পেছনে {name} {gap}' : 'সামনে {name} {gap}', { name: t(ghost.name), gap: formatGap(Math.abs(behind)) }));
   }
 
   /** Your place, and how far the next cart is: the one to catch, or the one catching you. */
@@ -101,12 +120,13 @@ export function createHud(track: Track) {
     /** Shows a message for a few seconds. */
     toast,
     /** `news` stays up for as long as it is given. */
-    update(race: Prediction, wrongWay: boolean, news: string, urging: boolean) {
+    update(race: Prediction, wrongWay: boolean, news: string, urging: boolean, spirit: CartState | null) {
       const { heat, riders, selfId, self } = race;
       const { cart } = self!;
       updateMap(riders, selfId);
       place.hidden = gap.hidden = !race.running;
       updateRace(race);
+      updateGhost(race, spirit);
       // A single lap needs no counting.
       lap.parentElement!.hidden = heat.laps === 1;
       write(lap, digits(`${Math.min(heat.laps, Math.max(1, cart.lap))}/${heat.laps}`));

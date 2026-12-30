@@ -1,6 +1,7 @@
 // The client's view of the race. Your own cart reacts at once, and every cart is
 // shown at the same moment in time, so gaps look the same on every screen.
 import { createCart, NO_INPUT, type CartInput, type CartState } from '../sim/cart.ts';
+import type { Ghost } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { wrapAngle, type Track } from '../sim/track.ts';
@@ -40,6 +41,8 @@ export class Prediction {
   latest: Snapshot | null = null;
   /** The road of this race, with its mud. */
   track: Track;
+  /** A lap from before that drives along. */
+  ghost: Ghost | null = null;
   /** Own inputs the server has not accounted for yet. */
   private pending: CartInput[] = [];
   private sent = 0;
@@ -51,8 +54,9 @@ export class Prediction {
   }
 
   /** Your cart on the start line, to look at until the server answers. */
-  static waiting(track: Track, kind = 0, mud = 0): Prediction {
+  static waiting(track: Track, kind = 0, mud = 0, ghost: Ghost | null = null): Prediction {
     const waiting = new Prediction(withMud(track, mud), 'waiting');
+    waiting.ghost = ghost;
     // The same green cart that races the computer.
     waiting.add('waiting', 3, createCart(track, 0, kind), { ...NO_INPUT });
     return waiting;
