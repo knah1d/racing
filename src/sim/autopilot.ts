@@ -1,16 +1,28 @@
-// Test driver: lets the tests cover realistic laps without a person at the keys.
+// Drives a cart like a person would, through the same controls. Used by the
+// computer's drivers, and by the tests to cover realistic laps.
 import { TUNING, type CartInput, type CartState } from './cart.ts';
 import { locate, track, wrapAngle } from './track.ts';
 
 type Pacing = 'smart' | 'always' | 'never';
 
-/** Follows the centre line. `pacing` is how it spends the oxen's breath. */
-export function autopilot(cart: CartState, pacing: Pacing = 'smart'): CartInput {
+export interface Style {
+  /** Metres right of the centre line to keep to; negative is left. */
+  side: number;
+  /** Throttle while not galloping. */
+  effort: number;
+  /** Whether to gallop where the road allows it. Left out, it follows the pacing. */
+  gallop?: boolean;
+}
+
+/** `pacing` is how it spends the oxen's breath. */
+export function autopilot(cart: CartState, pacing: Pacing = 'smart', style: Style = { side: 0, effort: 1 }): CartInput {
   const { samples, spacing } = track;
   const here = Math.floor(locate(track, cart.x, cart.z).along / spacing);
   const ahead = (m: number) => samples[(here + Math.round(m / spacing)) % samples.length];
   const target = ahead(4 + cart.speed * 0.5);
-  const error = wrapAngle(Math.atan2(target.x - cart.x, target.z - cart.z) - cart.heading);
+  const x = target.x - target.tz * style.side;
+  const z = target.z + target.tx * style.side;
+  const error = wrapAngle(Math.atan2(x - cart.x, z - cart.z) - cart.heading);
 
   let allowed = Infinity;
   for (let m = 0; m < 30; m += spacing) {
@@ -18,10 +30,10 @@ export function autopilot(cart: CartState, pacing: Pacing = 'smart'): CartInput 
     allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * TUNING.slowing * m));
   }
   // Gallop in long bursts: once above a trot, keep going until almost out of breath.
-  const fresh = cart.stamina > (cart.speed > TUNING.trotSpeed + 0.01 ? 0.06 : 0.5);
+  const fresh = style.gallop ?? cart.stamina > (cart.speed > TUNING.trotSpeed + 0.01 ? 0.06 : 0.5);
   const urge = pacing === 'always' || (pacing === 'smart' && fresh && cart.speed < allowed);
   return {
-    throttle: 1,
+    throttle: style.effort,
     brake: pacing === 'smart' && cart.speed > allowed + 1.5 ? 1 : 0,
     steer: Math.max(-1, Math.min(1, -error * 3)),
     urge,

@@ -1,0 +1,77 @@
+// The rules of one race: the countdown, who is ahead and by how much, and who has finished.
+// It knows nothing about who drives, so the computer race and the game server can share it.
+import { TICK_RATE, type CartState } from './cart.ts';
+import { locate, type Track } from './track.ts';
+
+export const LAPS = 2;
+/** A second to look around, then 3, 2, 1. */
+const COUNTDOWN = 4 * TICK_RATE;
+/** Gaps are timed at marks this far apart, in metres. */
+const MARK = 5;
+
+type Carts = ReadonlyMap<string, { readonly cart: CartState }>;
+
+/** Metres driven since first crossing the start line. Negative on the starting grid. */
+export function progress(track: Track, { x, z, lap, nextCheckpoint }: CartState): number {
+  const { along } = locate(track, x, z);
+  // Rolling back over the line puts a cart at the far end of a lap it has not driven.
+  const rolledBack = nextCheckpoint === 1 && along > track.length / 2;
+  return (lap - (rolledBack ? 2 : 1)) * track.length + along;
+}
+
+export class Heat {
+  /** Ticks since the start signal. Negative while counting down. */
+  clock = -COUNTDOWN;
+  /** When each driver finished, by the same clock. */
+  readonly finished = new Map<string, number>();
+  private readonly track: Track;
+  private driven = new Map<string, number>();
+  /** When each driver first passed each mark. */
+  private readonly passed = new Map<string, number[]>();
+
+  constructor(track: Track, carts: Carts) {
+    this.track = track;
+    this.measure(carts);
+  }
+
+  get started(): boolean {
+    return this.clock >= 0;
+  }
+
+  /** The number to call out: 3, 2, 1, then 0. Higher while still looking around. */
+  get count(): number {
+    return Math.max(0, Math.ceil(-this.clock / TICK_RATE));
+  }
+
+  /** Call once per tick, after the carts have moved. */
+  tick(carts: Carts): void {
+    this.clock++;
+    this.measure(carts);
+    for (const [id, { cart }] of carts) if (cart.lap > LAPS && !this.finished.has(id)) this.finished.set(id, this.clock);
+  }
+
+  /** Every driver, from first to last. */
+  order(): string[] {
+    const time = (id: string) => this.finished.get(id) ?? Number.MAX_VALUE;
+    return [...this.driven.keys()].sort((a, b) => time(a) - time(b) || this.driven.get(b)! - this.driven.get(a)!);
+  }
+
+  /** How many ticks `behind` trails `ahead`, or null before both have passed a mark. */
+  gap(ahead: string, behind: string): number | null {
+    const [first, second] = [this.finished.get(ahead), this.finished.get(behind)];
+    if (first !== undefined && second !== undefined) return second - first;
+    const theirs = this.passed.get(behind) ?? [];
+    const last = theirs.length - 1;
+    const before = this.passed.get(ahead)?.[last];
+    return before === undefined ? null : Math.max(0, theirs[last] - before);
+  }
+
+  private measure(carts: Carts): void {
+    this.driven = new Map([...carts].map(([id, { cart }]) => [id, progress(this.track, cart)]));
+    for (const [id, metres] of this.driven) {
+      let marks = this.passed.get(id);
+      if (!marks) this.passed.set(id, (marks = []));
+      while (marks.length * MARK <= metres) marks.push(this.clock);
+    }
+  }
+}

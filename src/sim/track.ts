@@ -103,8 +103,18 @@ export function locate(track: Track, x: number, z: number): TrackPosition {
   let best = Infinity;
   let index = 0;
   let along = 0;
+  const away = (p: { x: number; z: number }) => Math.sqrt((p.x - x) ** 2 + (p.z - z) ** 2);
+  // A rough look first: the road is at most this far away.
+  let near = Infinity;
+  for (let i = 0; i < n; i += 12) near = Math.min(near, away(samples[i]));
   for (let i = 0; i < n; i++) {
     const p = samples[i];
+    // Samples are `spacing` apart, so when this one is far off the next few cannot be nearest.
+    const skip = Math.floor((away(p) - near) / (spacing * 1.01));
+    if (skip > 0) {
+      i += skip - 1;
+      continue;
+    }
     const q = samples[(i + 1) % n];
     const ex = q.x - p.x;
     const ez = q.z - p.z;
