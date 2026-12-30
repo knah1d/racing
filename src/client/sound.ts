@@ -5,10 +5,12 @@ import type { Place, Places } from './village.ts';
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
 const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19, market: 24, night: 12, frying: 13.5 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch'] as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch', 'mama'] as const;
 /** Not fetched before somebody goes to the river, or to the fair. */
 const RIVER: readonly string[] = ['wind', 'water', 'terns', 'wings', 'splash', 'wade'];
 const FAIR: readonly string[] = ['market', 'night', 'frying', 'fireworks', 'munch'];
+/** The man on the loudspeaker, only for those who want to hear him. */
+const MAMA = 'mama';
 /** Files with several short sounds in a row: how many, and seconds for each. */
 const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35], fireworks: [4, 2], munch: [3, 1.05] } as const;
 
@@ -17,6 +19,8 @@ type Name = Loop | (typeof ONCE)[number];
 
 const WHEEL_TURN = 4.9;
 const HEARING = 45;
+/** How loud the loudspeakers are, over everything on the road. */
+const MIKE = 1.15;
 const between = (from: number, to: number) => from + Math.random() * (to - from);
 
 interface Steps {
@@ -39,7 +43,7 @@ export function createSound() {
   const files = new Map<Name, Promise<ArrayBuffer>>();
   let context: AudioContext | null = null;
   const all = [...Object.keys(LOOPS), ...ONCE] as Name[];
-  request(all.filter((name) => !RIVER.includes(name) && !FAIR.includes(name)));
+  request(all.filter((name) => !RIVER.includes(name) && !FAIR.includes(name) && name !== MAMA));
 
   function request(names: Name[]) {
     for (const name of names) {
@@ -64,8 +68,10 @@ export function createSound() {
   let quiet = true;
   /** Where the player is, and which way they look. */
   let ears = { x: 0, z: 0, yaw: 0 };
-  /** The horns on the poles of the fair: what is said on the mike goes in here. */
+  /** The loudspeakers on their poles: what is said on the mike goes in here. */
   let mike: { into: AudioNode; gain: GainNode; pan: StereoPannerNode } | null = null;
+  /** What is being said on it. */
+  let call: { source: AudioBufferSourceNode; ends: number } | null = null;
   /** Whoever is speaking now. */
   let voice: { source: AudioBufferSourceNode; loudness: GainNode; ends: number } | null = null;
 
@@ -187,20 +193,26 @@ export function createSound() {
   function buildHorns(c: AudioContext) {
     const [low, high] = [c.createBiquadFilter(), c.createBiquadFilter()];
     [low.type, high.type] = ['highpass', 'lowpass'];
-    [low.frequency.value, high.frequency.value] = [520, 2900];
+    [low.frequency.value, high.frequency.value] = [420, 3400];
     const rasp = c.createWaveShaper();
-    rasp.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 5) * 0.5);
+    rasp.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 3) * 0.6);
     const [gain, pan] = [c.createGain(), c.createStereoPanner()];
-    gain.gain.value = 0;
+    gain.gain.value = MIKE;
     low.connect(rasp).connect(high).connect(gain);
     // Every pole is a little later than the one before.
-    for (const [late, share] of [[0.11, 0.42], [0.23, 0.26], [0.41, 0.13]]) {
+    for (const [late, share] of [[0.11, 0.24], [0.23, 0.13], [0.41, 0.07]]) {
       const [delay, fainter] = [c.createDelay(0.5), c.createGain()];
       [delay.delayTime.value, fainter.gain.value] = [late, share];
       high.connect(delay).connect(fainter).connect(gain);
     }
-    gain.connect(pan).connect(around);
+    gain.connect(pan).connect(master);
     return { into: low, gain, pan };
+  }
+
+  /** Takes the mike away from him. */
+  function unplug() {
+    call?.source.stop();
+    call = null;
   }
 
   return {
@@ -259,6 +271,7 @@ export function createSound() {
       const buffer = sounds.get('voices');
       if (!buffer || context?.state !== 'running') return;
       const now = context.currentTime;
+      unplug();
       // Nobody talks over themselves.
       if (voice) {
         voice.loudness.gain.setTargetAtTime(0, now, 0.015);
@@ -275,15 +288,20 @@ export function createSound() {
       source.start(now, Math.max(0, start - 0.03), seconds + 0.1);
       voice = { source, loudness, ends: now + seconds };
     },
-    /** One line from the file of voices over the loudspeakers: thin, a little broken, and back again from the far end of the fair. */
+    /** Fetches what the man on the loudspeaker says. */
+    hire: () => files.has(MAMA) || request([MAMA]),
+    unplug,
+    /** One of his lines: thin, a little broken, and back again from the far end of the road. */
     announce(start: number, seconds: number) {
-      const buffer = sounds.get('voices');
-      if (!buffer || !fair || context?.state !== 'running') return;
+      const buffer = sounds.get(MAMA);
+      if (!buffer || context?.state !== 'running') return;
       mike ??= buildHorns(context);
+      unplug();
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(mike.into);
       source.start(context.currentTime, Math.max(0, start - 0.03), seconds + 0.1);
+      call = { source, ends: context.currentTime + seconds };
     },
     /** The stick on the rump of an ox: a dry crack with a thud under it. */
     crack(at: { x: number; z: number }) {
@@ -402,7 +420,8 @@ export function createSound() {
       const drums = gather(places.drums, 17);
       hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5)), drums.pan * (1 - joy));
       // The crowd lets a winner finish what they are shouting, and then roars.
-      ease(around.gain, joy && voice && voice.ends > context.currentTime ? 0.6 : 1);
+      const listening = (joy && voice && voice.ends > context.currentTime) || (call && call.ends > context.currentTime);
+      ease(around.gain, listening ? 0.5 : 1);
       const hushed = 0.5 * Math.min(1, crowd.total / 26);
       hear('fields', river || fair ? 0 : 0.8 - hushed);
       hear('market', fair ? 0.62 - 0.4 * hushed : 0);
@@ -410,9 +429,10 @@ export function createSound() {
       const pans = gather(places.pans ?? [], 6);
       hear('frying', Math.min(0.55, pans.total * 0.55), pans.pan);
       if (mike) {
-        const horns = gather(places.horns ?? [], 26);
-        ease(mike.gain.gain, fair ? 0.2 + Math.min(0.55, horns.total * 0.5) : 0, 0.2);
-        ease(mike.pan.pan, horns.pan * 0.7, 0.2);
+        // In a menu everything is quiet, but he is still heard.
+        ease(mike.gain.gain, quiet ? MIKE * 1.6 : MIKE, 0.2);
+        // At the fair he comes from the horns that hang there.
+        ease(mike.pan.pan, gather(places.horns ?? [], 26).pan * 0.5, 0.2);
       }
       // The wind is loudest in the face, and falls silent behind another cart.
       const against = -Math.cos(self.heading - WIND) * (0.4 + 0.6 * Math.min(1, pace / 8));

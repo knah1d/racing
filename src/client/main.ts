@@ -12,6 +12,7 @@ import { pickWeather, staysDry } from '../sim/mud.ts';
 import { TOP_LEVEL } from '../sim/rivals.ts';
 import { groundAt } from '../sim/river.ts';
 import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
+import { createAnnouncer } from './announcer.ts';
 import { loadAssets } from './assets.ts';
 import { createCartFactory, trophyOf, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
@@ -96,6 +97,8 @@ const fetching = new Set<number>();
 const quality = createQuality(renderer, world.setShadows);
 const sound = createSound();
 const voices = createVoices(sound);
+const mama = createAnnouncer(sound, voices);
+menu.addSwitch('teasing', () => t(mama.isOn() ? 'মামা: আছে' : 'মামা: চুপ'), mama.toggle);
 menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ: আছে' : 'শব্দ: নেই'), sound.toggle);
 let helping = localStorage.getItem('help') !== 'off';
 menu.addSwitch('steady', () => t(helping ? 'সাহায্য: আছে' : 'সাহায্য: নেই'), () => {
@@ -157,6 +160,8 @@ let raffle = 0;
 /** What the last race against the computer left everybody with. */
 let won: ReadonlyMap<string, number> = new Map();
 let cameraYaw = 0;
+/** When the results of a lost race came up. */
+let lostAt = -Infinity;
 /** How high the ground is for the camera, which rides over the worst. */
 let floor = 0;
 /** 1 while the camera shows the cart from the front, beside the menu or the results; 0 while driving. */
@@ -177,6 +182,7 @@ function lineUp() {
   raffle = Math.floor(Math.random() * 1000);
   results.hide();
   closet.close();
+  if (race.running) mama.begin(!localStorage.getItem('taught'), performance.now() - lostAt < 7000);
   const score = tally(race);
   if (race.running && score) hud.toast(score);
   else if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
@@ -268,6 +274,7 @@ function leaveRoom() {
 }
 
 function goHome() {
+  if (race.running && race.heat.started && race.self && race.self.cart.lap <= race.heat.laps && !race.latest?.over) mama.left();
   leaveRoom();
   const road = menu.road();
   show(Prediction.waiting(road, menu.playerKind(), mudOn(road)));
@@ -442,7 +449,16 @@ function followRace(current: Prediction, view: CartState, text: string) {
     lap = current instanceof ComputerRace ? current.recording() : null;
     const words = lap ? compare(current.ghost, lap.time) : {};
     const beaten = !!lap && !!current.ghost && lap.time < current.ghost.time;
-    const pay = wages(finish === null ? null : heat.order().indexOf(selfId), beaten);
+    const order = heat.order();
+    const at = order.indexOf(selfId);
+    const won = hasWon(current);
+    const pay = wages(finish === null ? null : at, beaten) + mama.end({
+      won,
+      last: finish === null || at === order.length - 1,
+      gap: at && !won ? heat.gap(order[at - 1], selfId) : null,
+      best: lap && current.ghost && current.ghost !== challenge ? (beaten ? 1 : -1) : 0,
+    });
+    lostAt = won ? -Infinity : performance.now();
     purse.earn(pay);
     if (!purse.full()) sound.coins(pay);
     if (lap) keepBest(lap);
@@ -463,6 +479,7 @@ function followRace(current: Prediction, view: CartState, text: string) {
   results.update(current, latest ? text : outlook);
 }
 
+mama.greet();
 menu.ready(invited() ? 'friends' : challenge ? 'challenge' : 'home');
 if (invited()) void join();
 else if (challenge) {
@@ -666,7 +683,10 @@ renderer.setAnimationLoop((now: number) => {
     const at = locate(race.track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     const text = news(race);
-    hud.update(race, facing < -0.3 && self.cart.speed > 1.5, text, own.urge, spirit);
+    const backwards = facing < -0.3 && self.cart.speed > 1.5;
+    hud.update(race, backwards, text, own.urge, spirit);
+    if (!paused) mama.follow(race, view.on, backwards);
+    mama.update(dt, posing, paused && race.heat.started && self.cart.lap <= race.heat.laps);
     if (race.running && !paused) followRace(race, view, text);
     menu.showRace(race, text, arriving);
     reportReady(race);

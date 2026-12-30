@@ -19,11 +19,6 @@ const MINE = {
 };
 type Event = keyof typeof MINE;
 
-/** What the man on the mike calls over the fair. He borrows the words of the others. */
-const CALLS = [...spoken, ...Object.values(lines.jomidar).flat() as Clip[], ...Object.values(lines.rahim).flat() as Clip[]].filter(([text]) => [
-  'রাস্তা ছাড়ো! রাস্তা ছাড়ো!', 'চলো! জোরে চলো!', 'গরু তো না, রকেট!', 'দৌড়া রে, দৌড়া!', 'যাও বাবা, যাও!',
-].includes(text));
-
 /** Who speaks for the others, by the slot of their cart. */
 const CAST = ['kalu', 'jomidar', 'rahim'] as const;
 
@@ -89,8 +84,6 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   let placeSince = 0;
   let pull = 0;
   let calledWay: 'left' | 'right' | '' = '';
-  /** When the man on the mike speaks next. */
-  let call = 0;
   let was: { winded: boolean; muddy: boolean; tilted: boolean; field: boolean; lap: number; jolt: number; urge: boolean; braking: boolean; done: boolean };
   const said = new Map<string, number>();
   const last = new Map<Clip[], Clip>();
@@ -148,6 +141,10 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   return {
     /** For a flying start. */
     cheer: () => say('start'),
+    /** Nobody on the road is speaking. */
+    silent: () => time > busy + 0.3,
+    /** The man on the loudspeaker is speaking: only the end of the race is worth shouting over him. */
+    wait: (seconds: number) => ([busy, weight, speaker] = [time + seconds, 8, '']),
     /** For something new to wear. */
     boast: () => say('fresh'),
     /** Call once per frame while the race goes on. `input` is what the player does with their own hands, `prize` what the last race left them with. */
@@ -169,16 +166,9 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
         said.clear();
         // Whatever was shouted about the last race is over.
         busy = 0;
-        call = time + 6;
         if (race.running && !heat.started && prize) say(prize === GARLAND ? 'garland' : 'pot');
       }
       if (at !== newPlace) [newPlace, placeSince] = [at, time];
-      // He never talks into what is said on the road.
-      if (race.track.treats && race.running && time > call && time > busy + 0.6) {
-        const [, start, seconds] = pick(CALLS);
-        sound.announce(start, seconds);
-        call = time + seconds + 4 + Math.random() * 6;
-      }
 
       if (now.done) {
         if (!was.done) say(at === 0 ? 'win' : at === order.length - 1 ? 'lose' : 'middle');
