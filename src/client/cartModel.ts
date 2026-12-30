@@ -127,7 +127,12 @@ export function createCartFactory({ models, images }: Assets) {
         action.time = i * 0.13;
         return action;
       });
-      return { group, mixer, idle, walk, trot, neck: bone(body, 'DEF-spine008') };
+      // The bones before these also carry the front legs.
+      const neck = ['DEF-spine009', 'DEF-spine010'].map((name) => {
+        const joint = bone(body, name);
+        return { joint, raised: joint.quaternion.clone() };
+      });
+      return { group, mixer, idle, walk, trot, neck };
     });
     team.add(yoke.clone(), ropes.clone());
 
@@ -183,7 +188,7 @@ export function createCartFactory({ models, images }: Assets) {
         // Faster than the recorded trot, strides get longer too, so the legs speed up less.
         const hurry = pace < TROT_PACE ? pace / TROT_PACE : 1 + (pace - TROT_PACE) * 0.13;
         const gallop = smoothstep(pace, 7.5, 10);
-        droop += ((cart.winded ? 0.3 : 0) - droop) * Math.min(1, dt * 4);
+        droop += ((cart.winded ? 0.26 : 0) - droop) * Math.min(1, dt * 4);
         beat += dt * hurry * 10;
         oxen.forEach((ox, i) => {
           ox.idle.setEffectiveWeight(standing);
@@ -191,8 +196,13 @@ export function createCartFactory({ models, images }: Assets) {
           ox.trot.setEffectiveWeight(trotting);
           ox.walk.timeScale = way * clamp(pace / WALK_PACE, 0.4, 2.2);
           ox.trot.timeScale = way * Math.max(0.6, hurry * (i ? 1.03 : 1));
+          // The mixer skips bones that did not move, so last frame's droop has to be taken off first.
+          for (const { joint, raised } of ox.neck) joint.quaternion.copy(raised);
           ox.mixer.update(dt);
-          if (droop > 0.01) ox.neck.rotateX(droop);
+          for (const { joint, raised } of ox.neck) {
+            raised.copy(joint.quaternion);
+            joint.rotateX(droop);
+          }
           // Galloping oxen rock from hind legs to front legs.
           ox.group.rotation.x = Math.sin(beat + i) * 0.07 * gallop;
           ox.group.position.y = Math.abs(Math.sin(beat + i)) * 0.07 * gallop;
