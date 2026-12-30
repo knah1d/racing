@@ -93,7 +93,7 @@ test('rivals get faster with the level, but never faster than good driving allow
     return Math.min(...['kalu', 'jomidar', 'rahim'].map((id) => seconds(race, id)));
   });
   best.slice(1).forEach((time, i) => assert.ok(time < best[i] - 2, `${best}`));
-  // With an empty road and a perfect start, the autopilot does one lap from the player's place in about 80 seconds.
+  // On an empty road and with a flying start, the best the autopilot can do in one lap from the player's place is 80.8 seconds.
   assert.ok(best.at(-1)! > 81);
 });
 
