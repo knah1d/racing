@@ -1,6 +1,6 @@
 // The authoritative race. No sockets or timers here, so tests can run it in
 // simulated time; room.ts connects it to real players.
-import { createBike, NO_INPUT, stepBike, TICK_RATE, type BikeInput, type BikeState } from '../sim/bike.ts';
+import { createCart, NO_INPUT, stepCart, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 import type { Track } from '../sim/track.ts';
 import { MAX_RIDERS, unpackInput, type Snapshot } from './protocol.ts';
 
@@ -12,10 +12,10 @@ const RETIME_TICKS = TICK_RATE / 2;
 
 interface Rider {
   slot: number;
-  bike: BikeState;
+  cart: CartState;
   /** Inputs received but not yet simulated. */
-  queue: BikeInput[];
-  held: BikeInput;
+  queue: CartInput[];
+  held: CartInput;
   /** Inputs received and dealt with. */
   received: number;
   /** Ticks simulated with a guess because the real input was late. */
@@ -43,7 +43,7 @@ export class Race {
     while (taken.has(slot)) slot++;
     this.riders.set(id, {
       slot,
-      bike: createBike(this.track, slot % MAX_RIDERS),
+      cart: createCart(this.track, slot % MAX_RIDERS),
       queue: [],
       held: { ...NO_INPUT },
       received: 0,
@@ -88,7 +88,7 @@ export class Race {
   snapshot(): Snapshot {
     return new Map([...this.riders].map(([id, r]) => [
       id,
-      { slot: r.slot, ack: r.received + r.guesses, input: { ...r.held }, bike: { ...r.bike } },
+      { slot: r.slot, ack: r.received + r.guesses, input: { ...r.held }, cart: { ...r.cart } },
     ]));
   }
 
@@ -121,19 +121,19 @@ export class Race {
     rider.lowestGuesses = Infinity;
   }
 
-  private apply(rider: Rider, input: BikeInput): void {
+  private apply(rider: Rider, input: CartInput): void {
     this.skip(rider, input);
     this.step(rider);
   }
 
   /** Notes what the rider is holding without spending a tick on it. */
-  private skip(rider: Rider, input: BikeInput): void {
+  private skip(rider: Rider, input: CartInput): void {
     rider.received++;
     rider.held = { ...input, reset: input.reset || rider.held.reset };
   }
 
   private step(rider: Rider): void {
-    stepBike(rider.bike, rider.held, this.track);
+    stepCart(rider.cart, rider.held, this.track);
     rider.held.reset = false;
   }
 }

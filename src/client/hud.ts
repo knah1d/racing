@@ -1,4 +1,4 @@
-import { TICK_RATE, type BikeInput, type BikeState } from '../sim/bike.ts';
+import { TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 import type { PredictedRider } from '../net/prediction.ts';
 import { cssPaint } from './paint.ts';
 import type { Track } from '../sim/track.ts';
@@ -30,7 +30,7 @@ export function createHud(track: Track) {
       dot.remove();
       dots.delete(id);
     }
-    for (const [id, { bike, slot }] of riders) {
+    for (const [id, { cart, slot }] of riders) {
       let dot = dots.get(id);
       if (!dot) {
         dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -42,18 +42,18 @@ export function createHud(track: Track) {
         else map.insertBefore(dot, map.querySelector('.self'));
         dots.set(id, dot);
       }
-      dot.setAttribute('cx', String(-bike.x));
-      dot.setAttribute('cy', String(-bike.z));
+      dot.setAttribute('cx', String(-cart.x));
+      dot.setAttribute('cy', String(-cart.z));
     }
   }
 
-  return (bike: BikeState, input: BikeInput, wrongWay: boolean, riders: Map<string, PredictedRider>, selfId: string) => {
+  return (cart: CartState, input: CartInput, wrongWay: boolean, riders: Map<string, PredictedRider>, selfId: string) => {
     updateMap(riders, selfId);
-    lap.textContent = bike.lap ? String(bike.lap) : '–';
-    time.textContent = formatTime(bike.lapTicks);
-    last.textContent = bike.lastLapTicks ? formatTime(bike.lastLapTicks) : '–';
-    best.textContent = bike.bestLapTicks ? formatTime(bike.bestLapTicks) : '–';
-    kmh.textContent = String(Math.round(Math.abs(bike.speed) * 3.6));
+    lap.textContent = cart.lap ? String(cart.lap) : '–';
+    time.textContent = formatTime(cart.lapTicks);
+    last.textContent = cart.lastLapTicks ? formatTime(cart.lastLapTicks) : '–';
+    best.textContent = cart.bestLapTicks ? formatTime(cart.bestLapTicks) : '–';
+    kmh.textContent = String(Math.round(Math.abs(cart.speed) * 3.6));
     notice.hidden = !wrongWay;
     notice.textContent = 'Wrong way';
     if (input.throttle) controls.classList.add('used');

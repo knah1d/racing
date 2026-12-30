@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { Prediction } from '../net/prediction.ts';
-import { NO_INPUT, TICK_RATE, TUNING, type BikeInput, type BikeState } from '../sim/bike.ts';
+import { NO_INPUT, TICK_RATE, TUNING, type CartInput, type CartState } from '../sim/cart.ts';
 import { locate, track, wrapAngle } from '../sim/track.ts';
-import { createBikeModel } from './bikeModel.ts';
+import { createCartModel } from './cartModel.ts';
 import { connect, roomCode, type Connection } from './connection.ts';
 import { createHud, createRoomPanel } from './hud.ts';
 import { listenForKeys, readInput } from './input.ts';
@@ -33,7 +33,7 @@ listenForKeys();
 
 let race: Prediction | null = null;
 let connection: Connection | null = null;
-const models = new Map<string, ReturnType<typeof createBikeModel>>();
+const models = new Map<string, ReturnType<typeof createCartModel>>();
 const start = track.samples[track.samples.length - 4];
 let cameraYaw = Math.atan2(start.tx, start.tz);
 
@@ -62,7 +62,7 @@ void join();
 // Opening another invite link in this tab only changes the hash.
 addEventListener('hashchange', () => location.reload());
 
-function updateCamera(view: BikeState, dt: number) {
+function updateCamera(view: CartState, dt: number) {
   cameraYaw += wrapAngle(view.heading - cameraYaw) * (1 - Math.exp(-7 * dt));
   const pace = Math.min(1, Math.abs(view.speed) / TUNING.topSpeed);
   const back = 4.4 + pace * 1.1;
@@ -74,8 +74,8 @@ function updateCamera(view: BikeState, dt: number) {
   camera.updateProjectionMatrix();
 }
 
-/** Adds, removes and moves bike models to match the race. */
-function drawBikes(current: Prediction, t: number, dt: number) {
+/** Adds, removes and moves cart models to match the race. */
+function drawCarts(current: Prediction, t: number, dt: number) {
   for (const [id, model] of models) {
     if (current.riders.has(id)) continue;
     world.scene.remove(model.object);
@@ -85,7 +85,7 @@ function drawBikes(current: Prediction, t: number, dt: number) {
   for (const [id, rider] of current.riders) {
     let model = models.get(id);
     if (!model) {
-      model = createBikeModel(PAINTS[rider.slot % PAINTS.length]);
+      model = createCartModel(PAINTS[rider.slot % PAINTS.length]);
       models.set(id, model);
       world.scene.add(model.object);
     }
@@ -101,7 +101,7 @@ renderer.setAnimationLoop((now: number) => {
   lastFrame = now;
   if (race?.self) {
     pending += dt;
-    const inputs: BikeInput[] = [];
+    const inputs: CartInput[] = [];
     while (pending >= STEP) {
       const input = readInput();
       race.tick(input);
@@ -113,17 +113,17 @@ renderer.setAnimationLoop((now: number) => {
 
     const { self } = race;
     const view = race.view(self, pending / STEP);
-    drawBikes(race, pending / STEP, dt);
+    drawCarts(race, pending / STEP, dt);
     world.follow(view.x, view.z);
     updateCamera(view, dt);
-    const at = locate(track, self.bike.x, self.bike.z);
-    const facing = Math.sin(self.bike.heading) * at.tx + Math.cos(self.bike.heading) * at.tz;
-    updateHud(self.bike, inputs.at(-1) ?? NO_INPUT, facing < -0.3 && self.bike.speed > 3, race.riders, race.selfId);
+    const at = locate(track, self.cart.x, self.cart.z);
+    const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
+    updateHud(self.cart, inputs.at(-1) ?? NO_INPUT, facing < -0.3 && self.cart.speed > 3, race.riders, race.selfId);
     panel.showRiders(race.riders, race.selfId);
   } else {
     // Show the starting grid while connecting.
     world.follow(start.x, start.z);
-    updateCamera({ x: start.x, z: start.z, heading: cameraYaw, speed: 0, lean: 0, offRoad: false } as BikeState, dt);
+    updateCamera({ x: start.x, z: start.z, heading: cameraYaw, speed: 0, lean: 0, offRoad: false } as CartState, dt);
   }
   renderer.render(world.scene, camera);
 });

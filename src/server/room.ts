@@ -2,7 +2,7 @@ import { Room, type Client } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
 import { MAX_RIDERS, ROOM_CODE, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
-import { TICK_RATE } from '../sim/bike.ts';
+import { TICK_RATE } from '../sim/cart.ts';
 import { track } from '../sim/track.ts';
 
 // Full-precision floats: the client replays inputs from these exact numbers.
@@ -12,11 +12,17 @@ const RiderState = schema({
   throttle: t.float32(),
   brake: t.float32(),
   steer: t.float32(),
+  urge: t.boolean(),
   x: t.float64(),
   z: t.float64(),
   heading: t.float64(),
   speed: t.float64(),
-  lean: t.float64(),
+  turn: t.float64(),
+  cartHeading: t.float64(),
+  cartSpin: t.float64(),
+  tilt: t.float64(),
+  stamina: t.float64(),
+  winded: t.boolean(),
   offRoad: t.boolean(),
   lap: t.uint16(),
   nextCheckpoint: t.uint8(),
@@ -68,11 +74,11 @@ export class RaceRoom extends Room {
     const { riders } = this.state;
     const snapshot = this.race.snapshot();
     for (const id of [...riders.keys()]) if (!snapshot.has(id)) riders.delete(id);
-    for (const [id, { slot, ack, input, bike }] of snapshot) {
+    for (const [id, { slot, ack, input, cart }] of snapshot) {
       let rider = riders.get(id);
       if (!rider) riders.set(id, (rider = new RiderState()));
-      const { throttle, brake, steer } = input;
-      Object.assign(rider, { slot, ack, throttle, brake, steer }, bike);
+      const { throttle, brake, steer, urge } = input;
+      Object.assign(rider, { slot, ack, throttle, brake, steer, urge }, cart);
     }
   }
 }

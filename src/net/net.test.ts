@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { autopilot } from '../sim/autopilot.ts';
-import { NO_INPUT, TICK_RATE, type BikeInput } from '../sim/bike.ts';
+import { NO_INPUT, TICK_RATE, type CartInput } from '../sim/cart.ts';
 import { locate, track } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 import { packInput, TICKS_PER_SNAPSHOT, unpackInput } from './protocol.ts';
@@ -41,7 +41,7 @@ function simulate({ ping, jitter }: Setup) {
     return {
       id, delay: ticks(ms / 2), extra: 0, frozen: false,
       view: new Prediction(track, id), up: new Wire<unknown>(), down: new Wire<ReturnType<Race['snapshot']>>(),
-      ride: (p: Prediction): BikeInput => (p.self ? autopilot(p.self.bike) : NO_INPUT),
+      ride: (p: Prediction): CartInput => (p.self ? autopilot(p.self.cart) : NO_INPUT),
       worst: { own: 0, others: 0 },
     };
   });
@@ -55,11 +55,11 @@ function simulate({ ping, jitter }: Setup) {
         const lag = () => c.delay + c.extra + random() * ticks(jitter);
         if (snapshot) c.down.send(snapshot, now, lag());
         for (const s of c.down.take(now)) {
-          const before = new Map([...c.view.riders].map(([id, r]) => [id, { ...r.bike }]));
+          const before = new Map([...c.view.riders].map(([id, r]) => [id, { ...r.cart }]));
           c.view.receive(s);
           for (const [id, r] of c.view.riders) {
             const was = before.get(id);
-            const error = was ? Math.hypot(r.bike.x - was.x, r.bike.z - was.z) : 0;
+            const error = was ? Math.hypot(r.cart.x - was.x, r.cart.z - was.z) : 0;
             const kind = id === c.id ? 'own' : 'others';
             c.worst[kind] = Math.max(c.worst[kind], error);
           }
@@ -76,14 +76,14 @@ function simulate({ ping, jitter }: Setup) {
   return { race, clients, run, clearWorst };
 }
 
-const along = (bike: { x: number; z: number; lap: number }) => locate(track, bike.x, bike.z).along;
-/** Metres the first bike is ahead of the second. */
+const along = (cart: { x: number; z: number; lap: number }) => locate(track, cart.x, cart.z).along;
+/** Metres the first cart is ahead of the second. */
 function gap(a: Parameters<typeof along>[0], b: Parameters<typeof along>[0]): number {
   const d = along(a) - along(b);
   return d - Math.round(d / track.length) * track.length;
 }
 
-test('on a steady connection your own bike is never corrected', () => {
+test('on a steady connection your own cart is never corrected', () => {
   for (const ping of [0, 50, 150, 300]) {
     const sim = simulate({ ping: [ping, ping], jitter: 0 });
     sim.run(4);
@@ -102,7 +102,7 @@ test('a jittery 150 ms connection still rides a clean lap with small corrections
     t.diagnostic(`worst correction: own ${c.worst.own.toFixed(2)}m, other rider ${c.worst.others.toFixed(2)}m`);
     assert.ok(c.worst.own < 2.5);
     assert.ok(c.worst.others < 4);
-    assert.ok(sim.race.riders.get(c.id)!.bike.lap >= 2);
+    assert.ok(sim.race.riders.get(c.id)!.cart.lap >= 1);
   }
 });
 
@@ -117,8 +117,8 @@ test('riders on different connections see the same gap as the server', (t) => {
   const truth: number[] = [];
   const seen: number[][] = [[], []];
   sim.run(20, () => {
-    truth.push(gap(sim.race.riders.get('r0')!.bike, sim.race.riders.get('r1')!.bike));
-    sim.clients.forEach((c, i) => seen[i].push(gap(c.view.riders.get('r0')!.bike, c.view.riders.get('r1')!.bike)));
+    truth.push(gap(sim.race.riders.get('r0')!.cart, sim.race.riders.get('r1')!.cart));
+    sim.clients.forEach((c, i) => seen[i].push(gap(c.view.riders.get('r0')!.cart, c.view.riders.get('r1')!.cart)));
   });
   const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
   t.diagnostic(`average gap: server ${mean(truth).toFixed(2)}m, seen ${seen.map((s) => mean(s).toFixed(2) + 'm').join(' and ')}`);
@@ -152,16 +152,16 @@ test('a rider who stops sending coasts to a halt, then can ride again', () => {
   sim.run(6);
   sim.clients[0].frozen = true;
   sim.run(40);
-  assert.equal(sim.race.riders.get('r0')!.bike.speed, 0);
+  assert.equal(sim.race.riders.get('r0')!.cart.speed, 0);
   sim.clients[0].frozen = false;
   sim.run(5);
   sim.clearWorst();
   sim.run(10);
-  assert.ok(sim.race.riders.get('r0')!.bike.speed > 10);
+  assert.ok(sim.race.riders.get('r0')!.cart.speed > 4);
   assert.ok(sim.clients[0].worst.own < 2.5);
 });
 
-test('sending inputs faster than real time does not make a bike faster', () => {
+test('sending inputs faster than real time does not make a cart faster', () => {
   const go = packInput({ ...NO_INPUT, throttle: 1 });
   const ride = (inputsPerTick: number) => {
     const race = new Race(track);
@@ -170,7 +170,7 @@ test('sending inputs faster than real time does not make a bike faster', () => {
       race.receive('a', Array(inputsPerTick).fill(go));
       race.tick();
     }
-    return race.riders.get('a')!.bike;
+    return race.riders.get('a')!.cart;
   };
   assert.deepEqual(ride(3), ride(1));
 });
@@ -186,18 +186,18 @@ test('a reset is not lost when its input arrives late', () => {
   for (let i = 0; i < 5; i++) race.tick();
   race.receive('a', [packInput({ ...NO_INPUT, reset: true })]);
   race.tick();
-  assert.ok(race.riders.get('a')!.bike.speed < 1);
+  assert.ok(race.riders.get('a')!.cart.speed < 1);
 });
 
 test('malformed input is made harmless', () => {
-  assert.deepEqual(unpackInput([NaN, 99, -99, 'x']), { throttle: 0, brake: 1, steer: -1, reset: false });
+  assert.deepEqual(unpackInput([NaN, 99, -99, 'x']), { throttle: 0, brake: 1, steer: -1, urge: false, reset: false });
   assert.deepEqual(unpackInput('junk'), NO_INPUT);
   const race = new Race(track);
   race.join('a');
   for (const junk of [null, 5, 'x', {}, [null], [[{}, [], 'a']]]) race.receive('a', junk);
   race.receive('nobody', [[1, 0, 0, 0]]);
   for (let i = 0; i < 60; i++) race.tick();
-  assert.ok(Number.isFinite(race.riders.get('a')!.bike.x));
+  assert.ok(Number.isFinite(race.riders.get('a')!.cart.x));
 });
 
 test('riders appear and disappear with the server state', () => {

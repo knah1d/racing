@@ -1,23 +1,30 @@
-// Test rider: lets the tests cover realistic laps without a person at the keys.
-import { TUNING, type BikeInput, type BikeState } from './bike.ts';
+// Test driver: lets the tests cover realistic laps without a person at the keys.
+import { TUNING, type CartInput, type CartState } from './cart.ts';
 import { locate, track, wrapAngle } from './track.ts';
 
-/** Follows the centre line, braking for upcoming corners. */
-export function autopilot(bike: BikeState): BikeInput {
+type Pacing = 'smart' | 'always' | 'never';
+
+/** Follows the centre line. `pacing` is how it spends the oxen's breath. */
+export function autopilot(cart: CartState, pacing: Pacing = 'smart'): CartInput {
   const { samples, spacing } = track;
-  const here = Math.floor(locate(track, bike.x, bike.z).along / spacing);
+  const here = Math.floor(locate(track, cart.x, cart.z).along / spacing);
   const ahead = (m: number) => samples[(here + Math.round(m / spacing)) % samples.length];
-  const target = ahead(8 + bike.speed * 0.45);
-  const error = wrapAngle(Math.atan2(target.x - bike.x, target.z - bike.z) - bike.heading);
-  let allowed = TUNING.topSpeed;
-  for (let m = 0; m < 90; m += spacing) {
-    const corner = Math.sqrt((TUNING.grip * 0.75) / Math.max(Math.abs(ahead(m).curvature), 1e-4));
-    allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * TUNING.braking * 0.6 * m));
+  const target = ahead(4 + cart.speed * 0.5);
+  const error = wrapAngle(Math.atan2(target.x - cart.x, target.z - cart.z) - cart.heading);
+
+  let allowed = Infinity;
+  for (let m = 0; m < 30; m += spacing) {
+    const corner = Math.sqrt((TUNING.tiltStart * 0.9) / Math.max(Math.abs(ahead(m).curvature), 1e-4));
+    allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * TUNING.slowing * m));
   }
+  // Gallop in long bursts, and stop just before the oxen run out of breath.
+  const fresh = cart.stamina > (cart.speed > TUNING.trotSpeed + 0.5 ? 0.06 : 0.5);
+  const urge = pacing === 'always' || (pacing === 'smart' && fresh && cart.speed < allowed);
   return {
-    throttle: bike.speed < allowed ? 1 : 0,
-    brake: bike.speed > allowed + 1 ? 1 : 0,
-    steer: Math.max(-1, Math.min(1, -error * 4)),
+    throttle: 1,
+    brake: pacing === 'smart' && cart.speed > allowed + 1.5 ? 1 : 0,
+    steer: Math.max(-1, Math.min(1, -error * 3)),
+    urge,
     reset: false,
   };
 }

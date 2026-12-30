@@ -1,4 +1,4 @@
-// Pure bike simulation, advanced in fixed ticks. Client and server must run the
+// Pure ox cart simulation, advanced in fixed ticks. Client and server must run the
 // same code, so keep rendering, wall-clock time and randomness out of here.
 import { locate, wrapAngle, type Track } from './track.ts';
 
@@ -8,44 +8,78 @@ const CHECKPOINTS = 8;
 
 /** Handling knobs. Units are metres and seconds. */
 export const TUNING = {
-  topSpeed: 64,
-  acceleration: 17,
-  braking: 32,
-  reverseSpeed: 5,
-  coastDrag: 3,
-  /** Speed lost while fully leaned over at top speed. */
-  leanDrag: 7,
-  /** Sideways grip: higher means tighter corners at speed. */
-  grip: 25,
-  maxTurnRate: 1.9,
-  tightestRadius: 4,
-  leanRate: 3.4,
-  leanReturnRate: 5.5,
-  grassSpeed: 17,
-  grassDrag: 1.6,
-};
+  trotSpeed: 7,
+  gallopSpeed: 12,
+  /** Top speed while the oxen are out of breath. */
+  windedSpeed: 4.5,
+  reverseSpeed: 1.2,
+  pull: 4,
+  slowing: 2.2,
+  braking: 8,
+  /** Share of normal speed kept when off the road. */
+  fieldPace: 0.6,
 
-export interface BikeInput {
+  /** Seconds of galloping in a full breath. */
+  gallopTime: 7,
+  /** Seconds to get a full breath back at a trot, and at a stop. */
+  recoverTime: 16,
+  restTime: 8,
+  /** Once out of breath, the oxen refuse to gallop until they have this much back. */
+  secondWind: 0.3,
+
+  tightestRadius: 5,
+  maxTurnRate: 1,
+  /** Sideways grip of the hooves: higher means tighter corners at a gallop. */
+  hoofGrip: 11,
+  steerRate: 2.6,
+  steerReturnRate: 4,
+
+  /** From the yoke to the axle. */
+  poleLength: 3.6,
+  /** How firmly the cart follows the oxen. Lower swings wider. */
+  cartGripSlow: 7,
+  cartGripGallop: 2.5,
+  /** Sideways pull at which a wheel starts to lift, and at which it is fully up. */
+  tiltStart: 7.5,
+  tiltFull: 12.5,
+  /** Speed lost per second with a wheel fully up. */
+  tiltDrag: 5,
+};
+const MAX_FOLD = 1.2;
+
+export interface CartInput {
   /** 0..1 */
   throttle: number;
   /** 0..1 */
   brake: number;
   /** -1 (left) .. 1 (right) */
   steer: number;
-  /** Put the bike back on the centre line this tick. */
+  /** Urge the oxen into a gallop. */
+  urge: boolean;
+  /** Put the cart back on the centre line this tick. */
   reset: boolean;
 }
 
-export const NO_INPUT: Readonly<BikeInput> = { throttle: 0, brake: 0, steer: 0, reset: false };
+export const NO_INPUT: Readonly<CartInput> = { throttle: 0, brake: 0, steer: 0, urge: false, reset: false };
 
-export interface BikeState {
+export interface CartState {
+  /** Position of the yoke, at the oxen's shoulders. */
   x: number;
   z: number;
-  /** Radians; 0 faces +z and increasing turns left. */
+  /** Where the oxen face. Radians; 0 faces +z and increasing turns left. */
   heading: number;
   speed: number;
-  /** -1 (full left) .. 1 (full right) */
-  lean: number;
+  /** How hard the oxen are turning: -1 (full left) .. 1 (full right) */
+  turn: number;
+  /** Where the cart behind them faces. */
+  cartHeading: number;
+  /** How fast the cart is swinging, in radians per second. */
+  cartSpin: number;
+  /** -1 .. 1: positive lifts the left wheel, negative the right. */
+  tilt: number;
+  /** 0 (exhausted) .. 1 (fresh) */
+  stamina: number;
+  winded: boolean;
   offRoad: boolean;
   /** 0 until the start line is first crossed. */
   lap: number;
@@ -55,18 +89,24 @@ export interface BikeState {
   bestLapTicks: number;
 }
 
-/** Places a bike on the starting grid; slot 0 is the front row. */
-export function createBike(track: Track, slot = 0): BikeState {
+/** Places a cart on the starting grid; slot 0 is the front row. */
+export function createCart(track: Track, slot = 0): CartState {
   // Start just behind the line, so crossing it begins lap 1.
-  const row = Math.floor(slot / 2);
-  const start = track.samples[track.samples.length - 4 - row * 2];
+  const behind = 4 + Math.floor(slot / 2) * 8;
+  const start = track.samples[track.samples.length - Math.round(behind / track.spacing)];
   const right = slot % 2 ? -2 : 2;
+  const heading = Math.atan2(start.tx, start.tz);
   return {
     x: start.x - start.tz * right,
     z: start.z + start.tx * right,
-    heading: Math.atan2(start.tx, start.tz),
+    heading,
     speed: 0,
-    lean: 0,
+    turn: 0,
+    cartHeading: heading,
+    cartSpin: 0,
+    tilt: 0,
+    stamina: 1,
+    winded: false,
     offRoad: false,
     lap: 0,
     nextCheckpoint: 0,
@@ -76,72 +116,133 @@ export function createBike(track: Track, slot = 0): BikeState {
   };
 }
 
-/** Puts a stuck bike back on the centre line, stationary and facing forwards. */
-function resetToTrack(bike: BikeState, track: Track): void {
-  const at = locate(track, bike.x, bike.z);
-  bike.x = at.x;
-  bike.z = at.z;
-  bike.heading = Math.atan2(at.tx, at.tz);
-  bike.speed = 0;
-  bike.lean = 0;
+/** Where the middle of the axle is, on the ground. */
+export function axlePosition(cart: CartState): { x: number; z: number } {
+  return {
+    x: cart.x - Math.sin(cart.cartHeading) * TUNING.poleLength,
+    z: cart.z - Math.cos(cart.cartHeading) * TUNING.poleLength,
+  };
 }
 
-export function stepBike(bike: BikeState, input: BikeInput, track: Track): void {
+/** Puts a stuck cart back on the centre line, stationary and facing forwards. */
+function resetToTrack(cart: CartState, track: Track): void {
+  const at = locate(track, cart.x, cart.z);
+  cart.x = at.x;
+  cart.z = at.z;
+  cart.heading = cart.cartHeading = Math.atan2(at.tx, at.tz);
+  cart.speed = cart.turn = cart.cartSpin = cart.tilt = 0;
+}
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+const approach = (from: number, to: number, step: number) => from + clamp(to - from, -step, step);
+
+export function stepCart(cart: CartState, input: CartInput, track: Track): void {
+  if (input.reset) resetToTrack(cart, track);
+  pullCart(cart, input);
+  steerOxen(cart, input);
+  cart.x += Math.sin(cart.heading) * cart.speed * DT;
+  cart.z += Math.cos(cart.heading) * cart.speed * DT;
+  trailCart(cart);
+  stayInsideFence(cart, track);
+  countLaps(cart, track);
+}
+
+/** Speed and breath. */
+function pullCart(cart: CartState, input: CartInput): void {
   const T = TUNING;
-  if (input.reset) resetToTrack(bike, track);
+  const braking = input.brake > 0;
+  const galloping = input.urge && !cart.winded && !braking;
+  let pace = cart.winded ? T.windedSpeed : galloping ? T.gallopSpeed : T.trotSpeed;
+  if (cart.offRoad) pace *= T.fieldPace;
 
-  const leanChange = input.steer - bike.lean;
-  const returning = input.steer * bike.lean < 0 || Math.abs(input.steer) < Math.abs(bike.lean);
-  const leanStep = (returning ? T.leanReturnRate : T.leanRate) * DT;
-  bike.lean += Math.min(leanStep, Math.max(-leanStep, leanChange));
-
-  let v = bike.speed;
-  if (input.brake > 0) {
-    v = v > 0 ? Math.max(0, v - T.braking * input.brake * DT) : Math.max(-T.reverseSpeed, v - 6 * input.brake * DT);
-  } else if (input.throttle > 0) {
-    v += T.acceleration * input.throttle * (1 - (Math.max(0, v) / T.topSpeed) ** 2) * DT;
+  let v = cart.speed;
+  if (braking) {
+    v = v > 0 ? Math.max(0, v - T.braking * input.brake * DT) : approach(v, -T.reverseSpeed, 1.5 * DT);
   } else {
-    v -= Math.sign(v) * Math.min(Math.abs(v), T.coastDrag * DT);
+    const target = input.urge ? pace : pace * input.throttle;
+    const slowing = cart.offRoad ? T.slowing * 2 : T.slowing;
+    // Getting a heavy cart moving is quick; the last bit of speed takes longer.
+    const pulling = T.pull * (1 - (0.5 * Math.max(0, v)) / T.gallopSpeed);
+    v = approach(v, target, (target > v ? pulling : slowing) * DT);
   }
-  if (v > 0) v = Math.max(0, v - T.leanDrag * bike.lean ** 2 * (v / T.topSpeed) * DT);
-  if (bike.offRoad && v > T.grassSpeed) v -= (v - T.grassSpeed) * T.grassDrag * DT;
+  if (v > 0) v = Math.max(0, v - T.tiltDrag * Math.abs(cart.tilt) * DT);
+  cart.speed = v;
 
-  const pace = Math.abs(v);
-  const turnRate = Math.min(pace / T.tightestRadius, T.maxTurnRate, T.grip / Math.max(pace, 1));
-  bike.heading = wrapAngle(bike.heading - bike.lean * turnRate * Math.sign(v) * DT);
+  const breath = galloping ? -1 / T.gallopTime : 1 / (Math.abs(v) > 1 ? T.recoverTime : T.restTime);
+  cart.stamina = clamp(cart.stamina + breath * DT, 0, 1);
+  if (cart.stamina === 0) cart.winded = true;
+  else if (cart.stamina >= T.secondWind) cart.winded = false;
+}
 
-  bike.x += Math.sin(bike.heading) * v * DT;
-  bike.z += Math.cos(bike.heading) * v * DT;
+function steerOxen(cart: CartState, input: CartInput): void {
+  const T = TUNING;
+  const easing = input.steer * cart.turn < 0 || Math.abs(input.steer) < Math.abs(cart.turn);
+  cart.turn = approach(cart.turn, input.steer, (easing ? T.steerReturnRate : T.steerRate) * DT);
+  const pace = Math.abs(cart.speed);
+  const turnRate = Math.min(pace / T.tightestRadius, T.maxTurnRate, T.hoofGrip / Math.max(pace, 1));
+  cart.heading = wrapAngle(cart.heading - cart.turn * turnRate * Math.sign(cart.speed) * DT);
+}
 
-  const at = locate(track, bike.x, bike.z);
+/** The cart follows its pole, but has weight: it is late into a turn and swings on after it. */
+function trailCart(cart: CartState): void {
+  const T = TUNING;
+  const v = cart.speed;
+  const fold = wrapAngle(cart.heading - cart.cartHeading);
+  const pulled = (v / T.poleLength) * Math.sin(fold);
+  const haste = Math.min(1, Math.abs(v) / T.gallopSpeed);
+  const grip = T.cartGripSlow + (T.cartGripGallop - T.cartGripSlow) * haste;
+  cart.cartSpin += (pulled - cart.cartSpin) * grip * DT;
+  const next = wrapAngle(cart.cartHeading + cart.cartSpin * DT);
+  cart.cartHeading = wrapAngle(cart.heading - clamp(wrapAngle(cart.heading - next), -MAX_FOLD, MAX_FOLD));
+
+  const sideways = v * cart.cartSpin;
+  const lift = clamp((Math.abs(sideways) - T.tiltStart) / (T.tiltFull - T.tiltStart), 0, 1);
+  cart.tilt += (Math.sign(sideways) * lift - cart.tilt) * 5 * DT;
+}
+
+function stayInsideFence(cart: CartState, track: Track): void {
+  const at = locate(track, cart.x, cart.z);
   if (at.distance > track.wallDistance) {
-    const outX = (bike.x - at.x) / at.distance;
-    const outZ = (bike.z - at.z) / at.distance;
-    bike.x = at.x + outX * track.wallDistance;
-    bike.z = at.z + outZ * track.wallDistance;
-    // Scrape along the barrier: lose speed by impact angle and swing parallel to it.
-    const intoWall = (Math.sin(bike.heading) * outX + Math.cos(bike.heading) * outZ) * Math.sign(v);
-    if (intoWall > 0) {
-      const forwards = Math.sin(bike.heading) * at.tx + Math.cos(bike.heading) * at.tz >= 0 ? 1 : -1;
+    const outX = (cart.x - at.x) / at.distance;
+    const outZ = (cart.z - at.z) / at.distance;
+    cart.x = at.x + outX * track.wallDistance;
+    cart.z = at.z + outZ * track.wallDistance;
+    // The oxen shy away: they lose speed by impact angle and turn along the fence.
+    const into = (Math.sin(cart.heading) * outX + Math.cos(cart.heading) * outZ) * Math.sign(cart.speed);
+    if (into > 0) {
+      const forwards = Math.sin(cart.heading) * at.tx + Math.cos(cart.heading) * at.tz >= 0 ? 1 : -1;
       const parallel = Math.atan2(at.tx * forwards, at.tz * forwards);
-      bike.heading = wrapAngle(bike.heading + wrapAngle(parallel - bike.heading) * 8 * DT);
-      v -= v * intoWall * 7 * DT;
+      cart.heading = wrapAngle(cart.heading + wrapAngle(parallel - cart.heading) * 5 * DT);
+      cart.speed -= cart.speed * into * 4 * DT;
     }
   }
-  bike.speed = v;
-  bike.offRoad = at.distance > track.halfWidth + 1;
+  cart.offRoad = at.distance > track.halfWidth + 0.5;
 
-  // Checkpoints must be reached in order, so laps cannot be cut or farmed.
-  if (bike.lap > 0) bike.lapTicks++;
-  if (Math.floor((at.along / track.length) * CHECKPOINTS) === bike.nextCheckpoint) {
-    if (bike.nextCheckpoint === 0) {
-      if (bike.lap > 0) {
-        bike.lastLapTicks = bike.lapTicks;
-        if (!bike.bestLapTicks || bike.lapTicks < bike.bestLapTicks) bike.bestLapTicks = bike.lapTicks;
-      }
-      bike.lap++;
-      bike.lapTicks = 0;
-    }
-    bike.nextCheckpoint = (bike.nextCheckpoint + 1) % CHECKPOINTS;
+  // The cart can also swing into the fence; that turns it on its pole.
+  const axle = axlePosition(cart);
+  const behind = locate(track, axle.x, axle.z);
+  if (behind.distance > track.wallDistance) {
+    const inside = track.wallDistance / behind.distance;
+    const x = behind.x + (axle.x - behind.x) * inside;
+    const z = behind.z + (axle.z - behind.z) * inside;
+    cart.cartHeading = Math.atan2(cart.x - x, cart.z - z);
+    cart.cartSpin = 0;
+    cart.speed -= cart.speed * DT;
   }
+}
+
+/** Checkpoints must be reached in order, so laps cannot be cut or farmed. */
+function countLaps(cart: CartState, track: Track): void {
+  if (cart.lap > 0) cart.lapTicks++;
+  const { along } = locate(track, cart.x, cart.z);
+  if (Math.floor((along / track.length) * CHECKPOINTS) !== cart.nextCheckpoint) return;
+  if (cart.nextCheckpoint === 0) {
+    if (cart.lap > 0) {
+      cart.lastLapTicks = cart.lapTicks;
+      if (!cart.bestLapTicks || cart.lapTicks < cart.bestLapTicks) cart.bestLapTicks = cart.lapTicks;
+    }
+    cart.lap++;
+    cart.lapTicks = 0;
+  }
+  cart.nextCheckpoint = (cart.nextCheckpoint + 1) % CHECKPOINTS;
 }

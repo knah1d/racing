@@ -1,6 +1,6 @@
-// The client's view of the race. Your own bike reacts at once, and every bike is
+// The client's view of the race. Your own cart reacts at once, and every cart is
 // shown at the same moment in time, so gaps look the same on every screen.
-import { createBike, stepBike, type BikeInput, type BikeState } from '../sim/bike.ts';
+import { createCart, NO_INPUT, stepCart, type CartInput, type CartState } from '../sim/cart.ts';
 import { wrapAngle, type Track } from '../sim/track.ts';
 import type { Snapshot } from './protocol.ts';
 
@@ -12,26 +12,27 @@ const SMOOTHING = 9;
 const MAX_LEAD = 30;
 const MAX_PENDING = 300;
 
-const SMOOTHED = ['x', 'z', 'heading', 'lean'] as const;
+const SMOOTHED = ['x', 'z', 'heading', 'cartHeading', 'tilt'] as const;
+const ANGLES = new Set<string>(['heading', 'cartHeading']);
 type Offset = Record<(typeof SMOOTHED)[number], number>;
 
 export interface PredictedRider {
   slot: number;
-  bike: BikeState;
-  previous: BikeState;
-  input: BikeInput;
+  cart: CartState;
+  previous: CartState;
+  input: CartInput;
   /** What is still left to smooth away after a correction. */
   offset: Offset;
 }
 
-const noOffset = (): Offset => ({ x: 0, z: 0, heading: 0, lean: 0 });
+const noOffset = (): Offset => ({ x: 0, z: 0, heading: 0, cartHeading: 0, tilt: 0 });
 
 export class Prediction {
   readonly riders = new Map<string, PredictedRider>();
   readonly selfId: string;
   private readonly track: Track;
   /** Own inputs the server has not accounted for yet. */
-  private pending: BikeInput[] = [];
+  private pending: CartInput[] = [];
   private sent = 0;
 
   constructor(track: Track, selfId: string) {
@@ -42,8 +43,8 @@ export class Prediction {
   /** Practice on your own, with no server. */
   static solo(track: Track): Prediction {
     const solo = new Prediction(track, 'solo');
-    const bike = createBike(track);
-    solo.add('solo', 0, bike, { throttle: 0, brake: 0, steer: 0, reset: false });
+    const cart = createCart(track);
+    solo.add('solo', 0, cart, { ...NO_INPUT });
     return solo;
   }
 
@@ -52,13 +53,13 @@ export class Prediction {
   }
 
   /** Advances one tick. Send the same input to the server. */
-  tick(input: BikeInput): void {
+  tick(input: CartInput): void {
     this.sent++;
     this.pending.push(input);
     if (this.pending.length > MAX_PENDING) this.pending.shift();
     for (const [id, rider] of this.riders) {
-      rider.previous = { ...rider.bike };
-      stepBike(rider.bike, id === this.selfId ? input : rider.input, this.track);
+      rider.previous = { ...rider.cart };
+      stepCart(rider.cart, id === this.selfId ? input : rider.input, this.track);
     }
   }
 
@@ -70,10 +71,10 @@ export class Prediction {
     this.pending = unacknowledged ? this.pending.slice(-unacknowledged) : [];
     const lead = Math.min(this.pending.length, MAX_LEAD);
 
-    for (const [id, { slot, input, bike }] of snapshot) {
-      const now = { ...bike };
-      if (id === this.selfId) for (const p of this.pending) stepBike(now, p, this.track);
-      else for (let i = 0; i < lead; i++) stepBike(now, input, this.track);
+    for (const [id, { slot, input, cart }] of snapshot) {
+      const now = { ...cart };
+      if (id === this.selfId) for (const p of this.pending) stepCart(now, p, this.track);
+      else for (let i = 0; i < lead; i++) stepCart(now, input, this.track);
 
       const rider = this.riders.get(id);
       if (!rider) {
@@ -82,19 +83,19 @@ export class Prediction {
       }
       rider.slot = slot;
       rider.input = input;
-      const jump = Math.hypot(now.x - rider.bike.x, now.z - rider.bike.z) > SNAP_DISTANCE;
+      const jump = Math.hypot(now.x - rider.cart.x, now.z - rider.cart.z) > SNAP_DISTANCE;
       if (jump) {
         rider.previous = { ...now };
         rider.offset = noOffset();
       } else {
-        // Move the simulation to the truth, but keep drawing the bike where it was.
+        // Move the simulation to the truth, but keep drawing the cart where it was.
         for (const key of SMOOTHED) {
-          const change = key === 'heading' ? wrapAngle(now[key] - rider.bike[key]) : now[key] - rider.bike[key];
+          const change = ANGLES.has(key) ? wrapAngle(now[key] - rider.cart[key]) : now[key] - rider.cart[key];
           rider.previous[key] += change;
           rider.offset[key] -= change;
         }
       }
-      rider.bike = now;
+      rider.cart = now;
     }
   }
 
@@ -105,19 +106,22 @@ export class Prediction {
   }
 
   /** The state to draw, `t` (0..1) of the way from the previous tick to the current one. */
-  view({ previous: a, bike: b, offset }: PredictedRider, t: number): BikeState {
+  view({ previous: a, cart: b, offset }: PredictedRider, t: number): CartState {
     const mix = (p: number, q: number) => p + (q - p) * t;
+    const mixAngle = (p: number, q: number) => p + wrapAngle(q - p) * t;
     return {
       ...b,
       x: mix(a.x, b.x) + offset.x,
       z: mix(a.z, b.z) + offset.z,
-      heading: a.heading + wrapAngle(b.heading - a.heading) * t + offset.heading,
+      heading: mixAngle(a.heading, b.heading) + offset.heading,
+      cartHeading: mixAngle(a.cartHeading, b.cartHeading) + offset.cartHeading,
       speed: mix(a.speed, b.speed),
-      lean: mix(a.lean, b.lean) + offset.lean,
+      turn: mix(a.turn, b.turn),
+      tilt: mix(a.tilt, b.tilt) + offset.tilt,
     };
   }
 
-  private add(id: string, slot: number, bike: BikeState, input: BikeInput): void {
-    this.riders.set(id, { slot, bike, previous: { ...bike }, input, offset: noOffset() });
+  private add(id: string, slot: number, cart: CartState, input: CartInput): void {
+    this.riders.set(id, { slot, cart, previous: { ...cart }, input, offset: noOffset() });
   }
 }

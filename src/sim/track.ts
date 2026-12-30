@@ -16,9 +16,9 @@ export interface Track {
   /** Distance between neighbouring samples, in metres. */
   spacing: number;
   length: number;
-  /** Centre line to the edge of the asphalt. */
+  /** Centre line to the edge of the road. */
   halfWidth: number;
-  /** Centre line to the barrier. */
+  /** Centre line to the fence. */
   wallDistance: number;
 }
 
@@ -36,7 +36,7 @@ export interface TrackPosition {
 
 type Point = readonly [x: number, z: number];
 
-const SCALE = 1.25;
+const SCALE = 0.56;
 const CONTROL_POINTS: Point[] = [
   [0, -80], [0, 20], [0, 120], [35, 200], [110, 225], [165, 170], [150, 95],
   [190, 35], [265, 40], [315, -20], [290, -100], [215, -130], [160, -190],
@@ -131,4 +131,4 @@ export function locate(track: Track, x: number, z: number): TrackPosition {
   };
 }
 
-export const track = buildTrack(CONTROL_POINTS, 7, 15, 3);
+export const track = buildTrack(CONTROL_POINTS, 4.5, 8.5, 1.5);

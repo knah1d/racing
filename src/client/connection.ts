@@ -1,10 +1,10 @@
 import { Client } from '@colyseus/sdk';
 import { packInput, ROOM_CODE, ROOM_NAME, SERVER_PORT, type RiderSnapshot, type Snapshot } from '../net/protocol.ts';
-import type { BikeInput, BikeState } from '../sim/bike.ts';
+import type { CartInput, CartState } from '../sim/cart.ts';
 
 export interface Connection {
   id: string;
-  send(inputs: BikeInput[]): void;
+  send(inputs: CartInput[]): void;
 }
 
 /** The room code lives in the URL hash, so the page address is the invite link. */
@@ -31,7 +31,7 @@ function delayLine(): (deliver: () => void) => void {
   };
 }
 
-type FlatRider = BikeState & BikeInput & Pick<RiderSnapshot, 'slot' | 'ack'>;
+type FlatRider = CartState & CartInput & Pick<RiderSnapshot, 'slot' | 'ack'>;
 
 function readSnapshot(state: { riders: Map<string, FlatRider> }): Snapshot {
   const snapshot: Snapshot = new Map();
@@ -39,9 +39,11 @@ function readSnapshot(state: { riders: Map<string, FlatRider> }): Snapshot {
     snapshot.set(id, {
       slot: r.slot,
       ack: r.ack,
-      input: { throttle: r.throttle, brake: r.brake, steer: r.steer, reset: false },
-      bike: {
-        x: r.x, z: r.z, heading: r.heading, speed: r.speed, lean: r.lean, offRoad: r.offRoad,
+      input: { throttle: r.throttle, brake: r.brake, steer: r.steer, urge: r.urge, reset: false },
+      cart: {
+        x: r.x, z: r.z, heading: r.heading, speed: r.speed, turn: r.turn,
+        cartHeading: r.cartHeading, cartSpin: r.cartSpin, tilt: r.tilt,
+        stamina: r.stamina, winded: r.winded, offRoad: r.offRoad,
         lap: r.lap, nextCheckpoint: r.nextCheckpoint,
         lapTicks: r.lapTicks, lastLapTicks: r.lastLapTicks, bestLapTicks: r.bestLapTicks,
       },
