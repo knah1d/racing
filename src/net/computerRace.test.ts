@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { autopilot } from '../sim/autopilot.ts';
+import { NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { LAPS, progress } from '../sim/heat.ts';
+import { TOP_LEVEL } from '../sim/rivals.ts';
+import { track } from '../sim/track.ts';
+import { ComputerRace, nextLevel } from './computerRace.ts';
+
+/** The same luck every time, so the tests always see the same races. */
+function luck(seed: number): () => number {
+  let s = seed;
+  return () => (s = (s * 1664525 + 1013904223) % 2 ** 32) / 2 ** 32;
+}
+
+const GO: CartInput = { ...NO_INPUT, throttle: 1, urge: true };
+
+function run(level: number, drive: (cart: CartState) => CartInput, each?: (race: ComputerRace) => void) {
+  const race = new ComputerRace(track, level, luck(level));
+  while (race.heat.finished.size < race.riders.size) {
+    race.tick(drive(race.self!.cart));
+    each?.(race);
+    assert.ok(race.heat.clock < 300 * TICK_RATE, 'somebody never finished');
+  }
+  return race;
+}
+
+const seconds = (race: ComputerRace, id: string) => race.heat.finished.get(id)! / TICK_RATE;
+
+test('nobody moves before the start signal, however hard they urge', () => {
+  const race = new ComputerRace(track, 1, luck(1));
+  const grid = JSON.stringify([...race.riders.values()].map(({ cart }) => cart));
+  const counts = new Set<number>();
+  while (!race.heat.started) {
+    counts.add(race.heat.count);
+    race.tick(GO);
+    assert.equal(JSON.stringify([...race.riders.values()].map(({ cart }) => cart)), grid);
+  }
+  assert.deepEqual([...counts], [4, 3, 2, 1]);
+  for (let i = 0; i < TICK_RATE; i++) race.tick(GO);
+  for (const { cart } of race.riders.values()) assert.ok(cart.speed > 2);
+});
+
+test('the player starts behind everybody else', () => {
+  assert.equal(new ComputerRace(track, 1).heat.order().at(-1), 'you');
+});
+
+test('rivals finish both laps on the road, without driving through each other', () => {
+  for (const level of [1, TOP_LEVEL]) {
+    let overlap = 0;
+    const race = run(level, (cart) => autopilot(cart), ({ riders, selfId, heat }) => {
+      const rivals = [...riders].filter(([id]) => id !== selfId).map(([, { cart }]) => cart);
+      rivals.forEach((cart, i) => {
+        assert.ok(!cart.offRoad, `off the road on level ${level}`);
+        for (const other of rivals.slice(i + 1)) if (Math.hypot(cart.x - other.x, cart.z - other.z) < 2) overlap++;
+      });
+      assert.equal(new Set(heat.order()).size, riders.size);
+    });
+    assert.ok(overlap < TICK_RATE, `overlapped for ${overlap} ticks on level ${level}`);
+    for (const { cart } of race.riders.values()) assert.ok(cart.lap > LAPS);
+  }
+});
+
+test('pacing the oxen wins the first race; only trotting does not', () => {
+  assert.equal(run(1, (cart) => autopilot(cart, 'smart')).heat.order()[0], 'you');
+  assert.notEqual(run(1, (cart) => autopilot(cart, 'never')).heat.order()[0], 'you');
+});
+
+test('rivals get faster with the level, but never faster than good driving allows', (t) => {
+  const best = [1, 4, 7, TOP_LEVEL].map((level) => {
+    const race = run(level, (cart) => autopilot(cart, 'smart'));
+    t.diagnostic(`level ${level}: ${race.heat.order().map((id) => `${id} ${seconds(race, id).toFixed(1)}s`).join(', ')}`);
+    return Math.min(...['kalu', 'jomidar', 'rahim'].map((id) => seconds(race, id)));
+  });
+  best.slice(1).forEach((time, i) => assert.ok(time < best[i] - 2, `${best}`));
+  assert.ok(best.at(-1)! > 160);
+});
+
+test('the player cannot slow the rivals down by waiting: their pace does not depend on the player', () => {
+  const [waiting, racing] = [run(3, (cart) => ({ ...autopilot(cart, 'never'), throttle: 0.75 })), run(3, (cart) => autopilot(cart, 'never'))];
+  assert.ok(Math.abs(seconds(waiting, 'jomidar') - seconds(racing, 'jomidar')) < 1.5);
+});
+
+test('places follow the distance driven, and then the order of finishing', () => {
+  const race = run(2, (cart) => autopilot(cart), ({ heat, riders }) => {
+    const order = heat.order();
+    const racing = order.filter((id) => !heat.finished.has(id)).map((id) => progress(track, riders.get(id)!.cart));
+    assert.deepEqual(racing, [...racing].sort((a, b) => b - a));
+    assert.deepEqual(order.slice(0, heat.finished.size), [...heat.finished.keys()]);
+  });
+  const [first, second] = race.heat.order();
+  assert.equal(race.heat.gap(first, second), race.heat.finished.get(second)! - race.heat.finished.get(first)!);
+});
+
+test('the gap on the road is the time until the cart behind reaches the same spot', () => {
+  const race = new ComputerRace(track, 1, luck(1));
+  assert.equal(race.heat.gap('kalu', 'you'), null);
+  while (race.heat.clock < 20 * TICK_RATE) race.tick(NO_INPUT);
+  assert.equal(race.heat.gap('kalu', 'you'), null, 'the player never left the grid');
+  const gap = race.heat.gap('kalu', 'rahim')! / TICK_RATE;
+  assert.ok(gap > 0.5 && gap < 15, `${gap}`);
+});
+
+test('winning raises the level, coming last lowers it, within limits', () => {
+  assert.deepEqual([1, 2, 3, 4].map((place) => nextLevel(5, place, 4)), [6, 5, 5, 4]);
+  assert.equal(nextLevel(TOP_LEVEL, 1, 4), TOP_LEVEL);
+  assert.equal(nextLevel(1, 4, 4), 1);
+});

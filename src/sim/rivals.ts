@@ -50,7 +50,7 @@ export class Rival {
   /** `random` gives every race a slightly different form of the day. */
   constructor(character: Character, level: number, random: () => number) {
     this.character = character;
-    const skill = (level - 1) / (TOP_LEVEL - 1) + character.talent + (random() - 0.5) * 0.12;
+    const skill = (level - 1) / (TOP_LEVEL - 1) + character.talent + (random() - 0.5) * 0.2;
     this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * clamp(skill, 0, 1);
   }
 

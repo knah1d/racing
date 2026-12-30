@@ -30,7 +30,7 @@ const noOffset = (): Offset => ({ x: 0, z: 0, heading: 0, cartHeading: 0, tilt: 
 export class Prediction {
   readonly riders = new Map<string, PredictedRider>();
   readonly selfId: string;
-  private readonly track: Track;
+  protected readonly track: Track;
   /** Own inputs the server has not accounted for yet. */
   private pending: CartInput[] = [];
   private sent = 0;
@@ -121,7 +121,7 @@ export class Prediction {
     };
   }
 
-  private add(id: string, slot: number, cart: CartState, input: CartInput): void {
+  protected add(id: string, slot: number, cart: CartState, input: CartInput): void {
     this.riders.set(id, { slot, cart, previous: { ...cart }, input, offset: noOffset() });
   }
 }
