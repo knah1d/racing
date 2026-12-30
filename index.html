@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Racing</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/client/style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="hud">
+      <dl id="times">
+        <dt>Lap</dt><dd id="lap">–</dd>
+        <dt>Time</dt><dd id="time">0:00.00</dd>
+        <dt>Last</dt><dd id="last">–</dd>
+        <dt>Best</dt><dd id="best">–</dd>
+      </dl>
+      <svg id="map" aria-hidden="true"></svg>
+      <p id="speed"><span id="kmh">0</span> km/h</p>
+      <p id="notice" hidden></p>
+      <section id="room">
+        <p id="status">Connecting…</p>
+        <ul id="riders"></ul>
+        <button id="invite" type="button" hidden>Copy invite link</button>
+      </section>
+      <p id="controls">
+        <kbd>W</kbd> throttle <kbd>S</kbd> brake <kbd>A</kbd><kbd>D</kbd> lean <kbd>R</kbd> back to track
+        <span>Arrow keys work too. Brake before the corner, then lean.</span>
+      </p>
+    </div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

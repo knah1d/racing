@@ -1,0 +1,134 @@
+// Pure track geometry: no rendering imports, so the game server can share it.
+// World axes match Three.js: y is up, the track lies on the x/z plane.
+
+export interface TrackSample {
+  x: number;
+  z: number;
+  /** Unit direction of travel. */
+  tx: number;
+  tz: number;
+  /** Signed curvature in 1/m. Positive bends left, negative bends right. */
+  curvature: number;
+}
+
+export interface Track {
+  samples: TrackSample[];
+  /** Distance between neighbouring samples, in metres. */
+  spacing: number;
+  length: number;
+  /** Centre line to the edge of the asphalt. */
+  halfWidth: number;
+  /** Centre line to the barrier. */
+  wallDistance: number;
+}
+
+export interface TrackPosition {
+  /** Closest point on the centre line. */
+  x: number;
+  z: number;
+  tx: number;
+  tz: number;
+  /** Distance travelled along the lap, 0..length. */
+  along: number;
+  /** Distance from the centre line. */
+  distance: number;
+}
+
+type Point = readonly [x: number, z: number];
+
+const SCALE = 1.25;
+const CONTROL_POINTS: Point[] = [
+  [0, -80], [0, 20], [0, 120], [35, 200], [110, 225], [165, 170], [150, 95],
+  [190, 35], [265, 40], [315, -20], [290, -100], [215, -130], [160, -190],
+  [80, -215], [15, -165],
+];
+
+function catmullRom(a: number, b: number, c: number, d: number, t: number): number {
+  return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+}
+
+function buildTrack(control: Point[], halfWidth: number, wallDistance: number, targetSpacing: number): Track {
+  const at = (i: number) => control[(i + control.length) % control.length];
+  const dense: Point[] = [];
+  const STEPS = 200;
+  for (let i = 0; i < control.length; i++) {
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let s = 0; s < STEPS; s++) {
+      const t = s / STEPS;
+      dense.push([
+        catmullRom(a[0], b[0], c[0], d[0], t) * SCALE,
+        catmullRom(a[1], b[1], c[1], d[1], t) * SCALE,
+      ]);
+    }
+  }
+
+  // Resample evenly by arc length.
+  const cumulative = [0];
+  for (let i = 0; i < dense.length; i++) {
+    const [p, q] = [dense[i], dense[(i + 1) % dense.length]];
+    cumulative.push(cumulative[i] + Math.hypot(q[0] - p[0], q[1] - p[1]));
+  }
+  const length = cumulative[dense.length];
+  const count = Math.round(length / targetSpacing);
+  const spacing = length / count;
+  const points: Point[] = [];
+  let seg = 0;
+  for (let i = 0; i < count; i++) {
+    const s = i * spacing;
+    while (cumulative[seg + 1] < s) seg++;
+    const t = (s - cumulative[seg]) / (cumulative[seg + 1] - cumulative[seg]);
+    const [p, q] = [dense[seg], dense[(seg + 1) % dense.length]];
+    points.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+  }
+
+  const samples = points.map(([x, z], i): TrackSample => {
+    const prev = points[(i - 1 + count) % count];
+    const next = points[(i + 1) % count];
+    const dx = next[0] - prev[0];
+    const dz = next[1] - prev[1];
+    const len = Math.hypot(dx, dz);
+    const turn = wrapAngle(Math.atan2(next[0] - x, next[1] - z) - Math.atan2(x - prev[0], z - prev[1]));
+    return { x, z, tx: dx / len, tz: dz / len, curvature: turn / spacing };
+  });
+  return { samples, spacing, length, halfWidth, wallDistance };
+}
+
+export function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+export function locate(track: Track, x: number, z: number): TrackPosition {
+  const { samples, spacing } = track;
+  const n = samples.length;
+  let best = Infinity;
+  let index = 0;
+  let along = 0;
+  for (let i = 0; i < n; i++) {
+    const p = samples[i];
+    const q = samples[(i + 1) % n];
+    const ex = q.x - p.x;
+    const ez = q.z - p.z;
+    const t = Math.min(1, Math.max(0, ((x - p.x) * ex + (z - p.z) * ez) / (ex * ex + ez * ez)));
+    const d = (p.x + ex * t - x) ** 2 + (p.z + ez * t - z) ** 2;
+    if (d < best) {
+      best = d;
+      index = i;
+      along = t;
+    }
+  }
+  const p = samples[index];
+  const q = samples[(index + 1) % n];
+  const tx = p.tx + (q.tx - p.tx) * along;
+  const tz = p.tz + (q.tz - p.tz) * along;
+  const len = Math.hypot(tx, tz);
+  return {
+    x: p.x + (q.x - p.x) * along,
+    z: p.z + (q.z - p.z) * along,
+    tx: tx / len,
+    tz: tz / len,
+    along: ((index + along) * spacing) % track.length,
+    distance: Math.sqrt(best),
+  };
+}
+
+export const track = buildTrack(CONTROL_POINTS, 7, 15, 3);
