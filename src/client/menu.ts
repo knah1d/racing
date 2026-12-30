@@ -162,7 +162,9 @@ export function createMenu(toast: (text: string) => void, on: {
     setStatus(text: string, connected: boolean) {
       status.textContent = text;
       invite.hidden = !connected;
+      const waited = play.disabled;
       play.disabled = mode === 'friends' && !connected;
+      if (waited && connected && document.activeElement !== name) play.focus();
       if (started) toast(text);
     },
     setRecord(text: string) {

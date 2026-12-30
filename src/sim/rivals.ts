@@ -1,9 +1,9 @@
 // The computer's drivers. They get the same oxen, cart and breath as the player, and
 // drive the whole race at the level they started it: no catching up, no waiting.
-import { autopilot } from './autopilot.ts';
+import { autopilot, place } from './autopilot.ts';
 import type { CartInput, CartState } from './cart.ts';
 import { LAPS } from './heat.ts';
-import { locate, track } from './track.ts';
+import { track } from './track.ts';
 
 export const TOP_LEVEL = 10;
 
@@ -35,12 +35,6 @@ const EDGE = track.halfWidth - 1;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-/** Metres right of the middle of the road, and along the lap. */
-function place(cart: CartState) {
-  const at = locate(track, cart.x, cart.z);
-  return { side: (cart.z - at.z) * at.tx - (cart.x - at.x) * at.tz, along: at.along };
-}
-
 export class Rival {
   private readonly character: Character;
   private readonly effort: number;
@@ -54,14 +48,13 @@ export class Rival {
     this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * clamp(skill, 0, 1);
   }
 
-  /** After the finish they only `stroll`. */
-  drive(cart: CartState, others: Iterable<CartState>, stroll: boolean): CartInput {
+  drive(cart: CartState, others: Iterable<CartState>): CartInput {
     // Even the hasty ones have learnt by the last lap.
     const { from, until } = cart.lap < LAPS ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
-    this.galloping = !stroll && !cart.winded && cart.stamina > (this.galloping ? until : from);
+    this.galloping = !cart.winded && cart.stamina > (this.galloping ? until : from);
     return autopilot(cart, 'smart', {
       side: this.steerClear(cart, others),
-      effort: stroll ? 0.6 : this.effort,
+      effort: this.effort,
       gallop: this.galloping,
     });
   }

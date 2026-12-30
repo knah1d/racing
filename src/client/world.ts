@@ -460,7 +460,9 @@ export function createWorld(track: Track, assets: Assets) {
     /** Where sounds come from. */
     places: people.places,
     setShadows(on: boolean) {
-      sun.castShadow = on;
+      // Not castShadow: that rebuilds every shader, which freezes a slow phone for seconds.
+      sun.shadow.autoUpdate = on;
+      sun.shadow.intensity = on ? 1 : 0;
     },
     /** Keeps the shadow area, sky and nearby plants around the player. */
     follow(x: number, z: number, yaw: number, dt: number) {

@@ -1,6 +1,6 @@
 // The rules of one race: the countdown, who is ahead and by how much, and who has finished.
 // It knows nothing about who drives, so the computer race and the game server can share it.
-import { autopilot } from './autopilot.ts';
+import { autopilot, place } from './autopilot.ts';
 import { stepCart, TICK_RATE, type CartInput, type CartState } from './cart.ts';
 import { locate, type Track } from './track.ts';
 
@@ -23,7 +23,9 @@ export function progress(track: Track, { x, z, lap, nextCheckpoint }: CartState)
 /** Moves a cart by one tick of the race: held until the start signal, and walking on by itself past the finish. */
 export function raceStep(cart: CartState, input: CartInput, clock: number, track: Track): void {
   if (clock < 0) return;
-  stepCart(cart, cart.lap > LAPS ? autopilot(cart, 'never', { side: 0, effort: 0.6 }) : input, track);
+  // Each keeps to their own side of the road, so nobody walks through anybody.
+  const home = () => autopilot(cart, 'never', { side: Math.min(3, Math.max(-3, place(cart).side)), effort: 0.6 });
+  stepCart(cart, cart.lap > LAPS ? home() : input, track);
 }
 
 export class Heat {

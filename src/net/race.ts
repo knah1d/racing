@@ -141,7 +141,7 @@ export class Race {
     for (const rider of this.riders.values()) {
       if (rider.standIn) {
         const others = [...this.riders.values()].filter((r) => r !== rider).map((r) => r.cart);
-        rider.held = rider.standIn.drive(rider.cart, others, false);
+        rider.held = rider.standIn.drive(rider.cart, others);
         this.step(rider);
         continue;
       }

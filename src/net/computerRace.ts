@@ -1,7 +1,6 @@
 // A race against the computer. It runs on the player's own phone and needs no server.
-import { autopilot } from '../sim/autopilot.ts';
-import { createCart, NO_INPUT, stepCart, type CartInput } from '../sim/cart.ts';
-import { Heat } from '../sim/heat.ts';
+import { createCart, NO_INPUT, type CartInput } from '../sim/cart.ts';
+import { Heat, raceStep } from '../sim/heat.ts';
 import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
 import type { Track } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
@@ -31,21 +30,16 @@ export class ComputerRace extends Prediction {
   }
 
   override tick(input: CartInput): void {
-    const { finished, started } = this.heat;
+    const { clock, started } = this.heat;
     const carts = [...this.riders.values()].map(({ cart }) => cart);
     // Everyone decides before anyone moves, so nobody reacts to the future.
-    if (started) {
-      for (const [id, rider] of this.riders) {
-        const rival = this.rivals.get(id);
-        const others = carts.filter((cart) => cart !== rider.cart);
-        if (rival) rider.input = rival.drive(rider.cart, others, finished.has(id));
-        // Past the finish the oxen walk on by themselves.
-        else rider.input = finished.has(id) ? autopilot(rider.cart, 'never', { side: 0, effort: 0.6 }) : input;
-      }
+    for (const [id, rider] of this.riders) {
+      const others = carts.filter((cart) => cart !== rider.cart);
+      if (started) rider.input = this.rivals.get(id)?.drive(rider.cart, others) ?? input;
     }
     for (const rider of this.riders.values()) {
       rider.previous = { ...rider.cart };
-      if (started) stepCart(rider.cart, rider.input, this.track);
+      raceStep(rider.cart, rider.input, clock, this.track);
     }
     this.heat.tick(this.riders);
   }

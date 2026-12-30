@@ -14,6 +14,12 @@ export interface Style {
   gallop?: boolean;
 }
 
+/** Metres right of the middle of the road, and along the lap. */
+export function place(cart: CartState) {
+  const at = locate(track, cart.x, cart.z);
+  return { side: (cart.z - at.z) * at.tx - (cart.x - at.x) * at.tz, along: at.along };
+}
+
 /** `pacing` is how it spends the oxen's breath. */
 export function autopilot(cart: CartState, pacing: Pacing = 'smart', style: Style = { side: 0, effort: 1 }): CartInput {
   const { samples, spacing } = track;
