@@ -63,7 +63,10 @@ const menu = createMenu(hud.toast, {
 });
 const closet = createCloset({
   worn: (look) => connection?.setLook(look),
-  bought: () => sound.applaud(),
+  bought: () => {
+    sound.applaud();
+    voices.boast();
+  },
 });
 const results = createResults({ again, menu: menu.open, choose: closet.choose, send });
 const coach = createCoach();
@@ -393,6 +396,10 @@ function feelKnock(id: string, view: CartState, mine: boolean) {
 /** What somebody has chosen to wear. Your own changes show at once. */
 const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? closet.look() : (latest?.riders.get(id)?.look ?? 0));
 
+/** Flowers, a pot or nothing. */
+const prizeOf = (current: Prediction, id: string) =>
+  prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0);
+
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
 function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
   const views = new Map<string, CartState>();
@@ -412,7 +419,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
       models.set(id, model);
       world.scene.add(model.object);
     }
-    model.dress(lookOf(current, id), prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0));
+    model.dress(lookOf(current, id), prizeOf(current, id));
     const view = current.view(rider, t);
     // The oxen stand while a race is paused, instead of running on the spot.
     if (paused) view.speed = view.turn = 0;
@@ -496,7 +503,7 @@ renderer.setAnimationLoop((now: number) => {
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
     sound.update(views, race.selfId, yaw, menu.isOpen(), dt, (id) => itemOf(lookOf(race, id), 'bells'));
-    if (!paused) voices.update(race, views, own, dt);
+    if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
     if (posing) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
     world.follow(view.x, view.z, yaw, dt);

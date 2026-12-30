@@ -196,6 +196,11 @@ const ENGLISH: Record<string, string> = {
   'হলুদ গামছা': 'Yellow gamcha',
   'ডোরাকাটা গামছা': 'Striped gamcha',
   'ফুলতোলা গামছা': 'Flowered gamcha',
+  'মালা গলায়, আইজ আমিই রাজা!': 'Flowers round my neck: today I’m king!',
+  'হাঁড়ি মাথায় দিয়াও জিতমু!': 'I’ll win even with a pot on my head!',
+  'দেখছো, আমার গাড়ির রূপ!': 'Look how fine my cart is!',
+  'ওই হাঁড়ি-মাথা! রাস্তা দেখো?': 'Hey, pot on legs! Can you see the road?',
+  'মাথায় হাঁড়ি! কী তামাশা!': 'A pot on the head! What a sight!',
 };
 
 export type Language = 'bn' | 'en';

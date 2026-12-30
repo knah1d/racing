@@ -1,5 +1,6 @@
 // What the drivers shout, and when. Every line is heard and also shown, since many play without sound.
 import * as THREE from 'three';
+import { GARLAND, POT } from '../net/attire.ts';
 import type { Prediction } from '../net/prediction.ts';
 import type { CartInput, CartState } from '../sim/cart.ts';
 import { el } from './input.ts';
@@ -15,9 +16,11 @@ const CAST = ['kalu', 'jomidar', 'rahim'] as const;
 
 /** Which events may cut off which: the higher number wins. And how long before the same kind comes again, in seconds. */
 const MANNERS: Record<Event, readonly [weight: number, rest: number]> = {
+  fresh: [10, 0],
   win: [9, 0], lose: [9, 0], middle: [9, 0],
   last: [6, 0],
   start: [6, 0],
+  garland: [6, 0], pot: [6, 0],
   bump: [5, 5], bumped: [5, 5],
   tired: [5, 6], mud: [5, 7], tilt: [5, 9],
   left: [4, 7], right: [4, 7], stop: [4, 6],
@@ -98,13 +101,16 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   }
 
   /** Others only speak into silence. */
-  function answer(race: Prediction, id: string, event: 'haat' | 'pass' | 'passed' | 'bumped', carts: ReadonlyMap<string, CartState>): void {
+  function answer(race: Prediction, id: string, event: 'haat' | 'pass' | 'passed' | 'bumped' | 'pot', carts: ReadonlyMap<string, CartState>): void {
     const rider = race.riders.get(id);
     const [cart, own] = [carts.get(id), carts.get(race.selfId)];
     if (!rider || !cart || !own || time < busy + 0.25) return;
     if (time - (said.get(`${id} ${event}`) ?? -Infinity) < 11 || Math.hypot(cart.x - own.x, cart.z - own.z) > EARSHOT) return;
+    // Uncle Rahim is too kind to laugh at a pot.
+    const clips = (lines[CAST[rider.slot % CAST.length]] as Partial<Record<typeof event, unknown>>)[event] as Clip[] | undefined;
+    if (!clips) return;
     said.set(`${id} ${event}`, time);
-    const [text, start, seconds] = pick(lines[CAST[rider.slot % CAST.length]][event] as Clip[]);
+    const [text, start, seconds] = pick(clips);
     sound.speak(start, seconds, cart);
     theirs.say(text, Math.max(1.3, seconds + 0.2), Math.random() < 0.5);
     [busy, weight, speaker] = [time + seconds, 1, id];
@@ -126,8 +132,10 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   return {
     /** For a flying start. */
     cheer: () => say('start'),
-    /** Call once per frame while the race goes on. `input` is what the player does with their own hands. */
-    update(race: Prediction, carts: ReadonlyMap<string, CartState>, input: CartInput, dt: number) {
+    /** For something new to wear. */
+    boast: () => say('fresh'),
+    /** Call once per frame while the race goes on. `input` is what the player does with their own hands, `prize` what the last race left them with. */
+    update(race: Prediction, carts: ReadonlyMap<string, CartState>, input: CartInput, prize: number, dt: number) {
       const { heat, self, selfId } = race;
       if (!self) return;
       const { cart } = self;
@@ -142,6 +150,9 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
         round = heat;
         [was, place, newPlace, calledWay] = [now, at, at, ''];
         said.clear();
+        // Whatever was shouted about the last race is over.
+        busy = 0;
+        if (race.running && !heat.started && prize) say(prize === GARLAND ? 'garland' : 'pot');
       }
       if (at !== newPlace) [newPlace, placeSince] = [at, time];
 
@@ -173,6 +184,10 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
             if (way !== calledWay) said.delete(way);
             if (say(way, way === 'left')) calledWay = way;
           }
+        }
+        // Whoever sees the pot has to say something about it, once.
+        if (prize === POT && heat.clock > 180) {
+          for (const id of race.riders.keys()) if (id !== selfId && !said.has(`${id} pot`) && Math.random() < dt * 0.3) answer(race, id, 'pot', carts);
         }
         if (now.urge && !was.urge && !cart.winded) say('haat');
         for (const [id, rider] of race.riders) if (id !== selfId && rider.input.urge && !rider.cart.winded && Math.random() < dt * 0.12) answer(race, id, 'haat', carts);
