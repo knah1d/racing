@@ -37,18 +37,23 @@ function createBubble(id: string) {
   const bubble = el(id);
   const at = new THREE.Vector3();
   let left = 0;
+  /** How far it may go to either side without leaving the screen, in pixels. */
+  let [from, to] = [0, 0];
   return {
     say(text: string, seconds: number, toLeft: boolean) {
       bubble.textContent = t(text);
       bubble.classList.toggle('to-left', toLeft);
       left = seconds;
+      bubble.hidden = false;
+      const room = bubble.offsetWidth + 34;
+      [from, to] = toLeft ? [room, innerWidth] : [0, innerWidth - room];
     },
     hush: () => (left = 0),
     follow(head: ((out: THREE.Vector3) => THREE.Vector3) | undefined, camera: THREE.Camera, dt: number) {
       left -= dt;
       const seen = left > 0 && head && head(at).project(camera).z < 1 && Math.abs(at.x) < 0.95 && Math.abs(at.y) < 1;
       bubble.hidden = !seen;
-      if (seen) bubble.style.translate = `${(at.x + 1) * 50}vw ${(1 - at.y) * 50}vh`;
+      if (seen) bubble.style.translate = `${Math.min(to, Math.max(from, ((at.x + 1) / 2) * innerWidth))}px ${((1 - at.y) / 2) * innerHeight}px`;
     },
   };
 }

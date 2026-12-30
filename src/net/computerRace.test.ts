@@ -46,7 +46,7 @@ test('the player starts behind everybody else', () => {
 });
 
 test('rivals finish on the road, without driving through each other', () => {
-  for (const level of [1, TOP_LEVEL]) {
+  for (const level of [1, 4, 7, TOP_LEVEL]) {
     let overlap = 0;
     const race = run(level, (cart) => autopilot(cart), ({ riders, selfId, heat }) => {
       const rivals = [...riders].filter(([id]) => id !== selfId).map(([, { cart }]) => cart);
@@ -91,7 +91,8 @@ test('rivals get faster with the level, but never faster than good driving allow
     return Math.min(...['kalu', 'jomidar', 'rahim'].map((id) => seconds(race, id)));
   });
   best.slice(1).forEach((time, i) => assert.ok(time < best[i] - 2, `${best}`));
-  assert.ok(best.at(-1)! > 160);
+  // The best the autopilot can do in one lap from the player's place on the grid is 80.9 seconds.
+  assert.ok(best.at(-1)! > 81);
 });
 
 test('the player cannot slow the rivals down by waiting: their pace does not depend on the player', () => {
