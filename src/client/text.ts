@@ -1,0 +1,113 @@
+// The game speaks Bangla. English is a switch away, for friends who cannot read it.
+
+/** Bangla text, as written in the code, to English. */
+const ENGLISH: Record<string, string> = {
+  'গরুর গাড়ি দৌড়': 'Ox Cart Race',
+  'কম্পিউটারের সাথে': 'Race the computer',
+  'বন্ধুর সাথে': 'Race friends',
+  '২, ৩ বা ৪ জন': '2, 3 or 4 of you',
+  'লেভেল {n}': 'Level {n}',
+  'আসছে {n}%': 'Loading {n}%',
+  'আমি তৈরি': 'I’m ready',
+  'চালিয়ে যাও': 'Keep going',
+  'নতুন দৌড়': 'New race',
+  'রাস্তায় ফেরো': 'Back to the road',
+  'বাড়ি': 'Home',
+  'বন্ধুদের ডাকো': 'Invite friends',
+  'লিংক কপি হয়েছে': 'Link copied',
+  'জন': 'carts',
+  'তোমার নাম': 'Your name',
+  'শব্দ আছে': 'Sound on',
+  'শব্দ নেই': 'Sound off',
+  'লাগাম': 'Reins',
+  'তীর': 'Arrows',
+  'সাহায্য আছে': 'Steering help on',
+  'সাহায্য নেই': 'Steering help off',
+  'কৃতজ্ঞতা': 'Credits',
+  'থামো': 'Stop',
+  'হাট!': 'Hut!',
+  'ছাড়ো!': 'Let go!',
+  'ক্লান্ত': 'Tired',
+  'পাক': 'Lap',
+  'পাক {n}': 'Lap {n}',
+  'শেষ পাক!': 'Last lap!',
+  'সেরা পাক {time}': 'Best lap {time}',
+  'উল্টা দিকে যাচ্ছো!': 'Wrong way!',
+  'সামনে {name} {gap}': '{name} ahead {gap}',
+  'পেছনে {name} {gap}': '{name} behind {gap}',
+  'তুমি': 'You',
+  'রহিম চাচা': 'Uncle Rahim',
+  'কালু': 'Kalu',
+  'জমিদার': 'The Jomidar',
+  'লাল গাড়ি': 'Red cart',
+  'নীল গাড়ি': 'Blue cart',
+  'হলুদ গাড়ি': 'Yellow cart',
+  'সবুজ গাড়ি': 'Green cart',
+  '{name} এসেছে': '{name} is here',
+  '{name} চলে গেছে': '{name} left',
+  'কম্পিউটার চালাচ্ছে': 'computer driving',
+  'দৌড় চলছে': 'The race is on',
+  'ঘরে ঢুকছে…': 'Joining the room…',
+  'লাইন কেটে গেছে। আবার ঢুকছে…': 'Connection lost. Joining again…',
+  'এই ঘর ভরা। জায়গা হলেই ঢুকবে।': 'This room is full. You’ll join when there is space.',
+  'সার্ভার পাওয়া যাচ্ছে না। আবার চেষ্টা চলছে…': 'Can’t reach the server. Trying again…',
+  'গেমটা আসেনি। ইন্টারনেট দেখে আবার খোলো।': 'The game did not load. Check your internet and open it again.',
+  'বন্ধুদের ডাকো!': 'Invite your friends!',
+  'আয়, গরুর গাড়ি দৌড়াই!': 'Come race ox carts with me!',
+  'এই লিংকটা পাঠাও:': 'Send this link:',
+  'বাকিরা এখনো দৌড়াচ্ছে': 'The others are still racing',
+  'আর {n} সেকেন্ড!': '{n} seconds left!',
+  'আরও {n} জন বাকি': 'Waiting for {n} more',
+  '{n} সেকেন্ডে শুরু': 'Starting in {n} seconds',
+  'সবাই তৈরি হলেই শুরু': 'Starts when everyone is ready',
+  'জিতেছো!': 'You won!',
+  '{place} হয়েছো': 'You came {place}',
+  '{name} {gap} সেকেন্ড পেছনে': '{name} was {gap} seconds behind',
+  'আর {gap} সেকেন্ড হলেই {name}কে ধরতে!': '{gap} seconds more and you had caught {name}!',
+  'বাঁকের আগে গরুর দম বাঁচাও, সোজা রাস্তায় হাট!': 'Save their breath before corners, gallop on the straights!',
+  'আসছে…': 'coming…',
+  'শেষ হয়নি': 'not finished',
+  'আবার!': 'Again!',
+  'মেনু': 'Menu',
+  'পরের দৌড় আরও কঠিন': 'the next race is harder',
+  'পরের দৌড় একটু সহজ': 'the next race is a little easier',
+  'সবচেয়ে কঠিন': 'the hardest',
+  'ফোনটা কাত করো': 'Turn your phone sideways',
+  'না ঘুরলে ফোনের রোটেশন লক বন্ধ করো।': 'If nothing happens, switch off rotation lock.',
+  'সোজা রেখেই খেলবো': 'Play upright anyway',
+  'লাগাম ডানে-বামে টেনে গাড়ি ঘোরাও': 'Pull the reins left and right to steer',
+  'তীর চেপে গাড়ি ঘোরাও': 'Hold an arrow to steer',
+  'A আর D চেপে গাড়ি ঘোরাও, W চাপলে চলবে': 'W to go, A and D to steer',
+  'চেপে ধরো, গরু ছুটবে!': 'Hold it, and they gallop!',
+  'এবার ছাড়ো, গরু দম নিক': 'Now let go, let them breathe',
+  'বাঁকে আস্তে, নইলে গাড়ি উল্টাবে!': 'Slow down in corners, or the cart tips!',
+};
+
+export type Language = 'bn' | 'en';
+export const language: Language = localStorage.getItem('language') === 'en' ? 'en' : 'bn';
+
+/** The page starts over in the other language; an invite link in the address stays. */
+export function switchLanguage(): void {
+  localStorage.setItem('language', language === 'bn' ? 'en' : 'bn');
+  location.reload();
+}
+
+/** Writes numbers with the digits of the language. */
+export const digits = (text: string | number) =>
+  language === 'en' ? String(text) : String(text).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+
+/** The text in the player's language, with `{gaps}` filled in. Names people chose come out as they are. */
+export function t(bangla: string, fill: Record<string, string | number> = {}): string {
+  const text = language === 'en' ? (ENGLISH[bangla] ?? bangla) : bangla;
+  return text.replace(/\{(\w+)\}/g, (gap, key: string) => (key in fill ? digits(fill[key]) : gap));
+}
+
+/** Translates what is written in the page itself. */
+export function translatePage(): void {
+  document.documentElement.lang = language;
+  document.title = t(document.title);
+  for (const el of document.querySelectorAll<HTMLElement>('[data-t]')) el.textContent = t(el.textContent!.trim());
+  for (const el of document.querySelectorAll<HTMLInputElement>('input[placeholder]')) {
+    el.placeholder = el.ariaLabel = t(el.placeholder);
+  }
+}

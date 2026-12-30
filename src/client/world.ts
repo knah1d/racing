@@ -3,6 +3,7 @@ import { locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { card, leafy, scatter, stir, type CardLook, type Spot } from './scenery.ts';
 import { bar, model } from './shapes.ts';
+import { t } from './text.ts';
 import { addPeople, inYard, type Yard } from './village.ts';
 
 /** The colour of the sky image at the horizon. */
@@ -210,16 +211,25 @@ function addStart(scene: THREE.Scene, track: Track): void {
     bar([k * side, 4.5, 0], [0, 4.5, 0], 0.05, 0x9a7236),
   ])));
   const banner = canvasTexture(1024, 128, (c) => {
-    c.fillStyle = '#c8322b';
+    c.fillStyle = '#c4201c';
     c.fillRect(0, 0, 1024, 128);
-    c.fillStyle = '#ffd45c';
-    c.fillRect(0, 0, 1024, 9);
-    c.fillRect(0, 119, 1024, 9);
-    c.fillStyle = '#fff4dc';
-    c.font = '700 74px "Noto Sans Bengali", "Nirmala UI", "Bangla Sangam MN", sans-serif';
+    for (const y of [0, 112]) {
+      c.fillStyle = '#ffc61a';
+      c.fillRect(0, y, 1024, 16);
+      for (let x = 8; x < 1024; x += 16) {
+        c.fillStyle = x % 32 === 8 ? '#e5187a' : '#fff3d6';
+        c.beginPath();
+        c.ellipse(x, y + 8, 5, 6.5, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.font = '700 82px Atma, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText('গরুর গাড়ি দৌড়', 512, 68);
+    c.fillStyle = '#1b1230';
+    c.fillText(t('গরুর গাড়ি দৌড়'), 516, 73);
+    c.fillStyle = '#ffc61a';
+    c.fillText(t('গরুর গাড়ি দৌড়'), 512, 68);
   });
   for (const turn of [0, Math.PI]) {
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.2), new THREE.MeshStandardMaterial({ map: banner, roughness: 1 }));

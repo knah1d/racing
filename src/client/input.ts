@@ -10,12 +10,24 @@ const GAME_KEYS = new Set([
 ]);
 
 const down = new Set<string>();
-const thumbs = { steer: 0, gallop: false, stop: false };
+const thumbs = { steer: 0, gallop: false, stop: false, left: false, right: false };
+/** Ticks an arrow has been held. */
+let arrowTicks = 0;
 let resetPressed = false;
 let active = false;
 let touch = matchMedia('(pointer: coarse)').matches;
 
-const el = (id: string) => document.getElementById(id)!;
+export const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+let arrows = localStorage.getItem('steering') === 'arrows';
+export const usingArrows = () => arrows;
+
+/** Thumbs steer with the reins, or with two arrows. */
+export function setArrows(on: boolean): void {
+  arrows = on;
+  localStorage.setItem('steering', on ? 'arrows' : 'reins');
+  document.documentElement.classList.toggle('reins', !on);
+}
 
 export const usingTouch = () => touch;
 
@@ -39,12 +51,13 @@ let letGoOfSteering = () => {};
 
 function releaseAll(): void {
   down.clear();
-  thumbs.gallop = thumbs.stop = false;
+  thumbs.gallop = thumbs.stop = thumbs.left = thumbs.right = false;
   letGoOfSteering();
 }
 
 export function listenForInput(): void {
   setTouch(touch);
+  setArrows(arrows);
   // Follow whichever the player used last; some laptops have both.
   addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' && !touch) setTouch(true);
@@ -67,6 +80,8 @@ export function listenForInput(): void {
 
   holdButton(el('gallop'), (on) => (thumbs.gallop = on));
   holdButton(el('stop'), (on) => (thumbs.stop = on));
+  holdButton(el('left'), (on) => (thumbs.left = on));
+  holdButton(el('right'), (on) => (thumbs.right = on));
   listenForSteering();
 }
 
@@ -86,16 +101,27 @@ function holdButton(button: HTMLElement, set: (on: boolean) => void): void {
 
 /** Steering starts wherever the left thumb lands, so there is nothing to aim for. */
 function listenForSteering(): void {
-  const [zone, base, knob] = ['steer', 'steer-base', 'steer-knob'].map(el);
+  const [zone, reins, grip] = ['steer', 'reins', 'grip'].map((id) => el(id));
+  const ropes = [...el('ropes').children];
   let finger: number | null = null;
   let origin = 0;
 
-  const show = (offset: number) => (knob.style.transform = `translateX(${offset}px)`);
+  const show = (offset: number) => {
+    grip.setAttribute('transform', `translate(${110 + offset} 148) rotate(${offset * 0.25})`);
+    // Pulling one way tightens that rein and lets the other hang.
+    ropes.forEach((rope, i) => {
+      const side = i < 2 ? -1 : 1;
+      const [x, end] = [110 + side * 76, 110 + offset + side * 30];
+      const slack = Math.max(0, -side * offset) * 0.9 + 3;
+      rope.setAttribute('d', `M${x} 24Q${(x + end) / 2 + side * slack * 0.5} ${86 + slack} ${end} ${148 + side * offset * 0.12}`);
+    });
+  };
+  show(0);
   letGoOfSteering = () => {
     finger = null;
     thumbs.steer = 0;
-    base.classList.remove('held');
-    base.style.translate = '';
+    reins.classList.remove('held');
+    reins.style.translate = '';
     show(0);
   };
 
@@ -104,9 +130,10 @@ function listenForSteering(): void {
     finger = e.pointerId;
     origin = e.clientX;
     zone.setPointerCapture(e.pointerId);
-    const rest = base.getBoundingClientRect();
-    base.style.translate = `${e.clientX - rest.left - rest.width / 2}px ${e.clientY - rest.top - rest.height / 2}px`;
-    base.classList.add('held');
+    // The grip comes to the thumb.
+    const rest = grip.getBoundingClientRect();
+    reins.style.translate = `${e.clientX - rest.left - rest.width / 2}px ${e.clientY - rest.top - rest.height / 2}px`;
+    reins.classList.add('held');
     e.preventDefault();
   });
   zone.addEventListener('pointermove', (e) => {
@@ -126,6 +153,13 @@ function listenForSteering(): void {
 
 const held = (...codes: string[]) => (codes.some((c) => down.has(c)) ? 1 : 0);
 
+/** Arrows start gently, for small corrections, and pull harder the longer they are held. */
+function arrowSteer(): number {
+  const way = Number(thumbs.right) - Number(thumbs.left);
+  arrowTicks = way ? arrowTicks + 1 : 0;
+  return way * Math.min(1, 0.4 + arrowTicks / 40);
+}
+
 /** Call once per tick: a reset counts for one tick only. */
 export function readInput(): CartInput {
   const reset = resetPressed;
@@ -135,7 +169,7 @@ export function readInput(): CartInput {
     // With thumbs, the oxen trot on their own.
     throttle: touch ? 1 : held('KeyW', 'ArrowUp'),
     brake: thumbs.stop ? 1 : held('KeyS', 'ArrowDown'),
-    steer: thumbs.steer || held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
+    steer: thumbs.steer || arrowSteer() || held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
     urge: thumbs.gallop || held('Space', 'ShiftLeft', 'ShiftRight') === 1,
     reset,
   };

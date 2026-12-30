@@ -51,7 +51,8 @@ export class Prediction {
   /** Your cart on the start line, to look at until the server answers. */
   static waiting(track: Track): Prediction {
     const waiting = new Prediction(track, 'waiting');
-    waiting.add('waiting', 0, createCart(track), { ...NO_INPUT });
+    // The same green cart that races the computer.
+    waiting.add('waiting', 3, createCart(track), { ...NO_INPUT });
     return waiting;
   }
 

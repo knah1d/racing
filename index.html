@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="bn">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content" />
@@ -13,73 +13,96 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="preload" href="/fonts/atma-700-bengali.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/client/style.css" />
   </head>
   <body>
     <canvas id="scene"></canvas>
 
+    <!-- Painted things used more than once. -->
+    <svg width="0" height="0" aria-hidden="true">
+      <symbol id="ox" viewBox="0 0 100 92">
+        <g stroke="#1b1230" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M37 27C22 25 13 16 15 2C6 14 9 34 34 38ZM63 27C78 25 87 16 85 2C94 14 91 34 66 38Z" fill="#ffc61a" />
+          <path d="M34 36C22 32 12 36 7 45C16 51 28 50 36 44ZM66 36C78 32 88 36 93 45C84 51 72 50 64 44Z" fill="#f2dcc0" />
+          <path d="M34 28C40 22 60 22 66 28C70 40 66 52 63 62C62 74 60 82 50 82C40 82 38 74 37 62C34 52 30 40 34 28Z" fill="#fff3d6" />
+          <path d="M38 66C40 58 60 58 62 66C63 78 58 84 50 84C42 84 37 78 38 66Z" fill="#e9a9a0" />
+          <path d="M50 27L55 39L50 50L45 39Z" fill="#e5187a" />
+        </g>
+        <path d="M39 42a3.2 3.2 0 1 0 .1 0M61 42a3.2 3.2 0 1 0 .1 0M45 71a2 2.6 0 1 0 .1 0M55 71a2 2.6 0 1 0 .1 0" fill="#1b1230" />
+        <g fill="#ff8a1f" stroke="#1b1230" stroke-width="1.4"><circle cx="35" cy="29" r="4" /><circle cx="42" cy="25" r="4" /><circle cx="50" cy="23.5" r="4" fill="#e5187a" /><circle cx="58" cy="25" r="4" /><circle cx="65" cy="29" r="4" /></g>
+      </symbol>
+      <symbol id="wheel" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="55" fill="none" stroke="#1b1230" stroke-width="10" /><circle cx="60" cy="60" r="55" fill="none" stroke="#ffc61a" stroke-width="6" />
+        <g stroke="#1b1230" stroke-width="6"><path d="M60 60V6" transform="rotate(22.5 60 60)" /><path d="M60 60V6" transform="rotate(67.5 60 60)" /><path d="M60 60V6" transform="rotate(112.5 60 60)" /><path d="M60 60V6" transform="rotate(157.5 60 60)" /><path d="M60 60V6" transform="rotate(202.5 60 60)" /><path d="M60 60V6" transform="rotate(247.5 60 60)" /><path d="M60 60V6" transform="rotate(292.5 60 60)" /><path d="M60 60V6" transform="rotate(337.5 60 60)" /></g><circle cx="60" cy="60" r="15" fill="#c4201c" stroke="#1b1230" stroke-width="3" />
+      </symbol>
+    </svg>
+
     <div id="hud">
       <div id="steer">
-        <div id="steer-base"><div id="steer-knob"></div></div>
+        <svg id="reins" viewBox="0 0 220 176" aria-hidden="true">
+          <g class="ring"><circle cx="34" cy="16" r="9" /><circle cx="186" cy="16" r="9" /></g>
+          <g id="ropes"><path /><path /><path /><path /></g>
+          <g id="grip"><rect x="-36" y="-17" width="72" height="34" rx="17" /><path d="M-15 -17V17M0 -17V17M15 -17V17" /></g>
+        </svg>
       </div>
+      <button id="left" class="arrow" type="button" tabindex="-1" aria-label="◀"></button>
+      <button id="right" class="arrow" type="button" tabindex="-1" aria-label="▶"></button>
       <svg id="map" aria-hidden="true"></svg>
-      <p id="bar">
-        <span>পাক <b id="lap">–</b></span>
-        <b id="time">০:০০.০</b>
-        <span id="gap" hidden></span>
-        <span id="kmh" hidden>০</span>
-      </p>
       <p id="place" hidden></p>
+      <p id="gap" hidden></p>
+      <p id="bar"><span><span data-t>পাক</span> <b id="lap"></b></span> <b id="time"></b> <span id="kmh" hidden></span></p>
       <p id="count" role="status" hidden></p>
       <p id="notice" role="status" hidden></p>
-      <button id="open-menu" type="button" aria-label="Menu"><i></i><i></i><i></i></button>
-      <button id="stop" type="button" tabindex="-1">থামো<kbd>S</kbd></button>
+      <p id="coach" role="status" hidden></p>
+      <button id="open-menu" class="tin" type="button" aria-label="Menu"><i></i><i></i></button>
+      <button id="stop" class="tin" type="button" tabindex="-1"><span data-t>থামো</span><kbd>S</kbd></button>
       <button id="gallop" type="button" tabindex="-1">
         <svg viewBox="0 0 120 120" aria-hidden="true">
-          <circle class="track" cx="60" cy="60" r="53" />
+          <circle class="rim" cx="60" cy="60" r="53" />
+          <!-- The last of their breath: let go before the green runs into this. -->
+          <circle class="danger" cx="60" cy="60" r="53" pathLength="100" />
           <circle class="breath" cx="60" cy="60" r="53" pathLength="100" />
           <!-- Tired oxen can gallop again from this mark, at 30%. -->
-          <line x1="60" y1="1" x2="60" y2="13" transform="rotate(108 60 60)" />
+          <path class="again" d="M60 0V14" transform="rotate(108 60 60)" />
+          <circle class="hub" cx="60" cy="60" r="45" />
+          <g class="petals"><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(0 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(45 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(90 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(135 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(180 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(225 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(270 60 60)" /><path d="M60 60C46 40 49 25 60 15C71 25 74 40 60 60Z" transform="rotate(315 60 60)" /></g>
         </svg>
-        <span id="gallop-label">হাট!</span>
+        <span id="gallop-label" data-t>হাট!</span>
         <kbd>Space</kbd>
       </button>
     </div>
 
     <dialog id="menu" aria-labelledby="title">
-      <h1 id="title">গরুর গাড়ি দৌড়</h1>
-      <section id="help">
-        <ul class="for-touch">
-          <li><b>Left thumb</b> Drag sideways to steer.</li>
-          <li><b>Right thumb</b> Hold <b>হাট!</b> to gallop.</li>
-        </ul>
-        <ul class="for-keys">
-          <li><kbd>W</kbd> trot <kbd>S</kbd> stop, then back up</li>
-          <li><kbd>A</kbd> <kbd>D</kbd> steer <kbd>Space</kbd> gallop</li>
-          <li><kbd>R</kbd> back to the road <kbd>Esc</kbd> menu</li>
-        </ul>
-        <p>The ring shows the oxen’s breath. Gallop in bursts, and slow down for corners or the cart tips.</p>
-      </section>
-      <section id="room">
-        <p id="status">কার সাথে দৌড়াবে?</p>
+      <h1 id="title" data-t>গরুর গাড়ি দৌড়</h1>
+      <div id="loading"><svg><use href="#wheel" /></svg><p id="loaded" data-t>আসছে…</p></div>
+      <div id="modes" hidden>
+        <button id="computer" type="button"><svg><use href="#ox" /></svg><b data-t>কম্পিউটারের সাথে</b><span id="level"></span></button>
+        <button id="friends" type="button"><span class="herd"><svg><use href="#ox" /></svg><svg><use href="#ox" /></svg></span><b data-t>বন্ধুর সাথে</b><span data-t>২, ৩ বা ৪ জন</span></button>
+      </div>
+      <section id="room" hidden>
+        <p id="status"></p>
         <ul id="riders"></ul>
-        <div id="lobby" hidden>
-          <p id="seats"><button type="button">২</button><button type="button">৩</button><button type="button">৪</button> জন</p>
-          <input id="name" aria-label="তোমার নাম" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" />
+        <div id="lobby">
+          <p id="seats"><button type="button"></button><button type="button"></button><button type="button"></button> <span data-t>জন</span></p>
+          <input id="name" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" />
         </div>
         <p id="record" hidden></p>
-        <p id="extras">
-          <button id="sound" type="button" hidden></button>
-          <a href="/credits.html" target="_blank">Credits</a>
-        </p>
       </section>
-      <div id="actions">
-        <button id="play" type="button" class="main" autofocus disabled>আসছে…</button>
-        <button id="computer" type="button" hidden>কম্পিউটারের সাথে</button>
-        <button id="friends" type="button" hidden>বন্ধুর সাথে</button>
-        <button id="invite" type="button" hidden>বন্ধুদের ডাকো</button>
-        <button id="reset" type="button" hidden>রাস্তায় ফেরো</button>
+      <div id="actions" hidden>
+        <button id="play" type="button" class="tin main" autofocus></button>
+        <button id="invite" type="button" class="tin" data-t>বন্ধুদের ডাকো</button>
+        <button id="restart" type="button" class="tin" data-t>নতুন দৌড়</button>
+        <button id="reset" type="button" class="tin" data-t>রাস্তায় ফেরো</button>
+        <button id="home" type="button" class="tin" data-t>বাড়ি</button>
       </div>
+      <p id="extras" hidden>
+        <button id="sound" type="button"></button>
+        <button id="steering" class="for-touch" type="button"></button>
+        <button id="steady" class="for-touch" type="button"></button>
+        <button id="language" type="button"></button>
+        <a href="/credits.html" target="_blank" data-t>কৃতজ্ঞতা</a>
+      </p>
     </dialog>
 
     <section id="results" aria-labelledby="verdict" hidden>
@@ -87,15 +110,17 @@
       <p id="margin"></p>
       <ol id="standing"></ol>
       <p id="next"></p>
-      <button id="again" type="button">আবার!</button>
-      <button id="to-menu" type="button">মেনু</button>
+      <div>
+        <button id="to-menu" type="button" class="tin" data-t>মেনু</button>
+        <button id="again" type="button" class="tin main" data-t>আবার!</button>
+      </div>
     </section>
 
     <section id="turn" hidden>
       <div class="phone" aria-hidden="true"></div>
-      <h2>Turn your phone sideways</h2>
-      <p>If nothing happens, switch off rotation lock.</p>
-      <button id="stay-upright" type="button">Play upright anyway</button>
+      <h2 data-t>ফোনটা কাত করো</h2>
+      <p data-t>না ঘুরলে ফোনের রোটেশন লক বন্ধ করো।</p>
+      <button id="stay-upright" type="button" class="tin" data-t>সোজা রেখেই খেলবো</button>
     </section>
     <script type="module" src="/src/client/main.ts"></script>
   </body>

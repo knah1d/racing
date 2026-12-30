@@ -2,29 +2,29 @@ import type { PredictedRider, Prediction } from '../net/prediction.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
 import type { Track } from '../sim/track.ts';
-import { usingTouch } from './input.ts';
+import { el, usingTouch } from './input.ts';
 import { cssPaint } from './paint.ts';
+import { digits, language, t } from './text.ts';
 
-const el = (id: string) => document.getElementById(id)!;
-
-/** Writes numbers with Bangla digits. */
-export const bangla = (text: string | number) => String(text).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+/** Breath at which it is time to let go. The dark part of the rim ends here too. */
+const LAST_BREATH = 0.18;
 
 /** Minutes, seconds and tenths. */
 export function formatTime(ticks: number): string {
   const tenths = Math.floor((ticks * 10) / TICK_RATE);
   const seconds = String(Math.floor(tenths / 10) % 60).padStart(2, '0');
-  return bangla(`${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`);
+  return digits(`${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`);
 }
 
-export const formatGap = (ticks: number) => bangla((ticks / TICK_RATE).toFixed(1));
+export const formatGap = (ticks: number) => digits((ticks / TICK_RATE).toFixed(1));
 
-/** ১ম, ২য়, ৩য়… */
-export const formatPlace = (place: number) => bangla(place) + (['ম', 'য়', 'য়', 'র্থ', 'ম', 'ষ্ঠ', 'ম', 'ম'][place - 1] ?? '');
+const ENDINGS = { bn: ['ম', 'য়', 'য়', 'র্থ'], en: ['st', 'nd', 'rd', 'th'] };
+/** ১ম, ২য়, ৩য়, ৪র্থ */
+export const formatPlace = (place: number) => digits(place) + ENDINGS[language][place - 1];
 
 export function createHud(track: Track) {
   const [lap, time, kmh, gap, place, count, notice, map, gallop, gallopLabel] =
-    ['lap', 'time', 'kmh', 'gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map(el);
+    ['lap', 'time', 'kmh', 'gap', 'place', 'count', 'notice', 'map', 'gallop', 'gallop-label'].map((id) => el(id));
   const breath = gallop.querySelector<SVGCircleElement>('.breath')!;
 
   // Seen from above with +z up the screen, +x points left, so both axes flip.
@@ -46,7 +46,7 @@ export function createHud(track: Track) {
       let dot = dots.get(id);
       if (!dot) {
         dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        dot.setAttribute('r', '7');
+        dot.setAttribute('r', id === selfId ? '11' : '9');
         dot.style.fill = cssPaint(slot);
         dot.classList.toggle('self', id === selfId);
         // Your own dot stays on top.
@@ -66,9 +66,9 @@ export function createHud(track: Track) {
     place.textContent = formatPlace(at + 1);
     const other = order[at ? at - 1 : 1];
     const ticks = at ? heat.gap(other, selfId) : heat.gap(selfId, other);
-    gap.textContent = ticks === null ? '' : `${at ? 'সামনে' : 'পেছনে'} ${names.get(other)} ${formatGap(ticks)}`;
+    gap.textContent = ticks === null ? '' : t(at ? 'সামনে {name} {gap}' : 'পেছনে {name} {gap}', { name: t(names.get(other)!), gap: formatGap(ticks) });
 
-    const called = heat.count > 3 || heat.clock > TICK_RATE ? '' : heat.count ? bangla(heat.count) : 'হাট!';
+    const called = heat.count > 3 || heat.clock > TICK_RATE ? '' : heat.count ? digits(heat.count) : t('হাট!');
     if (count.textContent === called) return;
     count.hidden = !called;
     // A new element each time, so every number lands afresh.
@@ -78,6 +78,7 @@ export function createHud(track: Track) {
   let toastUntil = 0;
   let laps = 0;
   let winded = false;
+  let label = '';
   const toast = (text: string) => {
     notice.textContent = text;
     toastUntil = performance.now() + 3000;
@@ -87,32 +88,34 @@ export function createHud(track: Track) {
     /** Shows a message for a few seconds. */
     toast,
     /** `news` stays up for as long as it is given. */
-    update(race: Prediction, wrongWay: boolean, news: string) {
+    update(race: Prediction, wrongWay: boolean, news: string, urging: boolean) {
       const { heat, riders, selfId, self } = race;
       const { cart } = self!;
       updateMap(riders, selfId);
       place.hidden = gap.hidden = !race.running;
       updateRace(race);
-      lap.textContent = bangla(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`);
+      lap.textContent = digits(`${Math.min(LAPS, Math.max(1, cart.lap))}/${LAPS}`);
       time.textContent = formatTime(heat.finished.get(selfId) ?? Math.max(0, heat.clock));
-      kmh.textContent = bangla(Math.round(Math.abs(cart.speed) * 3.6));
+      kmh.textContent = digits(Math.round(Math.abs(cart.speed) * 3.6));
 
       breath.style.strokeDasharray = `${cart.stamina * 100} 100`;
-      gallop.classList.toggle('low', cart.winded || cart.stamina < 0.2);
+      gallop.classList.toggle('low', cart.winded || cart.stamina < LAST_BREATH);
       gallop.classList.toggle('winded', cart.winded);
       if (cart.winded !== winded) {
         winded = cart.winded;
-        gallopLabel.textContent = winded ? 'ক্লান্ত' : 'হাট!';
         if (winded && usingTouch()) navigator.vibrate?.([40, 60, 40]);
       }
 
+      const say = cart.winded ? 'ক্লান্ত' : urging && cart.stamina < LAST_BREATH ? 'ছাড়ো!' : 'হাট!';
+      if (say !== label) gallopLabel.textContent = t((label = say));
+
       if (cart.lap > laps && laps > 0) {
-        if (cart.lap <= LAPS) toast(cart.lap === LAPS ? 'শেষ পাক!' : `পাক ${bangla(cart.lap)}`);
+        if (cart.lap <= LAPS) toast(cart.lap === LAPS ? t('শেষ পাক!') : t('পাক {n}', { n: cart.lap }));
       }
       laps = cart.lap;
       const showToast = performance.now() < toastUntil;
       notice.classList.toggle('warning', wrongWay && !showToast);
-      if (!showToast) notice.textContent = wrongWay ? 'উল্টা দিকে যাচ্ছো!' : news;
+      if (!showToast) notice.textContent = wrongWay ? t('উল্টা দিকে যাচ্ছো!') : news;
       notice.hidden = !notice.textContent;
     },
   };

@@ -1,9 +1,9 @@
 import type { Prediction } from '../net/prediction.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { formatGap, formatPlace, formatTime } from './hud.ts';
+import { el } from './input.ts';
 import { cssPaint } from './paint.ts';
-
-const el = (id: string) => document.getElementById(id)!;
+import { t } from './text.ts';
 
 /** Closer than this counts as "nearly", in ticks. */
 const NEAR = 6 * TICK_RATE;
@@ -11,7 +11,7 @@ const NEAR = 6 * TICK_RATE;
 /** What everybody sees after the finish. Racing again is one tap away. */
 export function createResults(on: { again: () => void; menu: () => void }) {
   const [box, verdict, margin, standing, next, again] =
-    ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map(el);
+    ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map((id) => el(id));
   let shown = '';
 
   again.addEventListener('click', on.again);
@@ -23,17 +23,12 @@ export function createResults(on: { again: () => void; menu: () => void }) {
     on.again();
   });
 
-  function setVisible(visible: boolean) {
-    box.hidden = !visible;
-    document.documentElement.classList.toggle('finished', visible);
-  }
-
   return {
     isOpen: () => !box.hidden,
-    hide: () => setVisible(false),
+    hide: () => (box.hidden = true),
     show() {
       shown = '';
-      setVisible(true);
+      box.hidden = false;
     },
     /** Call every frame: the others may still be coming in. `outlook` is about the next race. */
     update({ heat, names, riders, selfId, latest }: Prediction, outlook: string) {
@@ -47,15 +42,16 @@ export function createResults(on: { again: () => void; menu: () => void }) {
       const at = order.indexOf(selfId);
       const other = order[at ? at - 1 : 1];
       const gap = at ? heat.gap(other, selfId) : heat.gap(selfId, other);
-      verdict.textContent = at ? `${formatPlace(at + 1)} হয়েছো` : 'জিতেছো!';
-      if (!at) margin.textContent = gap === null ? '' : `${names.get(other)} ${formatGap(gap)} সেকেন্ড পেছনে`;
-      else if (gap !== null && gap < NEAR) margin.textContent = `আর ${formatGap(gap)} সেকেন্ড হলেই ${names.get(other)}কে ধরতে!`;
-      else margin.textContent = 'বাঁকের আগে গরুর দম বাঁচাও, সোজা রাস্তায় হাট!';
+      verdict.textContent = at ? t('{place} হয়েছো', { place: formatPlace(at + 1) }) : t('জিতেছো!');
+      const about = { name: t(names.get(other) ?? ''), gap: formatGap(gap ?? 0) };
+      if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
+      else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
+      else margin.textContent = t('বাঁকের আগে গরুর দম বাঁচাও, সোজা রাস্তায় হাট!');
 
       standing.replaceChildren(...order.map((id, i) => {
         const row = document.createElement('li');
         const time = heat.finished.get(id);
-        for (const text of [formatPlace(i + 1), names.get(id)!, time !== undefined ? formatTime(time) : over ? 'শেষ হয়নি' : 'আসছে…']) {
+        for (const text of [formatPlace(i + 1), t(names.get(id)!), time !== undefined ? formatTime(time) : t(over ? 'শেষ হয়নি' : 'আসছে…')]) {
           row.append(Object.assign(document.createElement('span'), { textContent: text }));
         }
         row.classList.toggle('self', id === selfId);
