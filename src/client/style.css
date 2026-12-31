@@ -259,16 +259,17 @@ html:not(.friends, .signing) #lobby { display: none; }
 #seats button, #laps button { width: 44px; height: 44px; margin-right: 4px; font: 700 24px/1 var(--lettering); background: #00524b; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--night); }
 #seats button[aria-pressed="true"], #laps button[aria-pressed="true"] { color: var(--night); background: var(--yellow); }
 #seats button:disabled:not([aria-pressed="true"]), #laps button:disabled:not([aria-pressed="true"]) { opacity: 0.45; }
+/* In a room of friends it leads to the page where the name is written. A long name takes a row of its own. */
+#board { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 12px; overflow: hidden; font: 700 22px/1.5 var(--lettering); white-space: nowrap; text-overflow: ellipsis; }
 /* Smaller text would make iPhones zoom in on the field. */
-#name { flex: 1 0 130px; min-width: 0; height: 44px; padding: 0 12px; font: inherit; font-weight: 700; color: var(--night); background: var(--cream); border: 2px solid var(--night); border-radius: 5px; user-select: text; -webkit-user-select: text; }
+#name { flex: 1 0 100%; min-width: 0; height: 62px; padding: 0 12px; text-align: center; font: 700 33px/1 var(--lettering); color: var(--night); background: var(--cream); user-select: text; -webkit-user-select: text; }
+#name, #board { border: 2px solid var(--night); border-radius: 5px; }
 #name::placeholder { color: #7d6a5a; }
 /* Once written it looks like the board on the cart. */
-#name:not(:placeholder-shown, :focus) { text-align: center; font: 700 22px/1 var(--lettering); color: var(--cream); text-shadow: var(--edge); background: var(--paint); box-shadow: inset 0 0 0 3px var(--yellow); }
-#ask { display: none; flex: 1 0 100%; font: 700 23px/1.3 var(--lettering); color: var(--yellow); }
+#name:not(:placeholder-shown, :focus), #board { color: var(--cream); text-shadow: var(--edge); background: var(--paint); box-shadow: inset 0 0 0 3px var(--yellow); }
+#ask { flex: 1 0 100%; font: 700 23px/1.3 var(--lettering); color: var(--yellow); }
 /* Before the first race of a visit: nothing but the back of the cart, and the board that goes on it. */
-.signing #menu :is(#above, #side), .signing #room > :not(#lobby), .signing #lobby > :is(#seats, #laps), html:not(.signing) #hints { display: none; }
-.signing #ask { display: block; }
-.signing #name { flex-basis: 100%; height: 62px; text-align: center; font: 700 33px/1 var(--lettering); }
+.signing #menu :is(#above, #side, #invite, #reset), .signing #room > :not(#lobby), .signing #lobby > :is(#seats, #laps, #board), html:not(.signing) #lobby > :is(#ask, #name, #hints) { display: none; }
 #hints { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 7px; }
 #hints button { flex: 1 1 auto; min-height: 44px; padding: 2px 13px; font: 700 21px/1.3 var(--lettering); color: var(--night); background: var(--cream); border-radius: 5px; box-shadow: inset 0 0 0 2px var(--night); }
 #hints button:active { translate: 0 2px; }
@@ -278,9 +279,8 @@ html:not(.friends, .signing) #lobby { display: none; }
 @media (pointer: coarse) {
   #menu:has(input:focus) > :not(#meet, #room) { visibility: hidden; }
   #menu:has(input:focus) :is(#meet, #room) { grid-area: auto; position: absolute; top: var(--edge-top); right: var(--edge-right); }
-  #room:has(#name:focus) > :not(#lobby), #lobby:has(#name:focus) > p:not(#amiss) { display: none; }
   #lobby:has(#name:focus) { margin-top: 0; }
-  #lobby:has(#name:focus) #ask { display: block; }
+  #name:focus ~ #hints { display: none; }
 }
 #record { margin-top: 4px; }
 #best { display: block; font: 700 24px/1.35 var(--lettering); color: var(--yellow); font-variant-numeric: tabular-nums; }
@@ -421,8 +421,8 @@ html:not(.friends, .signing) #lobby { display: none; }
   #lobby { gap: 6px 10px; margin-top: 5px; }
   #seats button, #laps button { width: 36px; height: 36px; margin-right: 1px; font-size: 21px; }
   #seats, #laps { font-size: 15px; }
-  #name { height: 36px; }
-  .signing #name { height: 50px; font-size: 28px; }
+  #board { height: 36px; }
+  #name { height: 50px; font-size: 28px; }
   #ask { font-size: 20px; }
   #hints button { min-height: 38px; font-size: 18px; }
   #status { font-size: 21px; }

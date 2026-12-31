@@ -86,7 +86,7 @@ export function createMenu(toast: (text: string) => void, on: {
   const seatButtons = numbered('seats', SEATS);
   const lapButtons = numbered('laps', LAPS);
   const name = el<HTMLInputElement>('name');
-  const [hints, amiss] = [el('hints'), el('amiss')];
+  const [hints, amiss, board] = [el('hints'), el('amiss'), el('board')];
   /** The name as a sign painter would write it. */
   let written = '';
   let raw = '';
@@ -96,7 +96,10 @@ export function createMenu(toast: (text: string) => void, on: {
   };
   /** Nobody races without a name on the back of their cart, or under that of somebody else on the road. */
   const trouble = () => troubleWith(name.value, mode === 'friends' ? [] : DRIVERS);
-  const nameless = () => mode === 'name' || (mode === 'friends' && !!trouble());
+  /** Whether the name page lies over the friends' room, which goes on behind it. */
+  let signing = false;
+  const naming = () => mode === 'name' || signing;
+  const nameless = () => naming() || (mode === 'friends' && !!trouble());
   /** Whether the player has said in this visit that the name is right, and what they wanted to do before they were asked. */
   let confirmed = false;
   let after = () => {};
@@ -121,7 +124,7 @@ export function createMenu(toast: (text: string) => void, on: {
     names = null;
     shown = '';
     [choices, trusted] = [remembered(), 0];
-    started = false;
+    started = signing = false;
     document.documentElement.classList.toggle('friends', mode === 'friends');
     document.documentElement.classList.toggle('signing', mode === 'name');
     amiss.hidden = true;
@@ -135,6 +138,7 @@ export function createMenu(toast: (text: string) => void, on: {
     invite.hidden = true;
     play.disabled = mode === 'friends';
     play.textContent = t(mode === 'friends' ? 'আমি তৈরি' : mode === 'challenge' ? 'চ্যালেঞ্জ নাও' : mode === 'name' ? 'এই নামেই নামবো!' : 'চালিয়ে যাও');
+    if (mode === 'friends' && trouble()) sign(true);
   };
   const open = () => {
     if (menu.open) return;
@@ -155,15 +159,31 @@ export function createMenu(toast: (text: string) => void, on: {
     menu.close();
   };
 
+  /** Shows some names to choose from, and writes the first of them on a cart that has none. */
+  const suggest = () => {
+    offer();
+    name.value ||= hints.firstElementChild!.textContent!;
+    if (!usingTouch()) play.focus();
+  };
   /** Goes on once there is a good name on the cart. Asked once in every visit; whoever has been here before only has to nod. */
   const askName = (then: () => void) => {
     if (confirmed) return then();
     setMode('name');
     after = then;
-    offer();
-    name.value ||= hints.firstElementChild!.textContent!;
-    if (!usingTouch()) play.focus();
+    suggest();
   };
+  /** The same page among friends: only for somebody without a name, and for whoever touches theirs. */
+  const sign = (on: boolean) => {
+    signing = on;
+    document.documentElement.classList.toggle('signing', on);
+    play.textContent = t(on ? 'এই নামেই নামবো!' : 'আমি তৈরি');
+    // The room may not have answered yet.
+    play.disabled = !on && !!invite.hidden;
+    if (!on) return;
+    confirmed = false;
+    suggest();
+  };
+  board.addEventListener('click', () => sign(true));
   /** Says what is wrong with the name, if anything. */
   const complain = () => {
     const wrong = trouble();
@@ -183,7 +203,8 @@ export function createMenu(toast: (text: string) => void, on: {
     }
     setName(name.value);
     confirmed = true;
-    if (mode === 'name') after();
+    if (mode === 'name') return after();
+    if (signing) sign(false);
     else menu.close();
   });
   computer.addEventListener('click', () => askName(raceComputer));
@@ -217,9 +238,9 @@ export function createMenu(toast: (text: string) => void, on: {
   });
   name.value = cleanName(localStorage.getItem('name'));
   const setName = (raw: string) => {
-    name.value = cleanName(raw);
+    board.textContent = name.value = cleanName(raw);
     localStorage.setItem('name', name.value);
-    rename.textContent = t('নাম: {name}', { name: name.value });
+    board.ariaLabel = rename.textContent = t('নাম: {name}', { name: name.value });
     rename.hidden = !name.value;
   };
   const rename = el('rename');
@@ -235,6 +256,7 @@ export function createMenu(toast: (text: string) => void, on: {
       button.addEventListener('click', () => {
         name.value = one;
         amiss.hidden = true;
+        on.name(one);
         on.named(one);
       });
       return button;
@@ -249,7 +271,6 @@ export function createMenu(toast: (text: string) => void, on: {
     if (!cleanName(name.value)) name.value = localStorage.getItem('name') ?? '';
     name.value = cleanName(name.value);
     if (complain()) return;
-    if (mode === 'friends') setName(name.value);
     on.name(name.value);
     on.named(name.value);
   });
@@ -324,7 +345,7 @@ export function createMenu(toast: (text: string) => void, on: {
     /** Does nothing while there is still a name to give. */
     close: () => void (nameless() || menu.close()),
     /** Whether the player is choosing or writing their name. */
-    isNaming: () => menu.open && (mode === 'name' || document.activeElement === name),
+    isNaming: () => menu.open && naming(),
     goHome() {
       open();
       home.click();
@@ -361,8 +382,8 @@ export function createMenu(toast: (text: string) => void, on: {
       status.textContent = text;
       invite.hidden = !connected;
       const waited = play.disabled;
-      play.disabled = mode === 'friends' && !connected;
-      if (waited && connected && document.activeElement !== name) play.focus();
+      play.disabled = mode === 'friends' && !signing && !connected;
+      if (waited && connected) play.focus();
       if (connected && trusted === Infinity) {
         // Chosen while there was no room yet to hear it.
         trusted = performance.now() + ANSWER;
@@ -412,7 +433,7 @@ export function createMenu(toast: (text: string) => void, on: {
       roadSigns.show(road, note, mayPick);
       roadSigns.hang(mode !== 'name' && mode !== 'computer' && mode !== 'meet' && (!running || !!latest?.over), !!latest?.over);
       if (latest) {
-        play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
+        if (!signing) play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
         if (news || running) status.textContent = news || t('দৌড় চলছে');
       }
       const sorted = [...riders].sort(([, a], [, b]) => a.slot - b.slot);
@@ -424,7 +445,7 @@ export function createMenu(toast: (text: string) => void, on: {
         return { name: `${nameOf(id)}${rider?.ready ? ' ✓' : ''}`, note: id === selfId && nameOf(id) !== t('তুমি') ? `${t('তুমি')} · ${note}` : note, paint: cssPaint(slot) };
       });
       if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
-      name.style.setProperty('--paint', cssPaint(riders.get(selfId)?.slot ?? 0));
+      room.style.setProperty('--paint', cssPaint(riders.get(selfId)?.slot ?? 0));
       const seen = JSON.stringify(drivers);
       if (seen === shown) return;
       shown = seen;
