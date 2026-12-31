@@ -343,6 +343,9 @@ const ENGLISH: Record<string, string> = {
   'একটা কচ্ছপও তোমারে টা টা দিয়া গেছে!': 'Even a turtle waved as it passed you!',
   'তোমারে দেখতে দেখতে আমার চা ঠান্ডা হইয়া গেল!': 'My tea went cold watching you!',
   'মামা ও ফুলি: আছে': 'Mama & Fuli: on',
+  'মাইক মামা ও ফুলি': 'Mike Mama & Fuli',
+  'ধূমপান স্বাস্থ্যের জন্য ক্ষতিকর': 'Smoking is bad for your health',
+  'ছুঁলেই গাড়িতে!': 'Tap to hop on!',
   'মামা ও ফুলি: চুপ': 'Mama & Fuli: hushed',
 
   // Said by মাইক মামা about the player’s name, the biri and his mike.

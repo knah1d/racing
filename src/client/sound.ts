@@ -350,12 +350,12 @@ export function createSound() {
     },
     /** People are glad about something new. */
     applaud: () => context?.state === 'running' && play('roar', 0.9),
-    /** Plays one line from a file of voices. `who` is where it comes from; null for the player's own driver. */
-    speak(start: number, seconds: number, who: { x: number; z: number } | null, loud = 1, file = 'voices') {
+    /** Plays one line from a file of voices. `who` is where it comes from; null for the player's own driver. `over` lets the mike go on talking. */
+    speak(start: number, seconds: number, who: { x: number; z: number } | null, loud = 1, file = 'voices', over = false) {
       const buffer = sounds.get(file);
       if (!buffer || context?.state !== 'running') return;
       const now = context.currentTime;
-      unplug();
+      if (!over) unplug();
       hush();
       const { near, pan } = who ? from(who, 14) : { near: 1, pan: 0 };
       const source = context.createBufferSource();
@@ -496,6 +496,61 @@ export function createSound() {
       play('creaks', 0.7 * loud, pan, between(0.8, 1.1));
       if (force > 0.45 && Math.random() < 0.4) moo(0.5 * near, pan, 1.1);
     },
+    /** What the film before a race needs: a sandal on the road, a biri that flies off, and where it lands: in tea or in a lungi. */
+    stunt(name: 'slap' | 'flick' | 'plop' | 'sizzle', at: { x: number; z: number }) {
+      if (context?.state !== 'running') return;
+      const now = context.currentTime;
+      const side = context.createStereoPanner();
+      side.pan.value = from(at, 20).pan;
+      // A joke has to be heard, even while somebody is talking.
+      side.connect(master);
+      /** A breath of noise from one pitch to another. */
+      const puff = (type: BiquadFilterType, pitch: number, to: number, gain: number, late: number, length: number, rise = 0.004) => {
+        const air = context!.createBufferSource();
+        air.buffer = hiss;
+        air.loop = true;
+        const tone = context!.createBiquadFilter();
+        [tone.type, tone.Q.value] = [type, 1.1];
+        tone.frequency.setValueAtTime(pitch, now + late);
+        tone.frequency.exponentialRampToValueAtTime(to, now + late + length);
+        const loudness = context!.createGain();
+        loudness.gain.setValueAtTime(0.0001, now + late);
+        loudness.gain.exponentialRampToValueAtTime(gain, now + late + rise);
+        loudness.gain.exponentialRampToValueAtTime(0.0001, now + late + length);
+        air.connect(tone).connect(loudness).connect(side);
+        air.start(now + late, Math.random() * 0.8, length + 0.02);
+      };
+      /** A drop: a short note that slides up. */
+      const drop = (pitch: number, to: number, gain: number, late: number, length: number) => {
+        const water = context!.createOscillator();
+        water.frequency.setValueAtTime(pitch, now + late);
+        water.frequency.exponentialRampToValueAtTime(to, now + late + length);
+        const loudness = context!.createGain();
+        loudness.gain.setValueAtTime(0.0001, now + late);
+        loudness.gain.exponentialRampToValueAtTime(gain, now + late + 0.008);
+        loudness.gain.exponentialRampToValueAtTime(0.0001, now + late + length);
+        water.connect(loudness).connect(side);
+        water.start(now + late);
+        water.stop(now + late + length + 0.02);
+      };
+      if (name === 'slap') {
+        puff('bandpass', between(480, 620), 260, 1.3, 0, 0.07);
+        // The sole slaps his heel a moment later.
+        puff('bandpass', between(1500, 2000), 900, 0.85, 0.11, 0.045);
+      } else if (name === 'flick') {
+        puff('highpass', 3200, 2400, 0.5, 0, 0.03);
+        puff('bandpass', 700, 3200, 0.75, 0.02, 0.24, 0.12);
+      } else {
+        if (name === 'plop') {
+          drop(330, 1050, 0.9, 0, 0.09);
+          drop(520, 1500, 0.4, 0.13, 0.07);
+          drop(700, 1700, 0.2, 0.24, 0.05);
+        }
+        puff('highpass', 5200, 3000, name === 'plop' ? 0.5 : 0.75, name === 'plop' ? 0.05 : 0, name === 'plop' ? 0.7 : 1.1, 0.03);
+      }
+    },
+    /** One of the oxen has something to say. */
+    moo: () => context?.state === 'running' && moo(0.8, between(-0.3, 0.3), 1.05),
     /** A flock of birds taking off. */
     flutter(at: { x: number; z: number }) {
       if (context?.state !== 'running') return;

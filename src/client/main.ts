@@ -19,8 +19,10 @@ import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, roomNumber, type Connection, type Way } from './connection.ts';
 import { createDust } from './dust.ts';
+import { createEntry, type Film } from './entry.ts';
 import { createFair } from './fair.ts';
 import { createFinale } from './finale.ts';
+import { createHosts } from './hosts.ts';
 import { createHud, formatGap, formatPlace, formatTime } from './hud.ts';
 import { createIdentity } from './identity.ts';
 import { listenForInput, readInput, usingAuto, usingTouch } from './input.ts';
@@ -112,7 +114,9 @@ menu.addSwitch('steady', () => t(helping ? 'সাহায্য: আছে' : 
 const createCartModel = createCartFactory(assets);
 const dust = createDust();
 const finale = createFinale();
-world.scene.add(dust.object, finale.object);
+const hosts = createHosts(assets);
+const entry = createEntry({ sound, dust, voices, mama, hosts, landed });
+world.scene.add(dust.object, finale.object, hosts.object, entry.object);
 
 // Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
 // moment. They are kept, because shaders that nothing uses are thrown away.
@@ -126,11 +130,15 @@ for (const { object, update, sign } of samples) {
 function rehearse(road: number) {
   const [start] = ROADS[road].track.samples;
   world.show(lands[road]);
+  hosts.settle(ROADS[road].track, -1, lands[road]?.heightAt, lands[road]?.night);
   world.follow(start.x, start.z, 0, 0);
   camera.position.set(start.x + 1, 30, start.z);
   camera.lookAt(start.x, 0, start.z);
   // Shadows are drawn by the lamps of the picture before, so where there are others it takes two.
   for (let i = lands[road]?.night ? 0 : 1; i < 2; i++) renderer.render(world.scene, camera);
+  // And some need another shader when what is drawn before them, like the stage, is out of sight.
+  hosts.object.visible = false;
+  renderer.render(world.scene, camera);
 }
 rehearse(0);
 for (const { object } of samples) world.scene.remove(object);
@@ -163,6 +171,8 @@ let lap: Ghost | null = null;
 let filmed = false;
 /** Picks what the winner of a race against the computer gets. */
 let raffle = 0;
+/** 1 when the player's cart waits to the left of the middle of the road, -1 to the right. */
+let lane = 1;
 /** What the last race against the computer left everybody with. */
 let won: ReadonlyMap<string, number> = new Map();
 let cameraYaw = 0;
@@ -182,23 +192,46 @@ let film = 0;
 let orbit = 0;
 let sweep = 1;
 
-function lineUp() {
+/** `comes` when the player's driver still has to get onto his cart. */
+function lineUp(comes = false) {
   if (race.self) cameraYaw = race.self.cart.heading;
   called = Infinity;
   filmed = false;
   finale.end();
+  entry.end();
   raffle = Math.floor(Math.random() * 1000);
   results.hide();
   closet.close();
-  if (race.running) mama.begin(!localStorage.getItem('taught'), performance.now() - lostAt < 7000, false);
-  const score = tally(race);
-  if (race.running && score) hud.toast(score);
-  else if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
-  else if (race.running && race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
-  else if (race.running && race.track.bank) hud.toast(t('গাঢ় বালি ধরে চলো, ওটাই শক্ত!'));
-  else if (race.running && race.track.treats) hud.toast(t('বাঁশের আগার ঘাস ধরো, গরুর দম বাড়বে!'));
+  if (race.running && !comes) greetRace(false);
 }
 lineUp();
+
+/** Tells the player and the two at the mike that a race begins. `introduced` when everybody has just heard who the player is. */
+function greetRace(introduced: boolean) {
+  mama.begin(!localStorage.getItem('taught'), !introduced && performance.now() - lostAt < 7000, introduced);
+  const score = tally(race);
+  if (score) hud.toast(score);
+  else if (race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
+  else if (race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
+  else if (race.track.bank) hud.toast(t('গাঢ় বালি ধরে চলো, ওটাই শক্ত!'));
+  else if (race.track.treats) hud.toast(t('বাঁশের আগার ঘাস ধরো, গরুর দম বাড়বে!'));
+}
+
+/** He has landed on the cart. */
+function landed(side: number, film: Film) {
+  const model = models.get(race.selfId);
+  if (!model || !race.self) return;
+  model.board(side);
+  const { x, z } = race.self.cart;
+  sound.thump({ x, z }, 1, true);
+  sound.applaud();
+  sound.moo();
+  dust.puff(model.crown(ember).setY(1.25));
+  // In a countdown there is no time for more words.
+  if (film === 'quick') return;
+  if (race.running) greetRace(true);
+  mama.introduce(film === 'whole');
+}
 
 /** The score in a room of friends: "লাবু ৩ – ২ রহিম" between two. Empty before anybody has won. */
 function tally(race: Prediction): string {
@@ -210,10 +243,11 @@ function tally(race: Prediction): string {
   return score.map((s) => s.join(' ')).join(' · ');
 }
 
-function show(next: Prediction) {
+function show(next: Prediction, comes = false) {
   if (race instanceof ComputerRace && race.heat.finished.has(race.selfId)) won = prizes(race.heat);
   race = next;
-  lineUp();
+  lineUp(comes);
+  if (comes) entry.begin();
 }
 
 /** Fetches the surroundings of a road when it is needed for the first time. */
@@ -290,16 +324,18 @@ function goHome() {
 }
 
 function raceComputer() {
+  // Whoever starts over in the middle of a race, or wants another one, wants it now.
+  const comes = !(race instanceof ComputerRace);
   leaveRoom();
   const road = menu.road();
   const setting: Setting = { road, level: levels[road], form: Math.floor(Math.random() * 65536), mud: mudOn(road) };
-  show(new ComputerRace(setting, menu.playerKind(), setting.mud ? null : ownBest(road)));
+  show(new ComputerRace(setting, menu.playerKind(), setting.mud ? null : ownBest(road)), comes);
   menu.setStatus(t('লেভেল {n}', { n: setting.level }), false);
 }
 
 /** The same road, mud and rivals as the friend had, with the friend's ghost among them. */
 function raceChallenge() {
-  if (challenge) show(new ComputerRace(challenge, menu.playerKind(), challenge));
+  if (challenge) show(new ComputerRace(challenge, menu.playerKind(), challenge), !(race instanceof ComputerRace));
 }
 
 /** Sends the lap just driven to a friend. */
@@ -368,11 +404,14 @@ async function stay(mine: number, way: Way) {
       view.receive(snapshot);
       race = view;
       if (snapshot.round === round) return;
+      const walking = entry.holds();
       lineUp();
-      // Whoever is still reading the menu is needed on the road now.
-      if (snapshot.running) menu.close();
-      // A new friend has come while this one was still looking at the results.
-      else if (over && seen !== round) menu.open();
+      // Whoever is still reading the menu is needed on the road now, and whoever is still beside the cart has to leap.
+      if (snapshot.running) {
+        menu.close();
+        if (walking) entry.begin(true);
+        // A new friend has come while this one was still looking at the results.
+      } else if (over && seen !== round) menu.open();
     },
     lost,
   );
@@ -563,15 +602,15 @@ function updateCamera(view: CartState, posing: boolean, dt: number): number {
   // From the front the cart stands in the half of the picture that the signs leave free.
   const wide = camera.aspect > 1;
   const back = mix(9.4 + pace * 0.8, mix(mix(wide ? 6.6 : 7.6, wide ? 3.6 : 4.4, writing), wide ? 7.3 : 8.4, film), front);
-  // Upright, the list of drivers takes more room than the home signs do.
-  low += ((menu.isHome() ? -0.1 : -1.3) - low) * (1 - Math.exp(-5 * dt));
+  // Upright, the list of drivers takes more room than the home signs do. Else what is said hangs above the heads.
+  low += ((menu.isHome() ? (wide ? 1.25 : -0.1) : wide ? 1.85 : -1.3) - low) * (1 - Math.exp(-5 * dt));
   const middle = mix(wide ? 1.1 : 1.8, 4.9, writing) * front;
   const aside = front * (wide ? mix(2.45, 1.5, writing) : 0) * (1 - film);
   const reach = mix(5, 0, front);
   const x = view.x - Math.sin(view.cartHeading) * middle;
   const z = view.z - Math.cos(view.cartHeading) * middle;
   camera.position.set(x - sin * back - cos * aside, floor + mix(5.1 + jolt, 1.9, front), z - cos * back + sin * aside);
-  camera.lookAt(x + sin * reach - cos * aside, floor + mix(1.2, mix(mix(wide ? 1.25 : low, wide ? 0.5 : 0.7, writing), wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
+  camera.lookAt(x + sin * reach - cos * aside, floor + mix(1.2, mix(mix(low, wide ? 0.5 : 0.7, writing), wide ? 0.95 : 1.2, film), front), z + cos * reach + sin * aside);
   camera.rotateZ((Math.sin(performance.now() * 0.033) * 0.022 * view.jolt - view.tilt * 0.06) * (1 - front));
   camera.fov = mix(52 + pace * pace * 16, wide ? 42 : 68, front);
   camera.updateProjectionMatrix();
@@ -661,6 +700,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     model.object.visible = id === current.selfId || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
     const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
     const mine = id === current.selfId;
+    model.play(mine ? entry.act() : null);
     const deeds = model.update(view, dt, heightAt, rough && underfoot(rough, track, view), calls, Number(finish !== null && current.heat.clock - finish < WAVING));
     if (deeds.crack) {
       sound.crack(deeds.crack);
@@ -672,7 +712,9 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     feelFence(id, view, deeds, mine);
     view.shaking = deeds.shaking;
     if (mine) thrown = deeds.bounce;
-    if (smoking) dust.smoke(model.ember(ember));
+    // Close to the camera it has to be softer, and less where the wind blows it into his face.
+    const close = mine && entry.isOn();
+    if (smoking && model.smokes() && !(close && track.bank && Math.random() < 0.7)) dust.smoke(model.ember(ember), close ? 2 : 1);
     dust.kick(view, deeds, dt, !!track.mud);
     if (!paused) feelKnock(id, view, mine);
   }
@@ -700,6 +742,8 @@ function drawGhost(current: Prediction, own: CartState, t: number, dt: number, p
   if (paused) view.speed = 0;
   const { heightAt, rough } = lands[current.track.road] ?? {};
   ghostModel.update(view, dt, heightAt, rough && underfoot(rough, current.track, view));
+  // Before the start it stands where the player's own driver is getting on.
+  ghostModel.object.visible = !entry.isOn();
   // Right around the player it would only be in the way.
   const near = Math.hypot(view.x - own.x, view.z - own.z);
   ghostModel.fade(Math.min(1, left) * Math.min(1, Math.max(0.3, (near - 2) / 5)));
@@ -708,6 +752,8 @@ function drawGhost(current: Prediction, own: CartState, t: number, dt: number, p
 
 let lastFrame = performance.now();
 let pending = 0;
+/** Whether the menu was open in the last frame. */
+let reading = true;
 renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
@@ -722,7 +768,8 @@ renderer.setAnimationLoop((now: number) => {
   for (const road of [race.track.road, race.latest?.nextRoad ?? 0]) if (!lands[road]) void fetchLand(road);
   if (race.self) {
     // Friends keep racing while one of them reads the menu; the computer waits.
-    const paused = race instanceof ComputerRace && menu.isOpen();
+    const covered = menu.isCovered();
+    const paused = race instanceof ComputerRace && (menu.isOpen() || covered || entry.holds());
     if (!paused) pending += dt;
     const inputs: CartInput[] = [];
     while (pending >= STEP) {
@@ -743,6 +790,16 @@ renderer.setAnimationLoop((now: number) => {
     race.smooth(dt);
 
     const { self } = race;
+    const { heightAt, night } = lands[race.track.road] ?? {};
+    if (menu.isOpen()) {
+      const early = entry.holds();
+      entry.end();
+      if (early && race.running) greetRace(false);
+      // Whoever is ready gets onto their cart while the others are still coming.
+    } else if (reading && race.latest && !race.running) entry.begin();
+    reading = menu.isOpen();
+    if (!race.heat.started) lane = place(race.track, self.cart).side > 0 ? -1 : 1;
+    entry.update(self.cart, lane, heightAt?.(self.cart.x, self.cart.z) ?? 0, (out) => models.get(race.selfId)?.ember(out) ?? out, covered ? 0 : dt);
     const views = drawCarts(race, pending / STEP, dt, paused);
     const view = views.get(race.selfId)!;
     const spirit = drawGhost(race, view, pending / STEP, dt, paused);
@@ -751,6 +808,13 @@ renderer.setAnimationLoop((now: number) => {
     finale.update(view, dt);
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
+    entry.film(camera);
+    hosts.settle(race.track, -lane, heightAt, night);
+    hosts.visit((mama.isOn() && (finale.isOn() || results.isOpen()) && models.get(race.selfId)?.seat) || null);
+    hosts.update(dt, {
+      speaker: mama.speaker(), mood: mama.mood(), antic: mama.sulks() ? 'sulk' : entry.antic(), cart: view, thrill: mama.thrill(),
+      far: Math.hypot(camera.position.x - hosts.object.position.x, camera.position.z - hosts.object.position.z),
+    });
     sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), mama.thrill(), dt);
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
     if (posing) voices.hush();

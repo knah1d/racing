@@ -12,17 +12,17 @@ const LEAN = 0.42;
 const NIGHT = '#1b1230';
 const LETTERING = '700 78px Atma, "Noto Sans Bengali", "Bangla Sangam MN", sans-serif';
 
-/** Everything but the painted side takes the dark colour from the corner of the picture. */
-const dark = (part: THREE.BufferGeometry) => {
+/** Everything but the written side takes the colour of the plate from between its flowers and its edge. */
+const plain = (part: THREE.BufferGeometry) => {
   const { uv } = part.attributes;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.002, 0.004);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.09, 0.78);
   return part;
 };
 const plate = mergeGeometries([
   new THREE.PlaneGeometry(WIDTH, HEIGHT).rotateY(Math.PI).translate(0, 0, -0.014),
-  dark(new THREE.BoxGeometry(WIDTH, HEIGHT, 0.026)),
+  plain(new THREE.BoxGeometry(WIDTH, HEIGHT, 0.026)),
   // Two sticks hold it to the planks.
-  ...[-0.4, 0.4].map((x) => dark(new THREE.BoxGeometry(0.045, 0.045, 0.42).rotateX(-LEAN).translate(x, 0.02, 0.2))),
+  ...[-0.4, 0.4].map((x) => plain(new THREE.BoxGeometry(0.045, 0.045, 0.42).rotateX(-LEAN).translate(x, 0.02, 0.2))),
 ]).translate(0, -HEIGHT / 2, 0);
 
 function paintPlate(c: CanvasRenderingContext2D, field: string, name: string): void {

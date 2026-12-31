@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
-const MODELS = ['ox', 'cart', 'driver', 'palm', 'banana', 'house', 'people'] as const;
+const MODELS = ['ox', 'cart', 'driver', 'mama', 'fuli', 'palm', 'banana', 'house', 'people'] as const;
 const IMAGES = [
-  'ox-white', 'ox-brown', 'driver', 'sky', 'road', 'road-normal', 'grass', 'field', 'tuft', 'mustard', 'tin', 'bamboo',
+  'ox-white', 'ox-brown', 'driver', 'mama', 'fuli', 'sky', 'road', 'road-normal', 'grass', 'field', 'tuft', 'mustard', 'tin', 'bamboo',
   'tree-jacaranda', 'tree-small', 'tree-island', 'tree-palm', 'tree-banana',
 ] as const;
 /** These wrap a model from a GLB file, which counts image rows from the top. */
-const ON_MODELS: readonly string[] = ['ox-white', 'ox-brown', 'driver'];
+const ON_MODELS: readonly string[] = ['ox-white', 'ox-brown', 'driver', 'mama', 'fuli'];
 
 const TILED: readonly string[] = ['road', 'road-normal', 'grass', 'field', 'tin', 'bamboo'];
 

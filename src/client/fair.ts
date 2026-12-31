@@ -6,7 +6,7 @@ import {
 } from './fairground.ts';
 import { card, scatter, type Spot } from './scenery.ts';
 import { bar, merge, model } from './shapes.ts';
-import { BAMBOO, createAudience, crowd, solid, tinHome, type Place } from './village.ts';
+import { BAMBOO, createAudience, crowd, MIKE_AT, solid, tinHome, type Place } from './village.ts';
 import { createRough } from './rough.ts';
 import { addRoad, addStart, FENCE_GAP, gateSide, middle, placesBeside, seeded, type Land } from './world.ts';
 
@@ -132,6 +132,8 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   }
   // The start is the best lit of all. Its gate has bulbs of its own.
   for (const along of [-9, -1]) lamps.pool(beside(along, 0).x, beside(along, 0).z, 0xffc890, 12, 0.5);
+  // So that the two at the mike can be seen, on whichever side they are.
+  for (const side of [-1, 1]) lamps.pool(beside(MIKE_AT.along, side * (clear + 1)).x, beside(MIKE_AT.along, side * (clear + 1)).z, WARM, 4.5, 0.8);
   const [gateLeft, gateRight] = [-1, 1].map((side) => beside(0, side * gateSide(track)));
   for (const height of [4.35, 6.1]) lamps.string([gateLeft.x, height, gateLeft.z], [gateRight.x, height, gateRight.z], 0, 0.4, GLOWS, true);
   // Where oxen are fed, tube lights show it from afar.

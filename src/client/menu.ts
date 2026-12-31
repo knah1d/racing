@@ -318,6 +318,8 @@ export function createMenu(toast: (text: string) => void, on: {
   return {
     isOpen: () => menu.open,
     isHome: () => mode === 'home',
+    /** Whether the sign that asks to turn the phone hides the road. */
+    isCovered: () => !turn.hidden,
     open,
     /** Does nothing while there is still a name to give. */
     close: () => void (nameless() || menu.close()),

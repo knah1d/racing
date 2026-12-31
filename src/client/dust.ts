@@ -15,7 +15,7 @@ const WHIFFS = 90;
 const LINGER = 1.6;
 
 const WHITE = new THREE.Color(0xffffff);
-const [SANDY, PALE, MUDDY, EARTHY, FOAMY] = [0xe6cda3, 0xecd3aa, 0x3a2615, 0x7a5a38, 0xe9dccb].map((hex) => new THREE.Color(hex));
+const [SANDY, PALE, MUDDY, EARTHY, FOAMY, TEA] = [0xe6cda3, 0xecd3aa, 0x3a2615, 0x7a5a38, 0xe9dccb, 0x7a3410].map((hex) => new THREE.Color(hex));
 
 /** Four clouds in one picture. Each is a heap of soft lumps, thinner towards its edge. */
 function clouds(): THREE.CanvasTexture {
@@ -96,6 +96,7 @@ export function createDust() {
 
   const smoke = specks(WHIFFS, map, 0.6);
   const smoked = new Float32Array(WHIFFS).fill(LINGER);
+  const wide = new Float32Array(WHIFFS).fill(1);
   let whiff = 0;
 
   const object = new THREE.Group();
@@ -176,10 +177,14 @@ export function createDust() {
     puff({ x, y, z }: THREE.Vector3) {
       for (let i = 0; i < 3; i++) cloud(x + any(0.3), y - 0.15, z + any(0.3), [any(1.6), 0.5, any(1.6)], 0.4, 1.3, 0.85, 0.3, SANDY);
     },
-    /** A little smoke from the end of a biri. Call often. */
-    smoke({ x, y, z }: THREE.Vector3) {
+    /** Something has fallen into a glass of tea. */
+    splash({ x, y, z }: THREE.Vector3) {
+      for (let i = 0; i < 9; i++) throwDrop(x, y, z, any(0.8), 1.2 + Math.random() * 1.1, any(0.8), 0.014 + Math.random() * 0.016, TEA);
+    },
+    /** A little smoke from the end of a biri. Call often. `width` makes it wider, and thinner. */
+    smoke({ x, y, z }: THREE.Vector3, width = 1) {
       smoke.position.setXYZ(whiff, x, y, z);
-      smoked[whiff] = 0;
+      [smoked[whiff], wide[whiff]] = [0, width];
       whiff = (whiff + 1) % WHIFFS;
     },
     /** `breeze` is how fast the wind carries it all towards +z, in metres per second. `light` has the colour of the sun, or of the moon. */
@@ -212,8 +217,8 @@ export function createDust() {
         const { position } = smoke;
         position.setXYZ(i, position.getX(i) + Math.sin(i * 2.4 + smoked[i] * 5) * 0.07 * dt, position.getY(i) + 0.34 * dt, position.getZ(i) + breeze * dt);
         // Darker than the sky, lighter than the trees.
-        smoke.color.setXYZW(i, 0.55, 0.55, 0.55, 1.5 * (1 - smoked[i] / LINGER) ** 1.4);
-        smoke.shape.setXY(i, 0.06 + smoked[i] * 0.05, i * 2.4);
+        smoke.color.setXYZW(i, 0.55, 0.55, 0.55, (1.5 / wide[i]) * (1 - smoked[i] / LINGER) ** 1.4);
+        smoke.shape.setXY(i, (0.06 + smoked[i] * 0.05) * wide[i], i * 2.4);
       }
       for (const { position, color, shape } of [dust, drops, smoke]) position.needsUpdate = color.needsUpdate = shape.needsUpdate = true;
     },

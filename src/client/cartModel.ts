@@ -6,7 +6,7 @@ import type { Ground } from '../sim/river.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { GARLAND, itemOf } from '../net/attire.ts';
-import { createDriverFactory } from './driver.ts';
+import { createDriverFactory, type Act } from './driver.ts';
 import { createLantern } from './fairground.ts';
 import { createNeckwear, createTrophies, createWheelFinery, paintHorns, splitHorns } from './finery.ts';
 import { createNameBoard } from './nameBoard.ts';
@@ -19,7 +19,8 @@ import { canvasTexture } from './world.ts';
 const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
 /** Where the driver's feet are, on the front planks. */
-const STAND: Vec = [0, 1.02, -2.95];
+export const STAND: Vec = [0, 1.02, -2.95];
+const BESIDE_HIM: Vec = [-0.58, 1.02, -2.85];
 
 /** A cart as it is shown, with what is under it. */
 export interface Shown extends CartState {
@@ -289,7 +290,9 @@ export function createCartFactory(assets: Assets) {
     }
     const board = createNameBoard(paint);
     board.object.position.set(...BOARD);
-    tipping.add(board.object);
+    const seat = new THREE.Group();
+    seat.position.set(...BESIDE_HIM);
+    tipping.add(board.object, seat);
     root.add(team, hinge);
     const lamp = lantern.clone();
     lamp.position.set(0, HOOK, -4.95);
@@ -314,6 +317,7 @@ export function createCartFactory(assets: Assets) {
     let glad = 0;
     let dirt = 0;
     const ride = createRide(kind);
+    let act: Act | null = null;
     let was: CartState | null = null;
     /** The height of the ground under the oxen and under the axle. */
     let ground: [front: number, back: number] | null = null;
@@ -324,6 +328,8 @@ export function createCartFactory(assets: Assets) {
     return {
       object: root,
       kind,
+      /** The planks to the right of the driver, for somebody who rides along. */
+      seat,
       /** Only for a ghost: 0 (gone) .. 1. */
       fade: (strength: number) => (mist.opacity = 0.45 * strength),
       /** Lights the lantern when it is dark. */
@@ -369,6 +375,16 @@ export function createCartFactory(assets: Assets) {
       },
       /** Where the smoke of the driver's biri rises. */
       ember: driver.ember,
+      /** Whether he has a biri in his mouth or his hand. */
+      smokes: () => act?.biri !== 'gone',
+      /** Lets the driver do something else than ride, for as long as it is not null. */
+      play: (next: Act | null) => void (act = next),
+      /** Somebody has jumped onto the cart from its left, or from its right for -1. */
+      board(side: number) {
+        ride.lift.speed -= 1.5;
+        ride.roll.speed -= side * 0.8;
+        for (const { ox } of oxen) ox.kick = 1;
+      },
       /** Above the driver's head. */
       crown: (out: THREE.Vector3) => driver.object.localToWorld(out.set(0, 1.85, 0)),
       /**
@@ -438,9 +454,10 @@ export function createCartFactory(assets: Assets) {
 
         // He stays upright, whatever the planks under him do.
         driver.object.rotation.z = -frame.rotation.z * 0.8;
-        driver.object.position.y = STAND[1];
+        driver.object.position.set(...STAND);
         const landed = driver.update(dt, calling, Math.abs(cart.speed), cart.turn, glad, { crouch: ride.crouch(), pitch: ride.pitch.at }, rump);
         if (landed !== null) oxen[landed].ox.kick = 1;
+        driver.act(act);
         deeds.crack = landed === null ? null : rump(new THREE.Vector3(), landed);
         was = { ...cart };
 

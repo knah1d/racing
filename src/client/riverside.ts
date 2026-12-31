@@ -3,7 +3,7 @@ import { BRIDGE, FORD } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { wind } from './scenery.ts';
 import { ball, bar, box, limb, merge, model, paintedMaterial, shape, type Vec } from './shapes.ts';
-import { BAMBOO, FLAGS } from './village.ts';
+import { BAMBOO, FLAGS, stageRoom } from './village.ts';
 
 /** The height of still water. */
 export const WATER = -0.42;
@@ -76,10 +76,11 @@ export function flags(track: Track, clear: number): THREE.Object3D {
     const d = side * clear;
     return [s.x - s.tz * d, height, s.z + s.tx * d];
   };
+  const taken = stageRoom(track, clear);
   for (let i = 0; i < n; i += 4) {
     for (const side of [-1, 1]) {
-      const tall = i % 24 === (side > 0 ? 0 : 12);
       const [x, , z] = stand(i, side, 0);
+      const tall = i % 24 === (side > 0 ? 0 : 12) && !taken(x, z);
       if (tall) poles.push(bar([x, 0, z], [x, 3.3, z], 0.045, BAMBOO, 0.03));
       pennant(x, tall ? 3.25 : 1.12, z, tall ? 1.7 : 0.62, tall ? 0.6 : 0.26);
     }

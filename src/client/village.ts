@@ -251,6 +251,13 @@ export function crowd(scene: THREE.Object3D, { people }: Assets['models'], name:
   ];
 }
 
+/** The stage of the two at the mike: metres past the start line, behind the fence, and how much room it takes along the road. */
+export const MIKE_AT = { along: -4.3, back: 1.6, room: 4.4 };
+
+/** Tells whether a place is needed for that stage, on either side of a road whose fences stand `clear` metres from its middle. `wide` is how far something reaches. */
+export const stageRoom = ({ samples: [{ x: x0, z: z0, tx, tz }] }: Track, clear: number) => (x: number, z: number, wide = 0) =>
+  Math.abs((x - x0) * tx + (z - z0) * tz - MIKE_AT.along) < MIKE_AT.room / 2 + wide && Math.abs((z - z0) * tx - (x - x0) * tz) < clear + MIKE_AT.back * 2 + wide;
+
 /** Those who watch the race from behind the fence, which stands `clear` metres from the middle of the road. */
 export function createAudience(track: Track, clear: number, random: () => number, heightAt?: (x: number, z: number) => number) {
   const between = (from: number, to: number) => from + random() * (to - from);
@@ -260,6 +267,7 @@ export function createAudience(track: Track, clear: number, random: () => number
   const drums: Place[] = [];
   const watchers = PEOPLE.map((): Spot[] => []);
   const drummers: Spot[] = [];
+  const taken = stageRoom(track, clear);
 
   /** Someone at the fence, facing the road. `i` counts track samples. */
   const watch = (i: number, side: number, back: number) => {
@@ -271,13 +279,14 @@ export function createAudience(track: Track, clear: number, random: () => number
     if (locate(track, x, z).distance <= clear + 0.3) return;
     const who = Math.floor(random() * PEOPLE.length);
     const { colors } = PEOPLE[who];
-    watchers[who].push({
+    const watcher = {
       x, z, y: heightAt?.(x, z),
       // Some are youngsters.
       size: random() < 0.22 ? between(0.72, 0.86) : between(0.93, 1.06),
       turn: Math.atan2(side * s.tz, -side * s.tx) + between(-0.5, 0.5),
       color: new THREE.Color(colors[Math.floor(random() * colors.length)]),
-    });
+    };
+    if (!taken(x, z)) watchers[who].push(watcher);
   };
   const group = (i: number, side: number, people: number) => {
     const s = samples[(Math.round(i) + n) % n];

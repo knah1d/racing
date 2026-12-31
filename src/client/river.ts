@@ -7,7 +7,7 @@ import { boats, bridge, createBirds, dryingNet, flags, liftNet, melon, WATER } f
 import { createRough } from './rough.ts';
 import { card, scatter, wind, type Spot } from './scenery.ts';
 import { bar, model, paintedMaterial, shape } from './shapes.ts';
-import { BAMBOO, createAudience, crowd, haystack, solid, teaStall, tinHome, washing, type Place } from './village.ts';
+import { BAMBOO, createAudience, crowd, haystack, solid, stageRoom, teaStall, tinHome, washing, type Place } from './village.ts';
 import { addStart, FENCE_GAP, middle, placesBeside, ribbon, seeded, type Land } from './world.ts';
 
 const HAZE = 0xe9b080;
@@ -249,11 +249,13 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
   const posts = samples.filter((_, i) => i % 4 === 0).flatMap((s) => [-1, 1].map((k): Spot => ({ x: s.x - s.tz * k * clear, z: s.z + s.tx * k * clear, size: 1 })));
 
   const [kash, tufts, melons]: Spot[][] = [[], [], []];
+  const taken = stageRoom(track, clear);
   const grow = (list: Spot[], x: number, z: number, small: number, big: number, [r, g, b]: Readonly<[number, number, number]>, sunk = 0.05) => {
     const y = heightAt(x, z);
     if (y < -0.2) return;
     const tone = between(0.92, 1.15);
-    list.push({ x, z, y: y - sunk, size: between(small, big), color: new THREE.Color(r * tone, g * tone, b * tone) });
+    const spot = { x, z, y: y - sunk, size: between(small, big), color: new THREE.Color(r * tone, g * tone, b * tone) };
+    if (!taken(x, z, 1)) list.push(spot);
   };
   // Kash grass stands like a wall behind the rope, with wide gaps that show the water.
   for (const [start, end, way, rows] of WALLS) {

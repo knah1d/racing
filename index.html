@@ -50,13 +50,6 @@
         <path d="M39 42a3.2 3.2 0 1 0 .1 0M61 42a3.2 3.2 0 1 0 .1 0M45 71a2 2.6 0 1 0 .1 0M55 71a2 2.6 0 1 0 .1 0" fill="#1b1230" />
         <g fill="#ff8a1f" stroke="#1b1230" stroke-width="1.4"><circle cx="35" cy="29" r="4" /><circle cx="42" cy="25" r="4" /><circle cx="50" cy="23.5" r="4" fill="#e5187a" /><circle cx="58" cy="25" r="4" /><circle cx="65" cy="29" r="4" /></g>
       </symbol>
-      <symbol id="horn" viewBox="0 0 100 84">
-        <path d="M37 60 44 80h11l-4-21z" fill="#1b1230" />
-        <path d="M8 34 24 30 74 6v68L24 54 8 50z" fill="#ffc61a" stroke="#1b1230" stroke-width="6" stroke-linejoin="round" />
-        <path d="M24 30v24" stroke="#1b1230" stroke-width="5" />
-        <ellipse cx="75" cy="40" rx="13" ry="35" fill="#c4201c" stroke="#1b1230" stroke-width="6" />
-        <ellipse cx="77" cy="40" rx="5" ry="15" fill="#fff3d6" stroke="#1b1230" stroke-width="4" />
-      </symbol>
       <symbol id="wheel" viewBox="0 0 120 120">
         <circle cx="60" cy="60" r="55" fill="none" stroke="#1b1230" stroke-width="10" /><circle cx="60" cy="60" r="55" fill="none" stroke="#ffc61a" stroke-width="6" />
         <g stroke="#1b1230" stroke-width="6"><path d="M60 60V6" transform="rotate(22.5 60 60)" /><path d="M60 60V6" transform="rotate(67.5 60 60)" /><path d="M60 60V6" transform="rotate(112.5 60 60)" /><path d="M60 60V6" transform="rotate(157.5 60 60)" /><path d="M60 60V6" transform="rotate(202.5 60 60)" /><path d="M60 60V6" transform="rotate(247.5 60 60)" /><path d="M60 60V6" transform="rotate(292.5 60 60)" /><path d="M60 60V6" transform="rotate(337.5 60 60)" /></g><circle cx="60" cy="60" r="15" fill="#c4201c" stroke="#1b1230" stroke-width="3" />
@@ -64,7 +57,10 @@
     </svg>
 
     <!-- The man on the loudspeaker. -->
-    <p id="mama" role="status" hidden><svg aria-hidden="true"><use href="#horn" /></svg><span id="mama-says"></span></p>
+    <p id="mama" role="status" hidden><img src="/mama-head.webp" alt="" /><img src="/fuli-head.webp" alt="" /><span id="mama-says"></span></p>
+
+    <!-- The film before a race. -->
+    <p id="film" hidden><span data-t>ধূমপান স্বাস্থ্যের জন্য ক্ষতিকর</span><b data-t>ছুঁলেই গাড়িতে!</b></p>
 
     <div id="hud">
       <div id="steer">

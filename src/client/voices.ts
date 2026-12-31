@@ -60,15 +60,16 @@ function createBubble(id: string) {
       bubble.classList.toggle('to-left', toLeft);
       left = seconds;
       bubble.hidden = false;
-      const room = bubble.offsetWidth + 34;
+      const room = bubble.offsetWidth + Math.abs(parseFloat(getComputedStyle(bubble).marginLeft)) + 8;
       [from, to] = toLeft ? [room, innerWidth] : [0, innerWidth - room];
     },
     hush: () => (left = 0),
     follow(head: ((out: THREE.Vector3) => THREE.Vector3) | undefined, camera: THREE.Camera, dt: number) {
       left -= dt;
-      const seen = left > 0 && head && head(at).project(camera).z < 1 && Math.abs(at.x) < 0.95 && Math.abs(at.y) < 1;
+      // Only in the film is the camera so close that a head reaches out of the picture.
+      const seen = left > 0 && head && head(at).project(camera).z < 1 && Math.abs(at.x) < 0.95 && at.y > -1 && at.y < 2.5;
       bubble.hidden = !seen;
-      if (seen) bubble.style.translate = `${Math.min(to, Math.max(from, ((at.x + 1) / 2) * innerWidth))}px ${((1 - at.y) / 2) * innerHeight}px`;
+      if (seen) bubble.style.translate = `${Math.min(to, Math.max(from, ((at.x + 1) / 2) * innerWidth))}px ${((1 - Math.min(at.y, 0.58)) / 2) * innerHeight}px`;
     },
   };
 }
@@ -154,6 +155,11 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       sound.speak(start, seconds, from, 1.35, 'fans');
       theirs.say(text, Math.max(1.6, seconds + 0.3), Math.random() < 0.5);
       [busy, weight, speaker, stand] = [time + seconds, 1, '', from];
+    },
+    /** What the driver says in the film before a race. `over` lets the mike go on talking. */
+    quip(text: string, start: number, seconds: number, over = false) {
+      sound.speak(start, seconds, null, 1.2, 'fans', over);
+      mine.say(text, seconds + 0.25, false);
     },
     /** For something new to wear. */
     boast: () => say('fresh'),

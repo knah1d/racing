@@ -8,6 +8,7 @@ import { createBystanders, type Sight } from './bystanders.ts';
 import { callOf } from './calls.ts';
 import type { Shown } from './cartModel.ts';
 import fuliLines from './fuli.json';
+import type { Host, Mood } from './hosts.ts';
 import { el } from './input.ts';
 import { createMama, type Outcome } from './mama.ts';
 import lines from './mama.json';
@@ -20,7 +21,6 @@ import type { createVoices } from './voices.ts';
 
 type Joke = keyof typeof lines;
 type Cheer = keyof typeof fuliLines;
-type Host = 'mama' | 'fuli';
 type Said = Pick<Saying<string>, 'moment' | 'text' | 'start' | 'seconds'>;
 
 /** 1 waits until it has been quiet for a while, 2 only until nobody speaks, and 3 for nobody at all. */
@@ -57,6 +57,8 @@ const DOZING = 24;
 const SCREAM = 3.8;
 /** So many other lines of ফুলি are heard before one comes again, except where she has to say something. */
 const BEFORE_AGAIN = 16;
+/** So long ফুলি is sad about a race that was lost, in seconds. */
+const CONSOLED = 5;
 /** Closer than this is lost by a hair, in ticks. */
 const HAIR = 60;
 /** How quickly the crowd gets excited, and calms down, per second. */
@@ -64,8 +66,20 @@ const RISING = 1.6;
 /** Seconds a line is up when it has not been recorded: about how long it takes to read. */
 const reading = (text: string) => 1.4 + text.length * 0.055;
 const between = ([from, to]: readonly [number, number]) => from + Math.random() * (to - from);
+/** The number of this day, where the player is. */
+export const today = () => Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440);
 const NAME_ONLY: Said = { moment: 'call', text: '{name}!', start: 0, seconds: 0 };
 const DRAWN_OUT = ['call', 'final', 'win', 'named'];
+
+/** What ফুলি's face says while the player is racing. */
+function moodIn({ clock, at, share, left, behind, ahead }: Scene): Mood {
+  if (clock < 2) return 'wave';
+  const close = Math.min(ahead, behind) < 1.2;
+  // Near the end she cannot look at a race that hangs by a hair.
+  if (left < 9) return close ? 'hide' : at ? 'worry' : 'cheer';
+  if (share < 0.25) return 'wave';
+  return at ? 'worry' : 'idle';
+}
 
 /** `player` says what the player is called. */
 export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: ReturnType<typeof createVoices>, player: () => string) {
@@ -92,6 +106,9 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
   let heat: Prediction['heat'] | null = null;
   let story = createStory();
   let excitement = 0;
+  let holder: Host = 'mama';
+  let mood: Mood = 'wave';
+  let consoled = 0;
   let silent = false;
   let hurried = false;
   let hits = 0;
@@ -178,10 +195,18 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     const parts = text.startsWith('{name}') ? [...name, line] : [line, ...name];
     const length = sound.announce(parts) || parts.reduce((sum, [, , lasts]) => sum + lasts, 0) || reading(text);
     voices.wait(length);
+    holder = who;
     words.textContent = t(text, { name: player() });
     box.classList.toggle('fuli', who === 'fuli');
     until = time + length + 0.5;
     box.hidden = false;
+  }
+
+  /** Cuts off whatever is said or was about to be. */
+  function hush() {
+    waiting = [];
+    until = 0;
+    sound.unplug();
   }
 
   return {
@@ -190,21 +215,46 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       on = !on;
       localStorage.setItem('teasing', on ? 'on' : 'off');
       if (on) return sound.hire();
-      waiting = [];
-      until = 0;
+      hush();
       mama.spare();
-      sound.unplug();
     },
     /** 0..1: how much there is to be excited about. */
     thrill: () => excitement,
+    /** Who is talking into the mike. */
+    speaker: (): Host | null => (time < until - 0.45 && weight ? holder : null),
+    /** Whether মামা has just lost his mike. */
+    sulks: () => holder === 'fuli' && time < until + 4,
+    /** How ফুলি feels about it all. She does not stay sad for long: there is always another race. */
+    mood: () => (mood === 'sad' && time > consoled ? 'wave' : mood),
+    /** Picks what মামা says in the film before a race, so that it can be cut to fit. */
+    cast(moment: 'tease' | 'tea') {
+      if (!on) return null;
+      // Fetched now, the name is here by the time it is called.
+      call();
+      return mama.say(moment, true);
+    },
+    hush,
+    /** Says it at once. */
+    tell(saying: Said) {
+      weight = 3;
+      speak('mama', saying);
+    },
+    /** The driver stands on the cart: now everybody hears who that is. After the leap alone it may be a joke instead. */
+    introduce(whole: boolean) {
+      if (!on) return;
+      const known = call();
+      const moment = !whole && Math.random() < 0.5 ? 'hop' : known && sound.has(`names/${known.key}`) ? 'enter' : 'enterAny';
+      // Whoever has just burnt himself finishes his sentence first.
+      plan('mama', () => mama.say(moment, true), 0, 4, 3);
+      // The next biri was behind his ear.
+      if (whole && Math.random() < 0.5) plan('mama', () => mama.say('ear', true), 12, 14);
+    },
     /** Somebody opened the game. */
-    greet: () => plan('mama', () => mama.greet(Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440)), 1.2, 8),
+    greet: () => plan('mama', () => mama.greet(today()), 1.2, 8),
     /** The player has written or chosen another name. The first time she has something to say about it; after that she only tries how it sounds. */
     named() {
       if (!on) return;
-      waiting = [];
-      until = 0;
-      sound.unplug();
+      hush();
       const known = call();
       if (!known && admired) return;
       const first = !admired;
@@ -219,13 +269,14 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       call();
       if (!on || learning) return;
       const bet = mama.wager();
-      plan('mama', () => (again && Math.random() < 0.5 && mama.bet()?.startsWith('betNo') ? mama.say('again') ?? bet : bet), shown ? 11 : 0.25, 8, 2);
+      plan('mama', () => (again && Math.random() < 0.5 && mama.bet()?.startsWith('betNo') ? mama.say('again') ?? bet : bet), shown ? 6 : 0.25, 8, 2);
     },
     /** The player leaves a race that is not over. */
     left: () => plan('mama', () => mama.say('quit'), 0.6, 4),
     /** The player has crossed the line. The driver shouts first. */
     arrived(won: boolean) {
-      waiting = [];
+      hush();
+      [mood, consoled] = [won ? 'cheer' : 'sad', time + CONSOLED];
       if (won) plan('fuli', () => cheer('win', true), 1.7, 5, 2);
     },
     /** The race is over for the player. Returns what মামা has to pay. */
@@ -249,7 +300,11 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     follow(race: Prediction, under: Shown['on'], wrong: boolean, crowds: readonly Place[], dt: number) {
       const { self, selfId, track, riders } = race;
       const scene = look(race);
-      if (!self || !scene || !race.running) return void (excitement = 0);
+      if (!self || !scene || !race.running) {
+        [excitement, mood] = [0, 'wave'];
+        return;
+      }
+      if (!race.heat.finished.has(selfId)) mood = moodIn(scene);
       excitement += (tension(scene) - excitement) * (1 - Math.exp(-RISING * dt));
       if (!on) return;
       const { cart } = self;
