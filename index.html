@@ -50,6 +50,10 @@
         <path d="M39 42a3.2 3.2 0 1 0 .1 0M61 42a3.2 3.2 0 1 0 .1 0M45 71a2 2.6 0 1 0 .1 0M55 71a2 2.6 0 1 0 .1 0" fill="#1b1230" />
         <g fill="#ff8a1f" stroke="#1b1230" stroke-width="1.4"><circle cx="35" cy="29" r="4" /><circle cx="42" cy="25" r="4" /><circle cx="50" cy="23.5" r="4" fill="#e5187a" /><circle cx="58" cy="25" r="4" /><circle cx="65" cy="29" r="4" /></g>
       </symbol>
+      <!-- The icon of the installed game. -->
+      <symbol id="badge" viewBox="0 0 40 40">
+        <rect width="40" height="40" rx="9" fill="#c4201c" /><circle cx="20" cy="20" r="15" fill="#00756b" stroke="#ffc61a" stroke-width="2" /><use href="#ox" x="8" y="8.5" width="24" height="22" />
+      </symbol>
       <symbol id="wheel" viewBox="0 0 120 120">
         <circle cx="60" cy="60" r="55" fill="none" stroke="#1b1230" stroke-width="10" /><circle cx="60" cy="60" r="55" fill="none" stroke="#ffc61a" stroke-width="6" />
         <g stroke="#1b1230" stroke-width="6"><path d="M60 60V6" transform="rotate(22.5 60 60)" /><path d="M60 60V6" transform="rotate(67.5 60 60)" /><path d="M60 60V6" transform="rotate(112.5 60 60)" /><path d="M60 60V6" transform="rotate(157.5 60 60)" /><path d="M60 60V6" transform="rotate(202.5 60 60)" /><path d="M60 60V6" transform="rotate(247.5 60 60)" /><path d="M60 60V6" transform="rotate(292.5 60 60)" /><path d="M60 60V6" transform="rotate(337.5 60 60)" /></g><circle cx="60" cy="60" r="15" fill="#c4201c" stroke="#1b1230" stroke-width="3" />
@@ -104,6 +108,8 @@
 
     <dialog id="menu" aria-labelledby="title">
       <h1 id="title" data-t>গরুর গাড়ি দৌড়</h1>
+      <!-- The back of that sign, where মামা asks to keep the game on the phone. -->
+      <button id="keep" type="button" hidden><img src="/mama-head.webp" alt="" /><b></b><span></span></button>
       <div id="loading"><svg><use href="#wheel" /></svg><p id="loaded" data-t>আসছে…</p></div>
       <div id="modes" hidden>
         <p id="trouble" role="alert" hidden></p>
@@ -157,6 +163,7 @@
           <button id="driving" class="for-keys" type="button"></button>
           <button id="steady" class="for-auto" type="button"></button>
           <button id="rename" type="button"></button>
+          <button id="to-phone" type="button" hidden></button>
           <button id="language" type="button"></button>
         </p>
         <p id="pages">
@@ -202,6 +209,40 @@
         <button id="later" type="button" class="tin"></button>
         <button id="done" type="button" class="tin main"></button>
       </div>
+    </dialog>
+
+    <!-- How to install the game where the browser does not offer it: on Android, and on an iPhone. -->
+    <dialog id="tie" aria-labelledby="tie-title">
+      <h2 id="tie-title" data-t>ফোনে গরু বান্ধার নিয়ম</h2>
+      <ol id="by-menu">
+        <li>
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="1.5" y="1.5" width="117" height="81" rx="9" fill="#14121c" stroke="#1b1230" stroke-width="3" /><rect x="24" y="11" width="58" height="18" rx="9" fill="#3a3642" /><path d="M33 20H72" stroke="#9a94a8" stroke-width="3" stroke-linecap="round" /><path d="M9 21L14.5 15.5L20 21M11 20V26H18V20" fill="none" stroke="#e8e4f0" stroke-width="2" /><path d="M3 38H117V74A7 7 0 0 1 110 81H10A7 7 0 0 1 3 74Z" fill="#c9a06a" /><use href="#ox" x="39" y="40" width="42" height="39" /><circle cx="102" cy="20" r="14" fill="none" stroke="#ffc61a" stroke-width="4" /><g fill="#fff"><circle cx="102" cy="13.5" r="2.6" /><circle cx="102" cy="20" r="2.6" /><circle cx="102" cy="26.5" r="2.6" /></g></svg>
+          <b data-t>কোনার তিন ফোঁটায় চাপো</b><span data-t>গোবর না, মেনু!</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="1.5" y="1.5" width="117" height="81" rx="9" fill="#3a3642" stroke="#1b1230" stroke-width="3" /><path d="M12 13H17M26 13H70M12 26H17M26 26H84M12 72H17M26 72H62" stroke="#8d879b" stroke-width="3" stroke-linecap="round" /><rect x="5" y="35" width="110" height="28" rx="6" fill="#ffc61a" /><path d="M19 42H12V53H25V50M15.5 56.5H21.5M22.5 41V48M19.5 45.5L22.5 48.5L25.5 45.5" fill="none" stroke="#1b1230" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" /><g font-family="Hind Siliguri, sans-serif" font-weight="700" font-size="10.5" fill="#1b1230"><text x="32" y="47.5">Install and</text><text x="32" y="58">create shortcut</text></g></svg>
+          <b data-t>“Install” বা “Add to Home screen” চাপো</b><span data-t>না পাইলে চশমা পরো!</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="1.5" y="1.5" width="117" height="81" rx="9" fill="#2b2832" stroke="#1b1230" stroke-width="3" /><use href="#badge" x="11" y="26" width="22" height="22" /><path d="M40 33H92M40 42H74" stroke="#9a94a8" stroke-width="3" stroke-linecap="round" /><rect x="60" y="55" width="52" height="22" rx="7" fill="#ffc61a" /><g font-family="Hind Siliguri, sans-serif" font-weight="700" font-size="12"><text x="11" y="19" fill="#fff">Install app</text><text x="18" y="70.5" font-size="11" fill="#9a94a8">Cancel</text><text x="67" y="70.5" fill="#1b1230">Install</text></g></svg>
+          <b data-t>আবার “Install” চাপো</b><span data-t>ব্যস, গরু বান্ধা!</span>
+        </li>
+      </ol>
+      <ol id="by-share" hidden>
+        <li>
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="1.5" y="1.5" width="117" height="81" rx="9" fill="#c9a06a" stroke="#1b1230" stroke-width="3" /><use href="#ox" x="41" y="4" width="38" height="35" /><path d="M3 44H117V74A7 7 0 0 1 110 81H10A7 7 0 0 1 3 74Z" fill="#f4f4f8" /><g fill="none" stroke="#0a7aff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 57L13 63L19 69M34 57L40 63L34 69" stroke="#b9bccb" /><path d="M56 59H52.5V71.5H67.5V59H64M60 66V52.5M56 56L60 52L64 56" /><path d="M81 57H92V69H81ZM100 57H105M100 63H105M100 69H105" stroke="#b9bccb" /></g><circle cx="60" cy="62" r="16" fill="none" stroke="#ffc61a" stroke-width="4" /><circle cx="60" cy="62" r="18.5" fill="none" stroke="#1b1230" stroke-width="1.5" /></svg>
+          <b data-t>তীরওয়ালা বাক্সে চাপো</b><span data-t>না দেখলে আগে ··· চাপো</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="1.5" y="1.5" width="117" height="81" rx="9" fill="#f4f4f8" stroke="#1b1230" stroke-width="3" /><path d="M12 13H62M12 26H78M12 72H58" stroke="#b9bccb" stroke-width="3" stroke-linecap="round" /><rect x="5" y="35" width="110" height="28" rx="6" fill="#ffc61a" /><g font-family="Hind Siliguri, sans-serif" font-weight="700" font-size="10.5" fill="#1b1230"><text x="12" y="47.5">Add to</text><text x="12" y="58">Home Screen</text></g><path d="M91 42H105V56H91ZM98 45.5V52.5M94.5 49H101.5" fill="none" stroke="#1b1230" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" /></svg>
+          <b data-t>“Add to Home Screen” চাপো</b><span data-t>নিচে লুকায়া থাকে!</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="1.5" y="1.5" width="117" height="81" rx="9" fill="#f4f4f8" stroke="#1b1230" stroke-width="3" /><use href="#badge" x="11" y="40" width="26" height="26" /><path d="M46 48H100M46 59H78" stroke="#b9bccb" stroke-width="3" stroke-linecap="round" /><rect x="76" y="8" width="36" height="21" rx="7" fill="#ffc61a" /><g font-family="Hind Siliguri, sans-serif" font-weight="700" font-size="12"><text x="11" y="23" font-size="11" fill="#0a7aff">Cancel</text><text x="83" y="23" fill="#1b1230">Add</text></g></svg>
+          <b data-t>শেষে “Add” চাপো</b><span data-t>ব্যস, গরু বান্ধা!</span>
+        </li>
+      </ol>
+      <button id="tied" type="button" class="tin main" data-t>বুঝছি, মামা!</button>
     </dialog>
 
     <section id="turn" hidden>

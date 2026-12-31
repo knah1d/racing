@@ -20,6 +20,8 @@ import type { Place } from './village.ts';
 import type { createVoices } from './voices.ts';
 
 type Joke = keyof typeof lines;
+/** What মামা says about keeping the game on the phone. */
+export type Advice = Extract<Joke, `keep${string}`>;
 type Cheer = keyof typeof fuliLines;
 type Said = Pick<Saying<string>, 'moment' | 'text' | 'start' | 'seconds'>;
 
@@ -107,6 +109,8 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
   let story = createStory();
   let excitement = 0;
   let holder: Host = 'mama';
+  /** Whether the words hang on a sign already, and need not be put up twice. */
+  let onSign = false;
   let mood: Mood = 'wave';
   let consoled = 0;
   let silent = false;
@@ -196,6 +200,7 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     const length = sound.announce(parts) || parts.reduce((sum, [, , lasts]) => sum + lasts, 0) || reading(text);
     voices.wait(length);
     holder = who;
+    onSign = false;
     words.textContent = t(text, { name: player() });
     box.classList.toggle('fuli', who === 'fuli');
     until = time + length + 0.5;
@@ -239,6 +244,17 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       weight = 3;
       speak('mama', saying);
     },
+    /** Has মামা say something about keeping the game on the phone, at once, and returns the words. `written` when they are on the sign at home. */
+    advise(moment: Advice, written = false): string {
+      const saying = mama.say(moment, true)!;
+      if (on) {
+        hush();
+        weight = 3;
+        speak('mama', saying);
+        box.hidden = onSign = written;
+      }
+      return saying.text;
+    },
     /** The driver stands on the cart: now everybody hears who that is. After the leap alone it may be a joke instead. */
     introduce(whole: boolean) {
       if (!on) return;
@@ -249,8 +265,11 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       // The next biri was behind his ear.
       if (whole && Math.random() < 0.5) plan('mama', () => mama.say('ear', true), 12, 14);
     },
-    /** Somebody opened the game. */
-    greet: () => plan('mama', () => mama.greet(today()), 1.2, 8),
+    /** Somebody opened the game. `greeted` when he has spoken to them already: then he only remembers the day. */
+    greet(greeted: boolean) {
+      if (greeted) mama.greet(today());
+      else plan('mama', () => mama.greet(today()), 1.2, 8);
+    },
     /** The player has written or chosen another name. The first time she has something to say about it; after that she only tries how it sounds. */
     named() {
       if (!on) return;
@@ -375,7 +394,7 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
         since.start = Infinity;
         plan('mama', () => mama.say('idle'));
       }
-      box.hidden = time >= until || weight === 0;
+      box.hidden = time >= until || weight === 0 || onSign;
       const turn = waiting.reduce<(typeof waiting)[number] | undefined>((first, other) => (time < other.from || (first && first.weight >= other.weight) ? first : other), undefined);
       if (!turn || (turn.needs && !sound.has(turn.needs) && time < turn.to)) return;
       // Nobody talks into what is said on the road or on the mike, but for the end of the race.

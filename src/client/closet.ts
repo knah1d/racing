@@ -28,6 +28,8 @@ export function createCloset(on: {
   const [title, tabs, wares, ware, coins, later, done] = ['closet-title', 'tabs', 'wares', 'ware', 'savings', 'later', 'done'].map((id) => el(id));
   const dress = el('dress');
   let choosing = false;
+  /** Why there is something to choose. */
+  let reason = '';
   let part: Part = PARTS[0];
   /** Tried on, but not paid for. */
   let trial: Item | null = null;
@@ -50,7 +52,7 @@ export function createCloset(on: {
     later.textContent = t(choosing ? 'পরে' : 'একটা বেছে নাও!');
     done.textContent = t(choosing ? 'এটাই নেবো!' : 'ঠিক আছে');
     done.toggleAttribute('disabled', choosing && !trial);
-    title.textContent = t(choosing ? 'ষোলো আনা! একটা বেছে নাও' : 'সাজগোজ');
+    title.textContent = t(choosing ? reason : 'সাজগোজ');
     coins.hidden = choosing || purse.full();
     if (choosing) {
       ware.textContent = t(trial ? 'গাড়িতে পরিয়ে দেখো কেমন লাগে' : 'যেটা ছোঁবে, গাড়িতে পরে দেখাবে');
@@ -92,8 +94,8 @@ export function createCloset(on: {
   }
 
   const count = () => (el('owned').textContent = digits(`${purse.count()}/${EVERY}`));
-  const open = (shop: boolean) => {
-    choosing = shop;
+  const open = (shop: boolean, why = 'ষোলো আনা! একটা বেছে নাও') => {
+    [choosing, reason] = [shop, why];
     trial = null;
     draw();
     if (!board.open) board.showModal();
@@ -127,6 +129,8 @@ export function createCloset(on: {
     /** What the player's own cart is drawn in, with what is being tried on. */
     look,
     choose: () => open(true),
+    /** The same, for sixteen annas that nobody had to race for. */
+    present: () => open(true, 'উপহার! একটা বেছে নাও'),
     close: () => board.close(),
     isOpen: () => board.open,
   };

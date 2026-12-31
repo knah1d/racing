@@ -26,12 +26,13 @@ import { createHosts } from './hosts.ts';
 import { createHud, formatGap, formatPlace, formatTime } from './hud.ts';
 import { createIdentity } from './identity.ts';
 import { listenForInput, readInput, usingAuto, usingTouch } from './input.ts';
+import { createInstall } from './install.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
 import { createResults, NEAR, type Words } from './results.ts';
 import { createRiver } from './river.ts';
-import { wages } from './purse.ts';
+import { PRICE, wages } from './purse.ts';
 import { paintSigns } from './signs.ts';
 import { underfoot } from './rough.ts';
 import { createSound } from './sound.ts';
@@ -104,6 +105,15 @@ const quality = createQuality(renderer, world.setShadows);
 const sound = createSound();
 const voices = createVoices(sound);
 const mama = createAnnouncer(sound, voices, menu.playerName);
+const install = createInstall({
+  isHome: menu.isHome,
+  say: mama.advise,
+  movedIn() {
+    if (purse.full()) return;
+    purse.earn(PRICE);
+    closet.present();
+  },
+});
 menu.addSwitch('teasing', () => t(mama.isOn() ? 'মামা ও ফুলি: আছে' : 'মামা ও ফুলি: চুপ'), mama.toggle);
 menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ: আছে' : 'শব্দ: নেই'), sound.toggle);
 let helping = localStorage.getItem('help') !== 'off';
@@ -176,6 +186,8 @@ let lane = 1;
 /** What the last race against the computer left everybody with. */
 let won: ReadonlyMap<string, number> = new Map();
 let cameraYaw = 0;
+/** Whether the player has won a race since they were last at home. */
+let triumph = false;
 /** When the results of a lost race came up. */
 let lostAt = -Infinity;
 /** How high the ground is for the camera, which rides over the worst. */
@@ -321,6 +333,8 @@ function goHome() {
   leaveRoom();
   const road = menu.road();
   show(Prediction.waiting(road, menu.playerKind(), mudOn(road)));
+  install.arrive(triumph);
+  triumph = false;
 }
 
 function raceComputer() {
@@ -546,6 +560,7 @@ function followRace(current: Prediction, view: CartState, text: string) {
       best: lap && current.ghost && current.ghost !== challenge ? (beaten ? 1 : -1) : 0,
     });
     lostAt = won ? -Infinity : performance.now();
+    triumph ||= won;
     purse.earn(pay);
     if (!purse.full()) sound.coins(pay);
     if (lap) keepBest(lap);
@@ -566,8 +581,8 @@ function followRace(current: Prediction, view: CartState, text: string) {
   results.update(current, latest ? text : outlook, (id) => nameOf(current, id));
 }
 
-mama.greet();
 menu.ready(invited() ? 'friends' : challenge ? 'challenge' : 'home');
+mama.greet(menu.isHome() && install.open());
 if (invited()) void join();
 else if (challenge) {
   show(Prediction.waiting(challenge.road, menu.playerKind(), challenge.mud, challenge));
