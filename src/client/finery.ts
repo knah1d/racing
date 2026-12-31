@@ -1,7 +1,6 @@
 // The things themselves: what hangs on an ox, a wheel or a driver. Made once and shared by every cart.
 // All of them use materials that the plain carts use too, so putting one on never builds a shader.
 import * as THREE from 'three';
-import type { Assets } from './assets.ts';
 import { CLOTHS, HORNS, paintCloth, RAINBOW } from './items.ts';
 import { ball, bar, bone, box, model, shape, type Vec } from './shapes.ts';
 
@@ -68,31 +67,27 @@ export const paintHorns = () => HORNS.map((bands) => new THREE.MeshStandardMater
   }),
 }));
 
-type Rect = [x: number, y: number, width: number, height: number];
-/** Where the cloths are in the driver's picture of 1024 by 512. */
-const LUNGI: Rect = [512, 0, 512, 352];
-const GAMCHA: Rect = [640, 384, 344, 116];
-
-/** The driver's picture with another lungi or gamcha in it. Painted when somebody first wears it. */
-export function createCloths(images: Assets['images']) {
+/** The pictures of a lungi and a gamcha, laid out flat. Painted when somebody first wears it. */
+export function createCloths() {
   const made = new Map<string, THREE.Texture>();
   return (part: 'lungi' | 'gamcha', item: number): THREE.Texture => {
-    if (!item) return images.driver;
     const known = made.get(part + item);
     if (known) return known;
     const cloth = CLOTHS[part][item];
-    const texture = canvasTexture(1024, 512, (pen) => {
-      pen.drawImage(images.driver.image as CanvasImageSource, 0, 0);
-      paintCloth(pen, cloth, ...(part === 'lungi' ? LUNGI : GAMCHA), cloth.flowers ? 58 : part === 'lungi' ? 42 : 23);
+    const [width, height] = part === 'lungi' ? [512, 352] : [344, 116];
+    const texture = canvasTexture(width, height, (pen) => {
+      paintCloth(pen, cloth, 0, 0, width, height, cloth.flowers ? 58 : part === 'lungi' ? 42 : 23);
       if (part === 'gamcha') return;
-      pen.fillStyle = cloth.hem!;
-      pen.fillRect(512, 320, 512, 16);
+      if (cloth.hem) {
+        pen.fillStyle = cloth.hem;
+        pen.fillRect(0, 320, width, 16);
+      }
       // The road leaves its dust along the bottom.
-      const dust = pen.createLinearGradient(0, 250, 0, 352);
+      const dust = pen.createLinearGradient(0, 250, 0, height);
       dust.addColorStop(0, 'rgb(120 88 56 / 0)');
       dust.addColorStop(1, 'rgb(120 88 56 / 0.4)');
       pen.fillStyle = dust;
-      pen.fillRect(...LUNGI);
+      pen.fillRect(0, 0, width, height);
     });
     made.set(part + item, texture);
     return texture;
@@ -213,13 +208,11 @@ export function createWheelFinery(radius: number): (THREE.Mesh | null)[] {
 
 /** The winner's flowers and the loser's pot, in the order of the prizes, with the bone each belongs to. */
 export function createPrizes(man: THREE.Object3D): (readonly [bone: string, thing: THREE.Mesh] | null)[] {
-  const flowers = Array.from({ length: 40 }, (_, i) => {
-    const angle = turn(i / 40);
-    // From behind the neck down over the chest.
-    const front = (1 + Math.cos(angle)) / 2;
-    const at: Vec = [0.15 * Math.sin(angle), 1.45 - 0.42 * front ** 1.25, -0.115 + 0.28 * Math.min(1, front * 1.35)];
-    return bead(at, [0.036, 0.036, 0.036], i === 0 ? RED : i % 5 === 0 ? 0xfff3d6 : i % 2 ? 0xff8c10 : 0xffc42e);
-  });
+  // From his belly up over the chest and the left shoulder, round behind the neck, and down again on the right.
+  const half: Vec[] = [[0.061, 1.1, 0.162], [0.102, 1.203, 0.149], [0.113, 1.316, 0.13], [0.108, 1.405, 0.07], [0.099, 1.46, -0.019], [0.066, 1.438, -0.085]];
+  const other = half.map(([x, y, z]): Vec => [-x, y, z]).reverse();
+  const loop = new THREE.CatmullRomCurve3([[0, 1.058, 0.177], ...half, [0, 1.401, -0.111], ...other].map((at) => new THREE.Vector3(...(at as Vec))), true);
+  const flowers = loop.getSpacedPoints(40).slice(1).map((at, i) => bead(at.toArray(), [0.034, 0.034, 0.034], i === 39 ? RED : i % 5 === 4 ? 0xfff3d6 : i % 2 ? 0xffc42e : 0xff8c10));
   const profile = [[0.125, -0.13], [0.152, -0.135], [0.15, -0.115], [0.125, -0.09], [0.168, -0.04], [0.178, 0.02], [0.15, 0.085], [0.085, 0.125], [0, 0.135]];
   const clay = 0x2b211b;
   const lime = 0xf4eee0;
@@ -238,6 +231,6 @@ export function createPrizes(man: THREE.Object3D): (readonly [bone: string, thin
   const spots = [-1.25, 1.25, 2.1, -2.1, 3.1].map((a) => ball(onPot(a, 0.02, 0.002), [0.018, 0.018, 0.018], lime));
   const pot = model([shape(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 20), clay), ...face, ...grin, ...spots]);
   // Pushed back a little, so that he can see where he is going.
-  pot.geometry.rotateX(-0.2).translate(0, 1.735, 0.005);
+  pot.geometry.rotateX(-0.2).translate(0, 1.7, 0.005);
   return [null, ['Spine2', hold(model(flowers), bone(man, 'Spine2'))], ['Head', hold(pot, bone(man, 'Head'))]];
 }

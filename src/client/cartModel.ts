@@ -20,7 +20,7 @@ const AXLE = -TUNING.poleLength;
 const MAX_TILT = 0.32;
 /** Where the driver's feet are, on the front planks. */
 export const STAND: Vec = [0, 1.02, -2.95];
-const BESIDE_HIM: Vec = [-0.58, 1.02, -2.85];
+const BESIDE_HIM: Vec = [-0.47, 1.02, -3.12];
 
 /** A cart as it is shown, with what is under it. */
 export interface Shown extends CartState {

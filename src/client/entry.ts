@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { CartState } from '../sim/cart.ts';
 import { today, type createAnnouncer } from './announcer.ts';
 import { STAND } from './cartModel.ts';
-import type { Act } from './driver.ts';
+import { RUN, STOPPING, WALK, type Act } from './driver.ts';
 import lines from './fans.json';
 import type { createDust } from './dust.ts';
 import type { Antic, createHosts } from './hosts.ts';
@@ -18,14 +18,26 @@ type Clip = readonly [text: string, start: number, seconds: number];
 const [SHRUG, SHOUT] = [lines.me.shrug, lines.me.jump] as unknown as [Clip[], Clip[]];
 
 // Places round the cart: metres outwards, away from the middle of the road; up; and ahead of the middle of the oxen.
-/** Where he comes from, where he stops, how far he steps back, and where he takes off. */
-const [FROM, MARK, BACK, OFF] = [[2.25, -7.6], [1.95, -2.35], [3.0, -2.5], [1.62, -2.6]] as const;
-/** Seconds from the first step to the last. */
-const STROLL = 2.9;
-/** How far he goes with two steps, in metres. */
-const [PACE, RUN] = [1.35, 1.7];
+/** Where he stops, how far he steps back, and where he takes off. */
+const [MARK, BACK, OFF] = [[1.95, -2.35], [3.2, -2.79], [1.62, -2.6]] as const;
+/** He comes up the road, a little towards the cart, in radians. */
+const ASLANT = 0.06;
+/** Seconds of walking before he begins to stop, and until he stands. The way he goes is that of the captured steps, or his feet would slide. */
+const [PACING, STROLL] = [1.7, 3.05];
+/** Where he is in his stride at first, in seconds: a stop goes on from there. */
+const STRIDE = 0.05 + 2 * WALK.seconds - PACING;
+/** Seconds after the first one, and after he starts to run, in which a foot comes down. */
+const [STEPS, STRIDES] = [[0.27, 0.85, 1.41, 2.05, 2.55], [0.01, 0.42]] as const;
+/** How long he runs, and where he is in his stride when he takes off, from his left foot. */
+const [UP, TOE] = [0.55, 0.5 + RUN.seconds];
 /** In the air, on his way to the cart, in seconds; and what pulls him down, in m/s². He takes his time up there. */
 const [AIRBORNE, FALL] = [0.78, 12];
+/** How far his hips go down before he takes off, up on his toes, down again before he lands, and on when he does, in metres. */
+const [DIP, TIPTOE, BENT, GIVE] = [0.16, 0.07, 0.05, 0.24];
+/** How fast he goes up and comes down, in m/s; and so long he pushes himself off, and his knees give way. */
+const RISE = (STAND[1] - TIPTOE) / AIRBORNE + (FALL * AIRBORNE) / 2;
+const LAND = FALL * AIRBORNE - RISE;
+const [PUSH, GIVES] = [(2 * (DIP + TIPTOE)) / RISE, (2 * GIVE) / LAND];
 /** The biri is as long on the way. */
 const FLIGHT = 0.9;
 /** After he has landed, in seconds: the race may begin, the camera is behind the cart again, and he rides as always. */
@@ -94,7 +106,6 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
   let out = 1;
   let cart: CartState | null = null;
   let ground = 0;
-  let steps = 0;
   let owed = 0;
   let shown = false;
   /** How often all of it has been seen, and on which day. */
@@ -161,23 +172,24 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
     if (!script) return null;
     const { eyes, shrug, grab, flick, run, leap, land, shrugs } = script;
     const [turn, side] = [turned(), mamaSide()];
-    // He slows down before he stops.
-    const u = clamp(time / STROLL, 0, 1);
-    const way = u < 0.8 ? u / 0.9 : 1 - (1 - u) ** 2 / 0.36;
-    const step = (way * Math.hypot(FROM[0] - MARK[0], FROM[1] - MARK[1])) / PACE;
-    const going = 1 - over(u, 0.72, 1);
+    // How far he still has to go.
+    const tenth = clamp((time - PACING) * 10, 0, STOPPING.length - 1.001);
+    const gone = lerp(STOPPING[Math.floor(tenth)], STOPPING[Math.floor(tenth) + 1], tenth % 1);
+    const left = Math.max(0, PACING - time) * (WALK.metres / WALK.seconds) + STOPPING[STOPPING.length - 1] - gone;
+    const stopped = time - PACING - 1.95;
     const talks = time > shrug && time < shrug + shrugs[2] - 0.15;
     const chatter = talks ? Math.max(0, Math.sin((time - shrug) * 17) * 0.55 + Math.sin((time - shrug) * 29) * 0.45) : 0;
     const blink = Math.max(pulse(time, eyes - 0.75, eyes - 0.6), pulse(time, shrug - 0.13, shrug), pulse(time, STROLL + 0.2, STROLL + 0.33));
     const smug = over(time, eyes + 0.12, eyes + 0.35);
     const one: Act = {
-      at: [out * lerp(FROM[0], MARK[0], way), 0, lerp(FROM[1], MARK[1], way)],
-      facing: lerp(Math.atan2(out * (MARK[0] - FROM[0]), MARK[1] - FROM[1]), turn * 0.55, over(time, STROLL - 0.5, STROLL + 0.1)),
-      step, stride: 0.42 * going, knees: 0.03, apart: 0.05 + 0.03 * (1 - going),
-      // Chest out, chin up, and his shoulders swing more than they need to.
-      lean: -0.05, sway: 0.055 * Math.sin(step * 2 * Math.PI) * going, twist: 0.16 * Math.cos(step * 2 * Math.PI) * going,
-      look: 0.1 * turn * over(time, eyes, eyes + 0.4), nod: -0.1 + 0.05 * chatter - 0.05 * smug,
-      brow: over(time, eyes + 0.22, eyes + 0.4), lids: Math.max(blink, 0.42 * smug, 0.25), smirk: smug * (talks ? 0.5 : 1), mouth: chatter * 0.75,
+      at: [out * (MARK[0] + Math.sin(ASLANT) * left), 0, MARK[1] - Math.cos(ASLANT) * left],
+      facing: lerp(-out * ASLANT, turn * 0.55, over(time, STROLL - 0.5, STROLL + 0.1)),
+      ...(time < PACING ? { gait: 'walk', since: STRIDE + time } : stopped < 0 ? { gait: 'stop', since: time - PACING } : { gait: 'stand', since: stopped }),
+      free: 0, tuck: 0, crouch: 0,
+      // Chest out, chin up.
+      lean: -0.05, twist: 0,
+      look: 0.1 * turn * over(time, eyes, eyes + 0.4), nod: -0.05 + 0.05 * chatter - 0.05 * smug,
+      brow: over(time, eyes + 0.22, eyes + 0.4), lids: Math.max(blink, 0.36 * smug), smirk: smug * (talks ? 0.5 : 1), mouth: chatter * 0.75,
       eyes: 0.95 * side * over(time, eyes, eyes + 0.16),
       carry: 1, aloft: 0, lips: over(time, grab, grab + 0.3), fling: 0, biri: time > grab + 0.28 ? 'hand' : 'mouth', riding: 0,
     };
@@ -193,21 +205,30 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
     // Off to the cart.
     const inwards = -out * (Math.PI / 2 - 0.12);
     const running = clamp((time - run) / (leap - run), 0, 1);
+    const late = Math.min(0, time - leap);
     Object.assign(one, {
-      at: [out * lerp(BACK[0], OFF[0], running), 0, lerp(BACK[1], OFF[1], running)], facing: inwards, step: (running * (BACK[0] - OFF[0])) / RUN + 0.2, stride: 0.72, knees: 0.1 + 0.55 * over(running, 0.7, 1),
-      apart: 0.04, lean: 0.24, sway: 0, twist: 0, look: 0, nod: 0, brow: 0.5, lids: 0, smirk: 0.6, mouth: 0, eyes: 0, carry: 1 - running, lips: 0, fling: 0, biri: 'gone',
+      at: [out * lerp(BACK[0], OFF[0], running), 0, lerp(BACK[1], OFF[1], running)], facing: inwards, gait: 'run', since: TOE - UP * (1 - running),
+      // Down a little first, and then up with all he has.
+      crouch: late < -PUSH ? DIP * over(late, -0.3, -PUSH) : DIP - (DIP + TIPTOE) * (1 + late / PUSH) ** 2,
+      lean: 0, twist: 0, look: 0, nod: 0, brow: 0.5, lids: 0, smirk: 0.6, mouth: 0, eyes: 0, carry: 1 - running, lips: 0, fling: 0, biri: 'gone',
     } satisfies Partial<Act>);
     if (time < leap) return one;
     const up = clamp((time - leap) / AIRBORNE, 0, 1);
     const flies = up * AIRBORNE;
     const [x, y, z] = STAND;
-    const push = (y + (FALL * AIRBORNE ** 2) / 2) / AIRBORNE;
     const high = pulse(up, 0, 1);
-    const settled = over(time, land, land + 0.4);
+    const landing = time - land;
+    const recovers = 1 - over(landing, GIVES + 0.04, 0.68);
+    // As fast as he ran at first, and no longer sideways when he lands.
+    const across = 1 - (1 - up) ** 1.4;
+    // His toes leave the ground last, and his legs swing on for a moment.
+    const toes = TIPTOE * (1 - over(up, 0, 0.15));
     Object.assign(one, {
-      at: [lerp(out * OFF[0], x, up), up < 1 ? push * flies - (FALL * flies ** 2) / 2 : y, lerp(OFF[1], z, up)],
-      facing: inwards * (1 - over(up, 0.15, 1)), stride: 0.55 * high * (1 - up), step: 0.1, knees: up < 1 ? 0.35 + 0.75 * high : 0.8 * (1 - settled), apart: 0.12 + 0.3 * high + 0.14 * (1 - settled) * Number(up === 1),
-      lean: up < 1 ? 0.2 - 0.25 * high : 0.3 * (1 - settled), carry: 0, aloft: up < 1 ? over(up, 0.05, 0.4) : 1 - over(time, land + 0.35, land + 0.8), mouth: 0.8 * high, brow: 0.8, nod: -0.12 * high,
+      at: [lerp(out * OFF[0], x, across), up < 1 ? TIPTOE - toes + RISE * flies - (FALL * flies ** 2) / 2 : y, lerp(OFF[1], z, across)],
+      facing: inwards * (1 - over(up, 0.15, 1)), ...(up < 1 ? { since: TOE + 0.16 * (1 - Math.exp(-flies / 0.16)) } : { gait: 'stand', since: landing }),
+      // His knees come up, his feet reach for the planks, and he goes down deep when he has them.
+      free: over(up, 0, 0.2), tuck: up < 1 ? over(up, 0, 0.45) * (1 - over(up, 0.6, 0.97)) : 0, crouch: up < 1 ? BENT * over(up, 0.6, 1) - toes : landing < GIVES ? BENT + LAND * landing * (1 - landing / (2 * GIVES)) : (BENT + GIVE) * recovers,
+      lean: up < 1 ? 0.2 * over(up, 0, 0.3) - 0.25 * high : lerp(0.2, 0.45, over(landing, 0, 0.2)) * recovers, carry: 0, aloft: up < 1 ? over(up, 0, 0.38) : 1 - over(time, land + 0.35, land + 0.8), mouth: 0.8 * high, brow: 0.8, nod: -0.12 * high,
       // Behind his ear there is always one more.
       lips: over(time, land + 0.55, land + 0.8) * (1 - over(time, land + 1.0, land + 1.3)), biri: time > land + 0.85 ? 'mouth' : 'gone',
       riding: over(time, land + 0.85, land + RIDING),
@@ -250,8 +271,8 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
       const way = facing - 0.2 * mamaSide();
       const close = Number(time > face) * (1 - over(time, grab + 0.05, flick - 0.02));
       const far = lerp(2.5, 1.1, close) - 0.05 * clamp(time - face, 0, grab - face) * close;
-      at(out * (x + Math.sin(way) * far), lerp(1.45, 1.63, close), z + Math.cos(way) * far, eye);
-      at(out * x, lerp(1.3, 1.6, close), z, aim);
+      at(out * (x + Math.sin(way) * far), lerp(1.42, 1.6, close), z + Math.cos(way) * far, eye);
+      at(out * x, lerp(1.27, 1.56, close), z, aim);
       return lerp(wide ? 36 : 56, wide ? 29 : 40, close);
     }
     // Behind the cart with the name on it, as he strolls past; not straight behind, where another one may stand.
@@ -283,14 +304,14 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
       const flick = grab + 0.45;
       const plop = flick + 0.1 + FLIGHT;
       const run = jokes ? plop + (jokes.outcry.i === 1 ? 1.55 : 1.35) : 0;
-      const land = run + 0.46 + AIRBORNE;
+      const land = run + UP + AIRBORNE;
       const never = Infinity;
       script = {
         film: jokes ? 'whole' : quick ? 'quick' : 'leap',
         ...(jokes ? { tease: 0.2, face: Math.max(STROLL + 0.1, shrug - 1.25), eyes: shrug - 0.7, shrug, grab, flick, plop, outcry: plop + 0.4 } : { tease: never, face: never, eyes: never, shrug: never, grab: never, flick: never, plop: never, outcry: never }),
-        run, leap: run + 0.46, land, free: land + (quick ? AT_ONCE : SETTLED), behind: land + (quick ? SOON : BEHIND), shrugs, shout, jokes, burns: outcry?.i === 1,
+        run, leap: run + UP, land, free: land + (quick ? AT_ONCE : SETTLED), behind: land + (quick ? SOON : BEHIND), shrugs, shout, jokes, burns: outcry?.i === 1,
       };
-      [time, was, steps, owed] = [0, -1, 0, 0];
+      [time, was, owed] = [0, -1, 0];
       strip.hidden = quick;
       strip.classList.toggle('short', !jokes);
       document.documentElement.classList.toggle('filming', !quick);
@@ -301,23 +322,19 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
       [cart, out, ground] = [view, side, height];
       was = time;
       time += dt;
-      const { film, tease, shrug, face, flick, plop, outcry, leap, land, shrugs, shout, jokes, burns } = script;
+      const { film, tease, shrug, face, flick, plop, outcry, run, leap, land, shrugs, shout, jokes, burns } = script;
       if (now(tease)) mama.tell(jokes!.tease);
       if (now(shrug)) voices.quip(...shrugs);
       if (now(outcry)) mama.tell(jokes!.outcry);
       // Under his sandals.
       const going = act();
-      if (going && going.stride > 0.1 && time < leap) {
-        const step = Math.floor(going.step * 2);
-        if (step !== steps) sound.stunt('slap', at(out * going.at[0], 0, going.at[2]));
-        steps = step;
-      }
+      if ((jokes && STEPS.some(now)) || STRIDES.some((after) => now(run + after))) sound.stunt('slap', at(out * going!.at[0], 0, going!.at[2]));
       // He blows out what he has drawn in, towards whoever is talking.
       if (time > face - 0.6 && time < face + 0.1) {
         for (owed += dt * 30; owed >= 1; owed--) {
           const [x, , z] = going!.at;
           const [way, far] = [going!.facing + 0.75 * mamaSide(), 0.16 + 0.5 * Math.random()];
-          dust.smoke(at(out * (x + Math.sin(way) * far) + (Math.random() - 0.5) * far * 0.4, 1.56 + (Math.random() - 0.4) * far * 0.4, z + Math.cos(way) * far, tip), 2.4);
+          dust.smoke(at(out * (x + Math.sin(way) * far) + (Math.random() - 0.5) * far * 0.4, 1.53 + (Math.random() - 0.4) * far * 0.4, z + Math.cos(way) * far, tip), 2.4);
         }
       }
       if (now(flick + 0.07)) {

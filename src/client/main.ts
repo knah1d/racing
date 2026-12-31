@@ -827,8 +827,7 @@ renderer.setAnimationLoop((now: number) => {
     hosts.settle(race.track, -lane, heightAt, night);
     hosts.visit((mama.isOn() && (finale.isOn() || results.isOpen()) && models.get(race.selfId)?.seat) || null);
     hosts.update(dt, {
-      speaker: mama.speaker(), mood: mama.mood(), antic: mama.sulks() ? 'sulk' : entry.antic(), cart: view, thrill: mama.thrill(),
-      far: Math.hypot(camera.position.x - hosts.object.position.x, camera.position.z - hosts.object.position.z),
+      speaker: mama.speaker(), mood: mama.mood(), antic: mama.sulks() ? 'sulk' : entry.antic(), cart: view, camera, thrill: mama.thrill(),
     });
     sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), mama.thrill(), dt);
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);

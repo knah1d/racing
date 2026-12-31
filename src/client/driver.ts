@@ -4,38 +4,49 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { itemOf, POT } from '../net/attire.ts';
 import type { Assets } from './assets.ts';
 import { createCloths, createPrizes } from './finery.ts';
-import { createHinge } from './puppet.ts';
+import { createDrape, createHinge, createLeg, createMoves } from './puppet.ts';
 import { ball, bar, bone, model, type Vec } from './shapes.ts';
 
-const SIZE = 0.92;
-/** Where the stick runs through his right fist, in the space of that hand, and which way it points. */
-const GRIP = new THREE.Vector3(0.0117, 0.068, 0.021);
-const STICK_WAY = new THREE.Vector3(0.9695, -0.0968, -0.2251);
-/** From his fist to the tip, in metres. */
+const SIZE = 0.94;
+/** Where the stick runs through his right fist, in the space of that hand, and which way it points. His left hand is its mirror image. */
+const GRIP = new THREE.Vector3(0.0805, 0.0259, -0.0046);
+const STICK_WAY = new THREE.Vector3(0.0106, -0.2159, 0.9764);
+/** From his wrist to the middle of his fist, and from there to the tip of the stick, in metres. */
+const FIST = GRIP.x * SIZE;
 const STICK = 1.25;
 /** The corner of his mouth, in the space of his head. */
-const LIPS = new THREE.Vector3(0.017, 0.037, 0.126);
-const BIRI_WAY = new THREE.Vector3(0.358, -0.113, 0.927);
+const LIPS = new THREE.Vector3(0.0456, 0.1033, 0.021);
+const BIRI_WAY = new THREE.Vector3(0.0219, 0.9333, 0.3584);
 const BIRI = 0.075;
-/** How long his legs are above and below the knee, in metres. */
-const [THIGH, SHIN] = [0.42, 0.41];
+/** How he stands on the planks, his left foot first: how far each foot is from where he was made, and which way its knee points. */
+const STANCE: readonly [foot: Vec, knee: Vec][] = [[[0.03, 0, 0.1], [0.3, 0, 1]], [[-0.03, 0, -0.07], [-0.42, 0, 1]]];
+/** The same in the air, and how far his toes point down there. */
+const TUCKED: readonly [foot: Vec, tip: number][] = [[[-0.01, 0.34, -0.2], 0.75], [[0.0, 0.46, 0.16], 0.25]];
+/** Nobody stands on a cart with straight legs. So far his hips are down, in metres. */
+const STOOP = 0.035;
 /** Where the reins are tied while nobody holds them, in the space of the cart. */
 const HOOK: Vec = [0, 1.02, -2.25];
+
+/** The captured moves he has. Of those that go somewhere: how many seconds and metres two steps take. */
+export type Gait = 'walk' | 'stop' | 'run' | 'stand';
+export const [WALK, RUN] = [{ seconds: 1.1333, metres: 1.514 * SIZE }, { seconds: 0.7667, metres: 2.357 * SIZE }];
+/** How far he still goes while he stops, in metres, for every tenth of a second. */
+export const STOPPING = [0, 0.1297, 0.2695, 0.4386, 0.5841, 0.7205, 0.8432, 0.966, 1.1064, 1.1889, 1.2442, 1.2949, 1.3323, 1.3559, 1.3726, 1.3823, 1.3867, 1.3886, 1.3893, 1.3899, 1.3908].map((way) => way * SIZE);
 
 /** What he does before the race, while he is not riding yet. Shares go from 0 to 1, angles are in radians. */
 export interface Act {
   /** Where his feet are, in the space of the cart: to its left, up, and ahead. And which way he faces, to the left. */
   at: Vec;
   facing: number;
-  /** How far he is in his stride, 0..1, and how far his legs swing. */
-  step: number;
-  stride: number;
-  /** How far his knees are bent, and his legs are apart. */
-  knees: number;
-  apart: number;
-  /** His body: forwards, to his left, and round to his left. */
+  /** The captured move he is in, and for how many seconds. */
+  gait: Gait;
+  since: number;
+  /** His legs do something else than in that move: how far, how much they are drawn up; and how far his hips are down, in metres. */
+  free: number;
+  tuck: number;
+  crouch: number;
+  /** His body, on top of all that: forwards, and round to his left. */
   lean: number;
-  sway: number;
   twist: number;
   /** His head: round to his left, and down. */
   look: number;
@@ -59,6 +70,8 @@ export interface Act {
 
 /** Seconds after the call: the arm is back, the stick lands, it leaves again, the arm is home. */
 const [BACK, LANDS, LEAVES, HOME] = [0.09, 0.16, 0.25, 0.6];
+/** From one captured move into another, in seconds. */
+const SLIDE = 0.22;
 /** Between two blows while the player keeps calling: at least this long, in seconds. */
 const AGAIN = 1.1;
 
@@ -80,7 +93,6 @@ function aim(joint: THREE.Object3D, next: THREE.Object3D, direction: THREE.Vecto
 /** Prepares the man once. The returned function gives every cart its own. */
 export function createDriverFactory({ models, images }: Assets) {
   const man = models.driver.scene;
-  man.rotation.y = Math.PI / 2;
   man.scale.setScalar(SIZE);
   const skin = new THREE.MeshStandardMaterial({ map: images.driver, roughness: 0.9, side: THREE.DoubleSide, vertexColors: true });
   man.traverse((o) => {
@@ -90,9 +102,10 @@ export function createDriverFactory({ models, images }: Assets) {
   });
   const base = new THREE.Group();
   base.add(man);
-  const cloths = createCloths(images);
-  /** The man in each lungi, made when somebody first wears it. */
-  const skins = [skin];
+  const cloths = createCloths();
+  /** Every lungi, made when somebody first wears it. */
+  const lungis: THREE.MeshStandardMaterial[] = [];
+  const lungi = (item: number) => (lungis[item] ??= Object.assign(skin.clone(), { map: cloths('lungi', item) }));
   const prizes = createPrizes(base);
 
   const pose = (names: readonly string[], ways: Vec[]) => {
@@ -131,15 +144,14 @@ export function createDriverFactory({ models, images }: Assets) {
     left: [pose(left, [[0.55, 0.75, 0.25], [0.3, 0.95, 0.1]]), pose(left, [[0.35, 0.9, 0.2], [-0.15, 0.95, 0.2]])],
   };
 
-  // For the film before the race: the stick on his shoulder, his left arm swinging as he walks, and what it does with the biri.
+  // For the film before the race: the stick on his shoulder, and what his left hand does with the biri.
   const shouldered = poseStick([[-0.32, -0.9, 0.22], [0.2, 0.72, 0.66]], [0.12, 0.42, -0.9]);
-  const swinging = [pose(left, [[0.24, -0.93, -0.3], [0.12, -0.97, 0.1]]), pose(left, [[0.2, -0.93, 0.3], [0.05, -0.75, 0.62]])];
   const flung = pose(left, [[0.62, -0.05, 0.78], [0.5, 0.42, 0.76]]);
   const tasting = (() => {
     const [upper, fore, hand] = left.map((name) => bone(base, name));
     const [from, elbow, wrist] = [upper, fore, hand].map((joint) => joint.getWorldPosition(vector()));
     const to = bone(base, 'Head').localToWorld(LIPS.clone()).add(new THREE.Vector3(0.05, -0.045, 0.045)).sub(from);
-    const [long, short] = [elbow.distanceTo(from), wrist.distanceTo(elbow) + GRIP.y * SIZE];
+    const [long, short] = [elbow.distanceTo(from), wrist.distanceTo(elbow) + FIST];
     const far = to.length();
     to.normalize();
     const bend = (long ** 2 - short ** 2 + far ** 2) / (2 * far);
@@ -167,28 +179,28 @@ export function createDriverFactory({ models, images }: Assets) {
 
   return function createDriver(paint: number) {
     const object = clone(base);
-    const legs = (['Left', 'Right'] as const).map((side) => ['UpLeg', 'Leg', 'Foot'].map((part) => createHinge(object, side + part)));
-    const [spine, skull, sight, frown, lids, smirk, jaw] = [['Spine1'], ['Head'], ['LeftSight', 'RightSight'], ['LeftBrow', 'RightBrow'], ['Lids'], ['Smirk'], ['Jaw']].map((names) => names.map((name) => createHinge(object, name)));
-    const cloth = new THREE.MeshStandardMaterial({ map: images.driver, color: paint, roughness: 1, side: THREE.DoubleSide, vertexColors: true });
+    const moves = createMoves(object, models.driver.animations);
+    const legs = (['Left', 'Right'] as const).map((side) => createLeg(object, side));
+    const [hips, chest, head, jaw] = ['Hips', 'Spine1', 'Head', 'Jaw'].map((name) => createHinge(object, name));
+    const [sight, lids, brows, tails, smile] = ['Sight', 'Lid', 'Brow', 'BrowOut', 'Smile'].map((name) => ['Left', 'Right'].map((side) => createHinge(object, side + name)));
+    const root = bone(object, 'Root');
+    const drape = createDrape(object, legs);
+    const cloth = new THREE.MeshStandardMaterial({ map: cloths('gamcha', 0), color: paint, roughness: 1, side: THREE.DoubleSide, vertexColors: true });
     const loose = bone(object, 'gamcha-end');
     for (const part of [loose, bone(object, 'gamcha')]) {
       part.traverse((o) => {
         if (o instanceof THREE.Mesh) o.material = cloth;
       });
     }
-    const body: THREE.SkinnedMesh[] = [];
-    object.traverse((o) => {
-      if (o instanceof THREE.SkinnedMesh) body.push(o);
-    });
+    // The man and his lungi hang on the same joints, so these are only worked out once.
+    const [body, skirt] = object.getObjectsByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh[];
+    skirt.bind(body.skeleton, skirt.bindMatrix);
+    skirt.material = lungi(0);
     const gamcha = bone(object, 'gamcha');
     const places = prizes.map((prize) => prize && bone(object, prize[0]));
     const won = prizes.map((prize) => prize && prize[1].clone());
     const hang = loose.quaternion.clone();
     const [arm, reinArm] = [right, left].map((names) => names.map((name) => bone(object, name)));
-    const [chest, head] = ['Spine1', 'Head'].map((name) => {
-      const joint = bone(object, name);
-      return { joint, straight: joint.quaternion.clone() };
-    });
     const ember = bone(object, 'biri');
     const [shoulder, elbow, way] = [vector(), vector(), vector()];
     const struck = arm.map(() => new THREE.Quaternion());
@@ -200,10 +212,14 @@ export function createDriverFactory({ models, images }: Assets) {
     let calling = false;
     /** The two of them take turns. */
     let ox = 0;
-    let time = 0;
+    let time = Math.random() * 9;
     let steering = 0;
-    /** What he has done last, if he is not simply riding. */
+    let speed = 0;
+    /** What he has done last, if he is not simply riding, and the captured move he comes from, when he has just changed it. */
     let acting: Act | null = null;
+    let before = { gait: 'stand' as Gait, since: 0, at: -Infinity };
+    /** When that was. */
+    let acted = 0;
     const hook = vector();
 
     /** Bends the arm so that the tip of the stick is at the target. */
@@ -212,7 +228,7 @@ export function createDriverFactory({ models, images }: Assets) {
       const [upper, fore, hand] = arm;
       upper.getWorldPosition(shoulder);
       const long = fore.getWorldPosition(vector()).distanceTo(shoulder);
-      const short = hand.getWorldPosition(vector()).distanceTo(fore.getWorldPosition(vector())) + GRIP.y * SIZE;
+      const short = hand.getWorldPosition(vector()).distanceTo(fore.getWorldPosition(vector())) + FIST;
       way.copy(target).sub(shoulder);
       const far = clamp(way.length() - STICK, 0.25, (long + short) * 0.985);
       way.normalize();
@@ -228,6 +244,14 @@ export function createDriverFactory({ models, images }: Assets) {
       swing(hand, now.copy(STICK_WAY).transformDirection(hand.matrixWorld), way);
     }
 
+    /** Puts his feet where they belong on the planks, or draws them up. */
+    function stand(tuck: number, share = 1) {
+      legs.forEach((leg, i) => {
+        const [[foot, knee], [raised, tip]] = [STANCE[i], TUCKED[i]];
+        leg.to(leg.ankle.map((at, k) => at + foot[k] + (raised[k] - foot[k]) * tuck) as Vec, knee, tip * tuck, share);
+      });
+    }
+
     /** Puts his biri between his lips, takes it into his left hand from where it is, or hides it. */
     function hold(where: Act['biri']) {
       if (where === 'hand') reinArm[2].attach(ember);
@@ -239,13 +263,15 @@ export function createDriverFactory({ models, images }: Assets) {
       ember.visible = where !== 'gone';
     }
 
+    // On his cart his arms and legs have their own places, and the rest of them stays like this.
+    moves.play('stand', 0);
+
     return {
       object,
       /** Puts on a lungi, a gamcha and what the last race left. */
       dress(look: number, prize: number) {
-        const [lungi, wrap] = [itemOf(look, 'lungi'), itemOf(look, 'gamcha')];
-        skins[lungi] ??= Object.assign(skin.clone(), { map: cloths('lungi', lungi) });
-        for (const mesh of body) mesh.material = skins[lungi];
+        const wrap = itemOf(look, 'gamcha');
+        skirt.material = lungi(itemOf(look, 'lungi'));
         cloth.map = cloths('gamcha', wrap);
         cloth.color.set(wrap ? 0xffffff : paint);
         won.forEach((thing, i) => {
@@ -253,11 +279,11 @@ export function createDriverFactory({ models, images }: Assets) {
           if (thing && i === prize) places[i]!.add(thing);
         });
         // There is no room for both on one head.
-        gamcha.visible = prize !== POT;
+        gamcha.visible = loose.visible = prize !== POT;
       },
       /** His left fist, in the world, once he has been drawn into place. */
       fist(out: THREE.Vector3) {
-        reinArm[2].localToWorld(out.copy(GRIP).setX(-GRIP.x));
+        reinArm[2].localToWorld(out.copy(GRIP).setZ(-GRIP.z));
         return acting ? out.lerp(object.parent!.localToWorld(hook.set(...HOOK)), 1 - acting.riding) : out;
       },
       /** Where the biri burns. */
@@ -280,19 +306,21 @@ export function createDriverFactory({ models, images }: Assets) {
         calling = urge;
 
         steering += (turning - steering) * Math.min(1, dt * 9);
-        chest.joint.quaternion.copy(chest.straight);
-        chest.joint.rotateY(-steering * 0.32);
-        head.joint.quaternion.copy(head.straight);
-        head.joint.rotateY(-steering * 0.3);
-        head.joint.rotateX(0.06 + Math.sin(time * 1.7) * 0.03);
+        speed = pace;
+        const gallop = smoothstep(pace, 7.3, 9);
+        const blow = since < LANDS ? smoothstep(since, BACK, LANDS) ** 1.6 : 1 - smoothstep(since, LEAVES, HOME);
+        const beat = time * 8;
+        // He never stands quite still. What the planks do goes into his hips and his knees, and his eyes stay on the road.
+        moves.play('stand', time, 1, !!acting);
+        const lean = 0.05 + gallop * 0.12 + blow * 0.2 + ride.pitch * 0.8 - 0.1 * joy;
+        hips.more(lean * 0.55, 0, 0);
+        chest.more(lean * 0.45, -steering * 0.32 + Math.sin(beat) * 0.22 * joy, 0);
+        head.more(0.06 - lean * 0.6 - 0.22 * joy, -steering * 0.3, 0);
+        root.position.y -= (STOOP + clamp(ride.crouch * 1.4 + gallop * 0.06, -0.02, 0.17) + 0.07 * (1 - Math.abs(Math.cos(beat))) * joy) / SIZE;
+        stand(0);
         const pulled = steering < 0 ? reins.left : reins.right;
         reinArm.forEach((joint, i) => joint.quaternion.slerpQuaternions(reins.middle[i], pulled[i], Math.min(1, Math.abs(steering) * 1.15)));
 
-        const gallop = smoothstep(pace, 7.3, 9);
-        const blow = since < LANDS ? smoothstep(since, BACK, LANDS) ** 1.6 : 1 - smoothstep(since, LEAVES, HOME);
-        object.rotation.x = 0.05 + gallop * 0.12 + blow * 0.2 + ride.pitch * 0.8;
-        // His knees bend, at a gallop always a little. The lungi hides how.
-        object.scale.y = 1 - clamp(ride.crouch * 0.8 + gallop * 0.035, -0.02, 0.1);
         // The arm goes back first, wherever it was.
         const lift = Math.max(gallop * (0.55 + Math.sin(time * 9) * 0.12), since < LANDS ? smoothstep(since, 0, BACK) : 0);
         if (blow > 0) {
@@ -304,70 +332,63 @@ export function createDriverFactory({ models, images }: Assets) {
           if (blow > 0) joint.quaternion.slerp(struck[i], blow);
         });
         if (joy > 0) {
-          const beat = time * 8;
           arm.forEach((joint, i) => joint.quaternion.slerp(waved.slerpQuaternions(cheers.right[0][i], cheers.right[1][i], 0.5 + 0.5 * Math.sin(beat)), joy));
           reinArm.forEach((joint, i) => joint.quaternion.slerp(waved.slerpQuaternions(cheers.left[0][i], cheers.left[1][i], 0.5 + 0.5 * Math.cos(beat)), joy));
-          chest.joint.rotateY(Math.sin(beat) * 0.22 * joy);
-          head.joint.rotateX(-0.22 * joy);
-          object.rotation.x -= 0.1 * joy;
           // He hops on the planks.
           object.position.y += Math.abs(Math.cos(beat)) * 0.13 * joy;
         }
 
         // The end of the gamcha flies up behind him.
         loose.quaternion.copy(hang);
-        loose.rotateZ(-clamp(pace / 12, 0, 1) * 0.75 - Math.sin(time * (3 + pace * 0.7)) * (0.05 + pace * 0.012));
+        loose.rotateX(clamp(pace / 12, 0, 1) * 0.75 + Math.sin(time * (3 + pace * 0.7)) * (0.05 + pace * 0.012));
         return before < LANDS && since >= LANDS ? ox : null;
       },
-      /** Lets him act instead of ride. Call after `update`, with null once it is over. */
+      /** Lets him act instead of ride. Call after every `update`, with null while there is nothing to act. */
       act(now: Act | null) {
         const last = acting;
         acting = now;
-        if (!now) {
-          if (!last) return;
+        if (now) {
+          const share = 1 - now.riding;
+          // From one captured move he slides into the next, unless the film has just been cut.
+          if (last && last.gait !== now.gait) before = { gait: last.gait, since: last.since, at: Math.hypot(last.at[0] - now.at[0], last.at[2] - now.at[2]) < 0.5 ? acted : -Infinity };
+          const slid = (time - before.at) / SLIDE;
+          if (slid < 1) moves.play(before.gait, before.since + time - before.at, share);
+          moves.play(now.gait, now.since, share * smoothstep(slid, 0, 1));
+          object.position.lerp(hook.set(...now.at), share);
+          object.rotation.set(0, now.facing * share, object.rotation.z * now.riding);
+          hips.more(now.lean * 0.5 * share, 0, 0);
+          chest.more(now.lean * 0.5 * share, now.twist * share, 0);
+          head.more(now.nod * share, now.look * share, 0);
+          if (now.crouch) {
+            // His hips go down or up, and a foot that stands stays where it is.
+            const down = (now.crouch * share) / SIZE;
+            for (const leg of legs) leg.keep();
+            root.position.y -= down;
+            for (const leg of legs) leg.back(down);
+          }
+          if (now.free) stand(now.tuck, now.free);
+
+          arm.forEach((joint, i) => joint.quaternion.slerp(shouldered[i], now.carry * share).slerp(cheers.right[0][i], now.aloft * share));
+          reinArm.forEach((joint, i) => joint.quaternion.slerp(tasting[i], now.lips * share).slerp(flung[i], now.fling * share).slerp(cheers.left[0][i], now.aloft * share));
+
+          // One eyebrow goes up, most of all its end, the other one down a little.
+          brows[0].move(0, 0.005 * now.brow, 0);
+          tails[0].move(0, 0.01 * now.brow, 0);
+          brows[1].move(0, -0.003 * now.brow, 0.001 * now.brow);
+          for (const lid of lids) lid.move(0, -0.0092 * now.lids, 0.001 * now.lids);
+          smile[0].move(0.006 * now.smirk, 0.009 * now.smirk, -0.004 * now.smirk);
+          jaw.turn(0.2 * now.mouth, 0, 0);
+          for (const eye of sight) eye.turn(0, 0.5 * now.eyes, 0);
+          // Only now is his hand where the biri is.
+          if (now.biri !== (last?.biri ?? 'mouth')) hold(now.biri);
+          acted = time;
+        } else if (last) {
           hold('mouth');
-          for (const one of [...legs.flat(), ...sight]) one.turn(0, 0, 0);
-          for (const one of [...frown, ...lids, ...smirk]) one.move(0, 0, 0);
-          jaw[0].turn(0, 0, 0);
+          for (const one of [jaw, ...sight]) one.turn(0, 0, 0);
+          for (const one of [...brows, ...tails, ...lids, ...smile]) one.move(0, 0, 0);
           object.rotation.y = 0;
-          return;
         }
-        const share = 1 - now.riding;
-        const { step, stride, knees } = now;
-        // Whichever foot is lower stands on the ground.
-        const reaches = legs.map(([thigh, shin, foot], i) => {
-          const beat = 2 * Math.PI * (step + i / 2);
-          const forward = (stride * Math.cos(beat) + knees) * share;
-          const bent = (stride * (0.3 + 2.1 * Math.max(0, -Math.sin(beat))) + 2 * knees) * share;
-          const out = (i ? -1 : 1) * now.apart * share;
-          thigh.turn(-forward, 0, out);
-          shin.turn(bent, 0, 0);
-          foot.turn((forward - bent) * 0.85, 0, -out);
-          return THIGH * Math.cos(forward) + SHIN * Math.cos(forward - bent);
-        });
-        object.position.lerp(hook.set(...now.at), share);
-        object.position.y -= (THIGH + SHIN - Math.max(...reaches)) * share;
-        object.rotation.set(object.rotation.x * now.riding + now.lean * share, now.facing * share, object.rotation.z * now.riding - now.sway * share);
-        object.scale.y = 1 + (object.scale.y - 1) * now.riding;
-        spine[0].turn(0, now.twist, 0, share, waved.copy(chest.joint.quaternion));
-        skull[0].turn(now.nod, now.look, 0, share, waved.copy(head.joint.quaternion));
-
-        const swing = 0.5 - 0.5 * Math.cos(2 * Math.PI * step) * Math.min(1, stride * 3);
-        arm.forEach((joint, i) => joint.quaternion.slerp(shouldered[i], now.carry * share).slerp(cheers.right[0][i], now.aloft * share));
-        reinArm.forEach((joint, i) => {
-          waved.slerpQuaternions(swinging[0][i], swinging[1][i], swing).slerp(tasting[i], now.lips).slerp(flung[i], now.fling).slerp(cheers.left[0][i], now.aloft);
-          joint.quaternion.slerp(waved, share);
-        });
-
-        // One eyebrow goes up, the other one down a little.
-        frown[0].move(0, 0.013 * now.brow, 0);
-        frown[1].move(0, -0.004 * now.brow, 0.002 * now.brow);
-        lids[0].move(0, -0.0098 * now.lids, 0.0012 * now.lids);
-        smirk[0].move(0.006 * now.smirk, 0.011 * now.smirk, -0.004 * now.smirk);
-        jaw[0].turn(0.17 * now.mouth, 0, 0);
-        for (const eye of sight) eye.turn(0, 0.5 * now.eyes, 0);
-        // Only now is his hand where the biri is.
-        if (now.biri !== (last?.biri ?? 'mouth')) hold(now.biri);
+        drape(clamp(speed / 10, 0, 1), time);
       },
       dispose: () => cloth.dispose(),
     };
