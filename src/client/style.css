@@ -43,7 +43,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--cream); outline
 /* The menu focuses its main button for keyboards; thumbs do not need to see that. */
 .touch #menu button:focus-visible { outline: none; }
 kbd { display: inline-block; min-width: 1.7em; padding: 0 0.4em; text-align: center; font: 700 13px/1.5 "Hind Siliguri", sans-serif; color: var(--night); background: var(--cream); border-radius: 4px; }
-.touch kbd, html:not(.touch) .for-touch { display: none; }
+.touch kbd, .touch .for-keys, html:not(.touch) .for-touch, html:not(.touch, .auto) .for-auto { display: none; }
 
 /* A pressed tin plate: it stands proud of the board, and goes in under a thumb. */
 .tin { --enamel: var(--blue); --lip: #0a245c; min-height: 50px; padding: 6px 18px; font: 700 21px/1.3 var(--lettering); color: var(--cream); background: var(--enamel); border-radius: 9px; box-shadow: inset 0 0 0 2px var(--night), inset 0 0 0 4px var(--cream), 0 5px var(--lip), 0 5px 0 2px var(--night); transition: translate 60ms, box-shadow 60ms; }

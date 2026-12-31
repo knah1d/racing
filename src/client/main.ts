@@ -22,7 +22,7 @@ import { createDust } from './dust.ts';
 import { createFair } from './fair.ts';
 import { createFinale } from './finale.ts';
 import { createHud, formatGap, formatPlace, formatTime } from './hud.ts';
-import { listenForInput, readInput, usingTouch } from './input.ts';
+import { listenForInput, readInput, usingAuto, usingTouch } from './input.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
@@ -728,7 +728,7 @@ renderer.setAnimationLoop((now: number) => {
     while (pending >= STEP) {
       own = readInput();
       if (race.running && race.heat.clock > -3 * TICK_RATE && race.self.cart.lap <= race.heat.laps) coach.tick(race.self.cart, own, race.heat.clock, race.track);
-      const input = helping && usingTouch() ? steady(race.track, own, race.self.cart) : own;
+      const input = helping && usingAuto() ? steady(race.track, own, race.self.cart) : own;
       const { clock } = race.heat;
       const waiting = race.self.cart.called !== AWAY;
       race.tick(input);

@@ -11,7 +11,7 @@ const GAME_KEYS = new Set([
 
 const down = new Set<string>();
 const thumbs = { steer: 0, gallop: false, stop: false, left: false, right: false };
-/** Ticks an arrow has been held. */
+/** Ticks an arrow or a steering key has been held. */
 let arrowTicks = 0;
 let resetPressed = false;
 let active = false;
@@ -31,6 +31,16 @@ export function setArrows(on: boolean): void {
 }
 
 export const usingTouch = () => touch;
+
+let auto = localStorage.getItem('driving') !== 'manual';
+/** Whether the oxen trot on their own: always for thumbs, and with keys unless the player would rather hold one down. */
+export const usingAuto = () => touch || auto;
+
+export function setAuto(on: boolean): void {
+  auto = on;
+  localStorage.setItem('driving', on ? 'auto' : 'manual');
+  document.documentElement.classList.toggle('auto', on);
+}
 
 function setTouch(on: boolean): void {
   touch = on;
@@ -59,6 +69,7 @@ function releaseAll(): void {
 export function listenForInput(): void {
   setTouch(touch);
   setArrows(arrows);
+  setAuto(auto);
   // Follow whichever the player used last; some laptops have both.
   addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'touch' && !touch) setTouch(true);
@@ -155,8 +166,7 @@ function listenForSteering(): void {
 const held = (...codes: string[]) => (codes.some((c) => down.has(c)) ? 1 : 0);
 
 /** Arrows start gently, for small corrections, and pull harder the longer they are held. */
-function arrowSteer(): number {
-  const way = Number(thumbs.right) - Number(thumbs.left);
+function arrowSteer(way: number): number {
   arrowTicks = way ? arrowTicks + 1 : 0;
   return way * Math.min(1, 0.4 + arrowTicks / 40);
 }
@@ -166,11 +176,12 @@ export function readInput(): CartInput {
   const reset = resetPressed;
   resetPressed = false;
   if (!active) return { ...NO_INPUT, reset };
+  const keys = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft');
+  const arrows = Number(thumbs.right) - Number(thumbs.left) || (auto ? keys : 0);
   return {
-    // With thumbs, the oxen trot on their own.
-    throttle: touch ? 1 : held('KeyW', 'ArrowUp'),
+    throttle: usingAuto() ? 1 : held('KeyW', 'ArrowUp'),
     brake: thumbs.stop ? 1 : held('KeyS', 'ArrowDown'),
-    steer: thumbs.steer || arrowSteer() || held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
+    steer: thumbs.steer || arrowSteer(arrows) || keys,
     urge: thumbs.gallop || held('Space', 'ShiftLeft', 'ShiftRight') === 1,
     reset,
   };

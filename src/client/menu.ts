@@ -4,7 +4,7 @@ import { KINDS } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
 import { ROADS } from '../sim/track.ts';
 import { ownBest } from './challenge.ts';
-import { el, pressReset, setActive, setArrows, usingArrows, usingTouch } from './input.ts';
+import { el, pressReset, setActive, setArrows, setAuto, usingArrows, usingAuto, usingTouch } from './input.ts';
 import { formatTime } from './hud.ts';
 import { cssPaint } from './paint.ts';
 import { createRoadSigns } from './roadSign.ts';
@@ -230,6 +230,7 @@ export function createMenu(toast: (text: string) => void, on: {
     label();
   };
   addSwitch('steering', () => t(usingArrows() ? 'স্টিয়ারিং: তীর' : 'স্টিয়ারিং: লাগাম'), () => setArrows(!usingArrows()));
+  addSwitch('driving', () => t(usingAuto() ? 'চালানো: অটো' : 'চালানো: ম্যানুয়াল'), () => setAuto(!usingAuto()));
   // Written in the language it leads to.
   addSwitch('language', () => (language === 'bn' ? 'English' : 'বাংলা'), switchLanguage);
 

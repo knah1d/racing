@@ -4,7 +4,7 @@ import { aheadTo } from '../sim/fair.ts';
 import { FORD, WIND } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
 import { shelf } from './challenge.ts';
-import { el, usingArrows, usingTouch } from './input.ts';
+import { el, usingArrows, usingAuto, usingTouch } from './input.ts';
 import { t } from './text.ts';
 
 /** What is different on a road. Each is said once, when it matters, for a few seconds. */
@@ -66,7 +66,7 @@ export function createCoach() {
     tick(cart: CartState, input: CartInput, clock: number, track: Track) {
       let text = '';
       if (lesson === 0) {
-        text = !usingTouch() ? 'A আর D চেপে গাড়ি ঘোরাও, W চাপলে চলবে' : usingArrows() ? 'তীর চেপে গাড়ি ঘোরাও' : 'লাগাম ডানে-বামে টেনে গাড়ি ঘোরাও';
+        text = !usingTouch() ? (usingAuto() ? 'A আর D চেপে গাড়ি ঘোরাও' : 'A আর D চেপে গাড়ি ঘোরাও, W চাপলে চলবে') : usingArrows() ? 'তীর চেপে গাড়ি ঘোরাও' : 'লাগাম ডানে-বামে টেনে গাড়ি ঘোরাও';
         if (Math.abs(input.steer) > 0.25) practised++;
         // Nobody should race on without hearing about the gallop.
         if (clock > 0 && (practised > TICK_RATE / 2 || clock > 6 * TICK_RATE)) next();
