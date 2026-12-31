@@ -408,8 +408,8 @@ html:not(.friends, .signing) #lobby { display: none; }
   #mama { font-size: 17px; }
   #keep { grid-template-columns: 52px 1fr auto; gap: 6px; }
   #keep img { width: 64px; height: 64px; margin: -8px 0 -8px -14px; }
-  #keep b { font-size: 15px; }
-  #keep span { padding-inline: 8px; font-size: 15px; }
+  #keep b { font-size: min(15px, 2.2vw); line-height: 1.15; }
+  #keep span { width: min-content; padding-inline: 8px; font-size: 15px; }
   #tie { border-width: 22px; border-image-width: 22px; }
   #tie h2 { font-size: 26px; }
   #tie ol { margin-block: 4px 8px; }
@@ -473,10 +473,11 @@ html:not(.friends, .signing) #lobby { display: none; }
   #notice { max-width: 92vw; }
   #mama { top: calc(var(--edge-top) + 206px); max-width: calc(100vw - 74px); }
   .posing #mama { top: auto; bottom: calc(var(--edge-bottom) + 440px); max-width: calc(100vw - 58px); }
-  #keep { grid-template-columns: 58px 1fr auto; gap: 8px; }
-  #keep img { width: 72px; height: 72px; margin: -10px 0 -8px -14px; }
-  #keep b { font-size: 17px; }
-  #keep span { padding-inline: 9px; font-size: 17px; }
+  /* No higher than the title, or it hides the road that hangs below. */
+  #keep { grid-template-columns: 48px 1fr auto; gap: 8px; }
+  #keep img { width: 62px; height: 62px; margin: -8px 0 -8px -14px; }
+  #keep b { font-size: min(17px, 4vw); line-height: 1.2; }
+  #keep span { width: min-content; padding-inline: 9px; font-size: 16px; }
   #tie { border-width: 22px; border-image-width: 22px; }
   #tie ol { grid-template-columns: 1fr; }
   #tie li { display: grid; grid-template-columns: 128px 1fr; column-gap: 14px; text-align: left; }
