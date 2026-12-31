@@ -35,35 +35,19 @@ export interface Words {
 }
 
 /** What everybody sees after the finish. Racing again is one tap away. */
-export function createResults(on: { again: () => void; menu: () => void; choose: () => void; send: (button: HTMLElement, name: string) => void }) {
+export function createResults(on: { again: () => void; menu: () => void; choose: () => void; send: (button: HTMLElement) => void }) {
   const [box, verdict, margin, standing, next, again] =
     ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map((id) => el(id));
-  const [send, challenger] = [el('send'), el<HTMLInputElement>('challenger')];
+  const send = el('send');
   let shown = '';
   let paid = '';
   let tip = 0;
   let words: Words = {};
-  let known = false;
 
   again.addEventListener('click', on.again);
   el('to-menu').addEventListener('click', on.menu);
   el('choose').addEventListener('click', on.choose);
-  send.addEventListener('click', () => {
-    if (!known && challenger.hidden) {
-      // A friend wants to know whose ghost it is. Asked once, and it may stay empty.
-      challenger.hidden = false;
-      standing.hidden = true;
-      challenger.focus();
-      return;
-    }
-    known = true;
-    on.send(send, challenger.value);
-  });
-  challenger.addEventListener('keydown', (e) => {
-    // Enter ends the name; it does not start a race.
-    e.stopPropagation();
-    if (e.key === 'Enter') challenger.blur();
-  });
+  send.addEventListener('click', () => on.send(send));
   // Not Space: that may still be held from the last gallop.
   addEventListener('keydown', (e) => {
     if (e.code !== 'Enter' || e.repeat || box.hidden || el('menu').hasAttribute('open')) return;
@@ -74,8 +58,8 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
   return {
     isOpen: () => !box.hidden,
     hide: () => (box.hidden = true),
-    /** `named` when the player has given a name before; `pay` is what the race just earned. */
-    show(about: Words = {}, named = true, pay = 0) {
+    /** `pay` is what the race just earned. */
+    show(about: Words = {}, pay = 0) {
       words = about;
       el('earned').textContent = t('+{n} আনা', { n: pay });
       drawCoins(el('coins'), pay);
@@ -83,15 +67,12 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       send.hidden = !words.send;
       send.textContent = words.send ?? '';
       delete send.dataset.label;
-      known = named;
-      challenger.hidden = true;
-      standing.hidden = false;
       shown = '';
       tip = (tip + 1) % TIPS.length;
       box.hidden = false;
     },
-    /** Call every frame: the others may still be coming in. `outlook` is about the next race. */
-    update({ heat, names, riders, selfId, latest, track }: Prediction, outlook: string) {
+    /** Call every frame: the others may still be coming in. `outlook` is about the next race, and `nameOf` says what to call somebody. */
+    update({ heat, riders, selfId, latest, track }: Prediction, outlook: string, nameOf: (id: string) => string) {
       next.textContent = outlook;
       const left = `${purse.annas()} ${purse.offer().length}`;
       if (left !== paid) {
@@ -112,7 +93,7 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       const other = order[at ? at - 1 : 1];
       const gap = at ? heat.gap(other, selfId) : heat.gap(selfId, other);
       verdict.textContent = at ? t('{place} হয়েছো', { place: formatPlace(at + 1) }) : t('জিতেছো!');
-      const about = { name: t(names.get(other) ?? ''), gap: formatGap(gap ?? 0) };
+      const about = { name: other ? nameOf(other) : '', gap: formatGap(gap ?? 0) };
       if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
       else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
       else margin.textContent = t((track.bank ? RIVER_TIPS : track.treats ? FAIR_TIPS : TIPS)[tip]);
@@ -125,7 +106,7 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       standing.replaceChildren(...order.map((id, i) => {
         const row = document.createElement('li');
         const time = heat.finished.get(id);
-        for (const text of [formatPlace(i + 1), t(names.get(id)!), time !== undefined ? formatTime(time) : t(over ? 'শেষ হয়নি' : 'আসছে…')]) {
+        for (const text of [formatPlace(i + 1), nameOf(id), time !== undefined ? formatTime(time) : t(over ? 'শেষ হয়নি' : 'আসছে…')]) {
           row.append(Object.assign(document.createElement('span'), { textContent: text }));
         }
         if (latest && order.length > 2) row.append(Object.assign(document.createElement('b'), { textContent: t('{n} জয়', { n: wins(id) }) }));

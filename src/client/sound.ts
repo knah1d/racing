@@ -6,17 +6,19 @@ import type { Place, Places } from './village.ts';
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
 const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19, market: 24, night: 12, frying: 13.5 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch', 'mama'] as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch'] as const;
 /** Not fetched before somebody goes to the river, or to the fair. */
 const RIVER: readonly string[] = ['wind', 'water', 'terns', 'wings', 'splash', 'wade'];
 const FAIR: readonly string[] = ['market', 'night', 'frying', 'fireworks', 'munch'];
-/** The man on the loudspeaker, only for those who want to hear him. */
-const MAMA = 'mama';
+/** Those who have something to say about the race, only for whoever wants to hear them. */
+const STANDS = ['mama', 'fuli', 'fans'];
 /** Files with several short sounds in a row: how many, and seconds for each. */
 const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35], fireworks: [4, 2], munch: [3, 1.05] } as const;
 
 type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
+/** Part of a recording: the file, and where in it, in seconds. */
+export type Part = readonly [file: string, start: number, seconds: number];
 
 const WHEEL_TURN = 4.9;
 /** How many different ones of each noise there are, so that no two in a row are the same. */
@@ -27,6 +29,8 @@ const MADE_RATE = 24000;
 const HEARING = 45;
 /** How loud the loudspeakers are, over everything on the road. */
 const MIKE = 1.15;
+/** Between a name and what comes after it, in seconds. */
+const BREATH = 0.06;
 const between = (from: number, to: number) => from + Math.random() * (to - from);
 
 /** What a cart's hooves are heard through. One for each cart, because of every hoof there is a new sound to start. */
@@ -53,13 +57,14 @@ export function createSound() {
   /** Whether that is the road by the river, or the one through the fair. */
   let river = false;
   let fair = false;
-  const files = new Map<Name, Promise<ArrayBuffer>>();
+  const files = new Map<string, Promise<ArrayBuffer>>();
   let context: AudioContext | null = null;
   const all = [...Object.keys(LOOPS), ...ONCE] as Name[];
-  request(all.filter((name) => !RIVER.includes(name) && !FAIR.includes(name) && name !== MAMA));
+  request(all.filter((name) => !RIVER.includes(name) && !FAIR.includes(name)));
 
-  function request(names: Name[]) {
+  function request(names: readonly string[]) {
     for (const name of names) {
+      if (files.has(name)) continue;
       const file = fetch(`/sounds/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${name}: ${r.status}`))));
       // Reported once, when decoding; an early failure must not count as unhandled.
       file.catch(() => {});
@@ -77,7 +82,7 @@ export function createSound() {
   /** Wind in the ears, from the player's own speed. */
   let rush: GainNode;
   const made = new Map<Made, AudioBuffer[]>();
-  const sounds = new Map<Name, AudioBuffer>();
+  const sounds = new Map<string, AudioBuffer>();
   const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
   const wait = { moo: 9, herd: 5, crow: 12, rooster: 20, tern: 3, bang: 6 };
@@ -87,7 +92,7 @@ export function createSound() {
   /** The loudspeakers on their poles: what is said on the mike goes in here. */
   let mike: { into: AudioNode; gain: GainNode; pan: StereoPannerNode } | null = null;
   /** What is being said on it. */
-  let call: { source: AudioBufferSourceNode; ends: number } | null = null;
+  let call: { sources: AudioBufferSourceNode[]; ends: number } | null = null;
   /** Whoever is speaking now. */
   let voice: { source: AudioBufferSourceNode; loudness: GainNode; ends: number } | null = null;
 
@@ -143,7 +148,7 @@ export function createSound() {
     for (const name of files.keys()) decode(c, name);
   }
 
-  function decode(c: AudioContext, name: Name) {
+  function decode(c: AudioContext, name: string) {
     files.get(name)!.then((bytes) => c.decodeAudioData(bytes)).then((buffer) => {
       sounds.set(name, buffer);
       if (name === 'hooves') made.get('hoof')?.forEach(blend);
@@ -281,10 +286,17 @@ export function createSound() {
     return { into: low, gain, pan };
   }
 
-  /** Takes the mike away from him. */
+  /** Takes the mike away from whoever has it. */
   function unplug() {
-    call?.source.stop();
+    call?.sources.forEach((source) => source.stop());
     call = null;
+  }
+  /** Nobody talks over somebody else. */
+  function hush() {
+    if (!voice) return;
+    voice.loudness.gain.setTargetAtTime(0, context!.currentTime, 0.015);
+    voice.source.stop(context!.currentTime + 0.08);
+    voice = null;
   }
 
   return {
@@ -292,8 +304,8 @@ export function createSound() {
     visit(next: Places) {
       if (next === places) return;
       [places, river, fair] = [next, !!next.shores, !!next.horns];
-      if (river && !files.has('wind')) request(RIVER as Name[]);
-      if (fair && !files.has('market')) request(FAIR as Name[]);
+      if (river) request(RIVER);
+      if (fair) request(FAIR);
     },
     isOn: () => on,
     toggle() {
@@ -338,17 +350,13 @@ export function createSound() {
     },
     /** People are glad about something new. */
     applaud: () => context?.state === 'running' && play('roar', 0.9),
-    /** Plays one line from the file of voices. `who` is the cart it comes from; null for the player's own driver. */
-    speak(start: number, seconds: number, who: { x: number; z: number } | null, loud = 1) {
-      const buffer = sounds.get('voices');
+    /** Plays one line from a file of voices. `who` is where it comes from; null for the player's own driver. */
+    speak(start: number, seconds: number, who: { x: number; z: number } | null, loud = 1, file = 'voices') {
+      const buffer = sounds.get(file);
       if (!buffer || context?.state !== 'running') return;
       const now = context.currentTime;
       unplug();
-      // Nobody talks over themselves.
-      if (voice) {
-        voice.loudness.gain.setTargetAtTime(0, now, 0.015);
-        voice.source.stop(now + 0.08);
-      }
+      hush();
       const { near, pan } = who ? from(who, 14) : { near: 1, pan: 0 };
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -360,20 +368,30 @@ export function createSound() {
       source.start(now, Math.max(0, start - 0.03), seconds + 0.1);
       voice = { source, loudness, ends: now + seconds };
     },
-    /** Fetches what the man on the loudspeaker says. */
-    hire: () => files.has(MAMA) || request([MAMA]),
+    /** Fetches what the man on the loudspeaker and the others beside the road say. */
+    hire: () => request(STANDS),
+    /** Fetches how a name is called. */
+    learn: (file: string) => request([file]),
+    has: (file: string) => sounds.has(file),
     unplug,
-    /** One of his lines: thin, a little broken, and back again from the far end of the road. */
-    announce(start: number, seconds: number) {
-      const buffer = sounds.get(MAMA);
-      if (!buffer || context?.state !== 'running') return;
+    /** Says something on the mike: thin, a little broken, and back again from the far end of the road. Several parts follow each other, and one that is not here yet is left out. Returns how long it takes, in seconds. */
+    announce(parts: readonly Part[]): number {
+      const known = parts.filter(([file, , seconds]) => seconds && sounds.has(file));
+      if (!known.length || context?.state !== 'running') return 0;
       mike ??= buildHorns(context);
       unplug();
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(mike.into);
-      source.start(context.currentTime, Math.max(0, start - 0.03), seconds + 0.1);
-      call = { source, ends: context.currentTime + seconds };
+      hush();
+      let at = context.currentTime;
+      const sources = known.map(([file, start, seconds]) => {
+        const source = context!.createBufferSource();
+        source.buffer = sounds.get(file)!;
+        source.connect(mike!.into);
+        source.start(at, Math.max(0, start - 0.03), seconds + 0.1);
+        at += seconds + BREATH;
+        return source;
+      });
+      call = { sources, ends: at };
+      return at - context.currentTime;
     },
     /** The stick on the rump of an ox: a dry crack with a thud under it. */
     crack(at: { x: number; z: number }) {
@@ -486,8 +504,8 @@ export function createSound() {
       play('wings', 0.5 * near, pan, 0.88);
       play('terns', 0.12 * near, pan, 0.8);
     },
-    /** Call once per frame. `resting` means the menu is open, `joy` 1 that the player has just won. */
-    update(carts: Iterable<readonly [string, Shown]>, selfId: string, yaw: number, resting: boolean, joy: number, dt: number) {
+    /** Call once per frame. `resting` means the menu is open, `joy` 1 that the player has just won, and `thrill` 0..1 how exciting the race is. */
+    update(carts: Iterable<readonly [string, Shown]>, selfId: string, yaw: number, resting: boolean, joy: number, thrill: number, dt: number) {
       if (!context || context.state !== 'running') return;
       if (quiet !== resting) {
         quiet = resting;
@@ -522,10 +540,10 @@ export function createSound() {
       };
       const crowd = gather(places.crowds, 11);
       // People get louder when somebody gallops past them.
-      const thrill = 0.65 + 0.35 * Math.min(1, pace / 12);
-      hear('crowd', Math.max(joy, Math.min(0.85, crowd.total / 26) * thrill), crowd.pan * (1 - joy));
+      const loud = 0.65 + 0.35 * Math.min(1, pace / 12);
+      hear('crowd', Math.max(joy, Math.min(0.85, crowd.total / 26 + 0.45 * thrill) * loud), crowd.pan * (1 - joy));
       const drums = gather(places.drums, 17);
-      hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5)), drums.pan * (1 - joy));
+      hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5 + 0.4 * thrill)), drums.pan * (1 - joy));
       // The crowd lets a winner finish what they are shouting, and then roars.
       const listening = (joy && voice && voice.ends > context.currentTime) || (call && call.ends > context.currentTime);
       ease(around.gain, listening ? 0.5 : 1);

@@ -128,6 +128,8 @@
           <p id="laps"><button type="button"></button><button type="button"></button><button type="button"></button> <span data-t>পাক</span></p>
           <label id="ask" for="name" data-t>গাড়ির পেছনে কী নাম লিখবে?</label>
           <input id="name" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" />
+          <p id="hints"></p>
+          <p id="amiss" role="alert" hidden></p>
         </div>
         <p id="record" hidden><b id="best"></b><span id="picture"></span></p>
       </section>
@@ -158,6 +160,7 @@
           <button id="steering" class="for-touch" type="button"></button>
           <button id="driving" class="for-keys" type="button"></button>
           <button id="steady" class="for-auto" type="button"></button>
+          <button id="rename" type="button"></button>
           <button id="language" type="button"></button>
         </p>
         <p id="pages">
@@ -173,7 +176,6 @@
       <p id="margin"></p>
       <ol id="standing"></ol>
       <p id="next"></p>
-      <input id="challenger" placeholder="তোমার নাম" maxlength="30" autocomplete="off" enterkeyhint="done" hidden />
       <div>
         <button id="to-menu" type="button" class="tin" data-t>মেনু</button>
         <button id="send" type="button" class="tin"></button>

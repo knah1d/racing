@@ -74,12 +74,14 @@ export interface Snapshot {
 
 const NAME_LENGTH = 14;
 
-/** Makes a name fit to show to others. May be empty. */
+/** Makes a name fit to show to others: what a sign painter has no letters for is left out. May be empty. */
 export function cleanName(raw: unknown): string {
   if (typeof raw !== 'string') return '';
+  const painted = raw.slice(0, 200).replace(/[^\p{L}\p{M}\p{N}\u200c\u200d.'’-]+/gu, ' ').trim();
+  if (!/[\p{L}\p{N}]/u.test(painted)) return '';
   // Whole letters: Bangla vowel signs belong to the letter before them.
-  const letters = [...new Intl.Segmenter('bn').segment(raw.slice(0, 200).replace(/[\p{Cc}\s]+/gu, ' ').trim())];
-  return letters.slice(0, NAME_LENGTH).map(({ segment }) => segment.slice(0, 8)).join('');
+  const letters = [...new Intl.Segmenter('bn').segment(painted)];
+  return letters.slice(0, NAME_LENGTH).map(({ segment }) => segment.slice(0, 8)).join('').trim();
 }
 
 export function packInput(input: CartInput): PackedInput {

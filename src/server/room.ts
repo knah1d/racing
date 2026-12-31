@@ -1,6 +1,6 @@
 import { Room, ServerError, type Client } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { cleanName, CODE_TAKEN, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
+import { CODE_TAKEN, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
@@ -115,7 +115,7 @@ export class RaceRoom extends Room {
     this.onMessage('road', (client: Client, road: unknown) => this.race.setRoad(client.sessionId, road));
     this.onMessage('kind', (client: Client, kind: unknown) => this.race.setKind(client.sessionId, kind));
     this.onMessage('look', (client: Client, look: unknown) => this.race.setLook(client.sessionId, look));
-    this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, cleanName(name)));
+    this.onMessage('name', (client: Client, name: unknown) => this.race.rename(client.sessionId, name));
     let ticks = 0;
     let empty = 0;
     this.setFixedTimestep(() => {
@@ -135,7 +135,7 @@ export class RaceRoom extends Room {
   onJoin(client: Client, { key: secret, fresh, name, kind, look }: JoinOptions): void {
     const key = typeof secret === 'string' ? secret.slice(0, 64) : '';
     if (fresh === true && this.opener !== undefined && this.opener !== key) throw new ServerError(CODE_TAKEN, 'This code is taken');
-    if (!this.race.join(client.sessionId, key, cleanName(name), kind, look)) throw new ServerError(ROOM_FULL, 'This room is full');
+    if (!this.race.join(client.sessionId, key, name, kind, look)) throw new ServerError(ROOM_FULL, 'This room is full');
     this.opener ??= key;
     this.publish();
   }

@@ -42,6 +42,8 @@ const PULLING = 0.12;
 const OTHER_WAY = 2.2;
 /** Friends and rivals are heard within this many metres. */
 const EARSHOT = 24;
+/** Where the words of somebody beside the road hang, in metres above the ground. */
+const OVERHEAD = 2.3;
 /** A new place counts once it has been held this long, so two carts side by side do not quarrel all the way. */
 const SETTLED = 0.7;
 
@@ -78,7 +80,9 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   /** Until when somebody is speaking, and how much it matters. */
   let busy = 0;
   let weight = 0;
+  /** Whose bubble it is: the driver of a cart, or a place beside the road. */
   let speaker = '';
+  let stand: { x: number; z: number } | null = null;
   let place = 0;
   let newPlace = 0;
   let placeSince = 0;
@@ -105,7 +109,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     // Over the noise of the crowd.
     sound.speak(start, seconds, null, event === 'win' ? 1.5 : 1);
     mine.say(text, Math.max(1.3, seconds + 0.2), toLeft);
-    [busy, weight, speaker] = [time + seconds, matters, ''];
+    [busy, weight, speaker, stand] = [time + seconds, matters, '', null];
     return true;
   }
 
@@ -122,7 +126,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     const [text, start, seconds] = pick(clips);
     sound.speak(start, seconds, cart);
     theirs.say(text, Math.max(1.3, seconds + 0.2), Math.random() < 0.5);
-    [busy, weight, speaker] = [time + seconds, 1, id];
+    [busy, weight, speaker, stand] = [time + seconds, 1, id, null];
   }
 
   /** Whoever drove into the other gets shouted at, or shouts first. */
@@ -143,8 +147,14 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     cheer: () => say('start'),
     /** Nobody on the road is speaking. */
     silent: () => time > busy + 0.3,
-    /** The man on the loudspeaker is speaking: only the end of the race is worth shouting over him. */
-    wait: (seconds: number) => ([busy, weight, speaker] = [time + seconds, 8, '']),
+    /** Somebody is speaking on the mike: only the end of the race is worth shouting over that. */
+    wait: (seconds: number) => ([busy, weight, speaker, stand] = [time + seconds, 8, '', null]),
+    /** Somebody who stands beside the road shouts something. */
+    hail(text: string, start: number, seconds: number, from: { x: number; z: number }) {
+      sound.speak(start, seconds, from, 1.35, 'fans');
+      theirs.say(text, Math.max(1.6, seconds + 0.3), Math.random() < 0.5);
+      [busy, weight, speaker, stand] = [time + seconds, 1, '', from];
+    },
     /** For something new to wear. */
     boast: () => say('fresh'),
     /** Call once per frame while the race goes on. `input` is what the player does with their own hands, `prize` what the last race left them with. */
@@ -211,7 +221,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     /** Keeps the bubbles above the heads. `head` gives the place above somebody's head. */
     draw(selfId: string, head: (id: string) => ((out: THREE.Vector3) => THREE.Vector3) | undefined, camera: THREE.Camera, dt: number) {
       mine.follow(head(selfId), camera, dt);
-      theirs.follow(speaker ? head(speaker) : undefined, camera, dt);
+      theirs.follow(stand ? (out) => out.set(stand!.x, OVERHEAD, stand!.z) : speaker ? head(speaker) : undefined, camera, dt);
     },
     /** For the menu and the results, which cover the road. */
     hush() {

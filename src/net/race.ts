@@ -7,6 +7,7 @@ import { staysDry, withMud } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import { ROADS, type Track } from '../sim/track.ts';
 import { cleanLook, prizes } from './attire.ts';
+import { nameAmong } from './names.ts';
 import { CLOSING, SEATS, unpackInput, type Snapshot } from './protocol.ts';
 
 /** How long to assume a silent rider still holds the same keys. */
@@ -112,7 +113,7 @@ export class Race {
   }
 
   /** Gives a connection a cart. Returns false when the room is full. */
-  join(session: string, key = '', name = '', kind: unknown = 0, look: unknown = 0): boolean {
+  join(session: string, key = '', name: unknown = '', kind: unknown = 0, look: unknown = 0): boolean {
     const riders = [...this.riders.values()];
     const own = key ? riders.find((r) => r.key === key) : undefined;
     // Between races a newcomer sends everyone to the start line, unless it is somebody coming back.
@@ -120,7 +121,7 @@ export class Race {
     // Otherwise a cart without a driver is free to take: it may be the same person in another browser.
     const seat = own ?? [...this.riders.values()].find((r) => !r.session);
     if (seat) {
-      Object.assign(seat, { session, key, name: name || seat.name, ready: false }, freshLink());
+      Object.assign(seat, { session, key, name: this.nameFor(name, seat) || seat.name, ready: false }, freshLink());
       this.setKind(session, kind);
       this.setLook(session, look);
       return true;
@@ -130,7 +131,7 @@ export class Race {
     const taken = new Set([...this.riders.values()].map((r) => r.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    this.riders.set(session, { slot, session, key, name, ready: false, kind: 0, look: 0, prize: 0, cart: createCart(this.track, slot), ...freshLink() });
+    this.riders.set(session, { slot, session, key, name: this.nameFor(name), ready: false, kind: 0, look: 0, prize: 0, cart: createCart(this.track, slot), ...freshLink() });
     this.setKind(session, kind);
     this.setLook(session, look);
     return true;
@@ -144,9 +145,9 @@ export class Race {
     else Object.assign(rider, { session: '', ready: false, standIn: new Rival(CHARACTERS[1], STAND_IN_LEVEL, Math.random) });
   }
 
-  rename(session: string, name: string): void {
+  rename(session: string, name: unknown): void {
     const rider = this.find(session)?.[1];
-    if (rider) rider.name = name;
+    if (rider) rider.name = this.nameFor(name, rider);
   }
 
   /** `road` is the one that is ready on their screen, if any. */
@@ -158,7 +159,8 @@ export class Race {
   /** Ignored when it was meant for an earlier round. */
   setReady(session: string, round: unknown, ready: unknown): void {
     const rider = this.find(session)?.[1];
-    if (rider && round === this.round) rider.ready = ready === true;
+    // Nobody races under an empty board.
+    if (rider && round === this.round) rider.ready = ready === true && !!rider.name;
   }
 
   /** For the next race; somebody who is not racing now sits in it at once. */
@@ -305,6 +307,11 @@ export class Race {
   /** Only the host decides about the next race, and only between races. */
   private mayChoose(session: string): boolean {
     return (!this.running || this.over) && this.find(session)?.[0] === this.host;
+  }
+
+  /** No two in a room go by the same name. */
+  private nameFor(name: unknown, rider?: Rider): string {
+    return nameAmong(name, [...this.riders.values()].filter((r) => r !== rider).map((r) => r.name));
   }
 
   private find(session: string): [string, Rider] | undefined {

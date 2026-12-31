@@ -1,8 +1,7 @@
 // মাইক মামা, the man on the loudspeaker: what he remembers of the player, what he bets, and which of his lines fits.
 // He makes fun of how somebody drives, never of who they are; and whoever keeps losing gets a kind word instead.
+import { createRepertoire, type Lines, type Saying } from './repertoire.ts';
 
-/** What he can say at each moment. */
-export type Lines<Moment extends string> = Record<Moment, readonly (readonly [text: string, start: number, seconds: number])[]>;
 export type Dare = 'betLast' | 'betNoWin' | 'betFirst' | 'dareTired';
 type Ending = 'told' | 'ateMike' | 'streak' | 'win' | 'betrayed' | 'kind' | 'better' | 'hair' | 'lastHome' | 'ghost' | 'record' | 'lose' | 'paid';
 type Greeting = 'hello' | 'back';
@@ -18,13 +17,6 @@ export interface Outcome {
   gap: number | null;
   /** How the lap compares with their own best: 1 better, -1 worse, 0 when there is nothing to compare. */
   best: number;
-}
-
-export interface Saying<Moment extends string> {
-  moment: Moment;
-  text: string;
-  start: number;
-  seconds: number;
 }
 
 /** What he pays when he loses a bet, in annas. */
@@ -47,10 +39,8 @@ export function createMama<Moment extends string>(lines: Lines<Moment | Own>, sa
   } catch {
     // He forgets.
   }
-  const names = (list: unknown) => (Array.isArray(list) ? list.filter((name) => typeof name === 'string') : []) as string[];
   const count = (n: unknown) => (Number.isInteger(n) && (n as number) >= 0 ? (n as number) : 0);
-  const heard = new Set(names(kept.heard));
-  let recent = names(kept.recent);
+  const repertoire = createRepertoire<Any>(lines, kept, BEFORE_AGAIN, random);
   let day = count(kept.day);
   /** Races won or lost in a row, and how the last one ended. */
   let [wins, losses] = [count(kept.wins), count(kept.losses)];
@@ -58,24 +48,15 @@ export function createMama<Moment extends string>(lines: Lines<Moment | Own>, sa
   /** The bet on this race, and whether he ate his mike if he loses it. */
   let bet: Dare | null = null;
   let onTheMike = false;
-  const keep = () => save(JSON.stringify({ day, wins, losses, ended, heard: [...heard], recent }));
+  const keep = () => save(JSON.stringify({ day, wins, losses, ended, ...repertoire.memory() }));
   const any = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
 
-  /** One of the lines for this moment, best a new one. Null when they were all heard lately, unless he `must`. */
   function say(moment: Any, must = false, only?: number): Saying<Any> | null {
-    const all = lines[moment].map((line, i) => ({ line, i, name: `${moment}-${i + 1}` })).filter(({ i }) => only === undefined || i === only);
-    const rested = all.filter(({ name }) => !recent.includes(name));
-    const unheard = rested.filter(({ name }) => !heard.has(name));
-    // Otherwise the one that was heard longest ago.
-    const oldest = [...all].sort((a, b) => recent.indexOf(a.name) - recent.indexOf(b.name)).slice(0, 1);
-    const choice = any(unheard.length ? unheard : rested.length ? rested : must ? oldest : []);
-    if (!choice) return null;
-    const { name, line: [text, start, seconds] } = choice;
-    heard.add(name);
-    recent = [...recent.filter((other) => other !== name), name].slice(-BEFORE_AGAIN);
-    if (moment === 'betNoWin') onTheMike = choice.i === lines.betNoWin.length - 1;
+    const saying = repertoire.say(moment, must, only === undefined ? undefined : (i) => i === only);
+    if (!saying) return null;
+    if (moment === 'betNoWin') onTheMike = saying.i === lines.betNoWin.length - 1;
     keep();
-    return { moment, text, start, seconds };
+    return saying;
   }
 
   return {

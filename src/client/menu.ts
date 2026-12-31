@@ -1,8 +1,10 @@
 import type { Prediction } from '../net/prediction.ts';
+import { DRIVERS, troubleWith, type Trouble } from '../net/names.ts';
 import { cleanName, SEATS } from '../net/protocol.ts';
 import { KINDS } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
 import { ROADS } from '../sim/track.ts';
+import { knownNames } from './calls.ts';
 import { ownBest } from './challenge.ts';
 import { el, pressReset, setActive, setArrows, setAuto, usingArrows, usingAuto, usingTouch } from './input.ts';
 import { formatTime } from './hud.ts';
@@ -26,8 +28,16 @@ async function fillScreen(): Promise<void> {
 /** How long the room has to answer a choice before the buttons show what it says itself, in ms. */
 const ANSWER = 1500;
 
-/** Nobody to race yet, looking for friends, or the kind of race the player chose. */
-type Mode = 'home' | 'meet' | 'computer' | 'friends' | 'challenge';
+/** Nobody to race yet, writing the name on the cart, looking for friends, or the kind of race the player chose. */
+type Mode = 'home' | 'name' | 'meet' | 'computer' | 'friends' | 'challenge';
+
+const AMISS: Record<Trouble, string> = {
+  none: 'গাড়ির একটা নাম তো লাগবে!',
+  rude: 'এই নাম গ্রামে চলবে না! অন্য একটা দাও।',
+  taken: 'এই নামে একজন মাঠেই আছে! অন্য একটা দাও।',
+};
+/** How many names are offered to somebody who cannot think of one. */
+const HINTS = 4;
 
 /** The signs beside the player's cart, which double as the pause menu, and the "turn your phone" screen. */
 export function createMenu(toast: (text: string) => void, on: {
@@ -41,6 +51,8 @@ export function createMenu(toast: (text: string) => void, on: {
   laps: (laps: number) => void;
   road: (road: number) => void;
   name: (name: string) => void;
+  /** The player has settled on this name. */
+  named: (name: string) => void;
   kind: (kind: number) => void;
 }) {
   const menu = el<HTMLDialogElement>('menu');
@@ -74,8 +86,20 @@ export function createMenu(toast: (text: string) => void, on: {
   const seatButtons = numbered('seats', SEATS);
   const lapButtons = numbered('laps', LAPS);
   const name = el<HTMLInputElement>('name');
-  /** Among friends everybody races under a name. It is on the back of their cart. */
-  const nameless = () => mode === 'friends' && !name.value;
+  const [hints, amiss] = [el('hints'), el('amiss')];
+  /** The name as a sign painter would write it. */
+  let written = '';
+  let raw = '';
+  const ownName = () => {
+    if (raw !== name.value) [raw, written] = [name.value, cleanName(name.value)];
+    return written;
+  };
+  /** Nobody races without a name on the back of their cart, or under that of somebody else on the road. */
+  const trouble = () => troubleWith(name.value, mode === 'friends' ? [] : DRIVERS);
+  const nameless = () => mode === 'name' || (mode === 'friends' && !!trouble());
+  /** Whether the player has said in this visit that the name is right, and what they wanted to do before they were asked. */
+  let confirmed = false;
+  let after = () => {};
   const [carts, dress] = [el('carts'), el('dress')];
   let kind = Number(localStorage.getItem('cart'));
   if (!KINDS[kind]) kind = 0;
@@ -99,6 +123,8 @@ export function createMenu(toast: (text: string) => void, on: {
     [choices, trusted] = [remembered(), 0];
     started = false;
     document.documentElement.classList.toggle('friends', mode === 'friends');
+    document.documentElement.classList.toggle('signing', mode === 'name');
+    amiss.hidden = true;
     title.hidden = modes.hidden = mode !== 'home';
     meeting.hidden = mode !== 'meet';
     room.hidden = mode === 'home' || mode === 'meet';
@@ -108,7 +134,7 @@ export function createMenu(toast: (text: string) => void, on: {
     restart.hidden = mode !== 'computer';
     invite.hidden = true;
     play.disabled = mode === 'friends';
-    play.textContent = t(mode === 'friends' ? 'আমি তৈরি' : mode === 'challenge' ? 'চ্যালেঞ্জ নাও' : 'চালিয়ে যাও');
+    play.textContent = t(mode === 'friends' ? 'আমি তৈরি' : mode === 'challenge' ? 'চ্যালেঞ্জ নাও' : mode === 'name' ? 'এই নামেই নামবো!' : 'চালিয়ে যাও');
   };
   const open = () => {
     if (menu.open) return;
@@ -122,21 +148,45 @@ export function createMenu(toast: (text: string) => void, on: {
   };
 
   const takeChallenge = () => {
+    setMode('challenge');
     on.challenge();
     play.textContent = t('চালিয়ে যাও');
     restart.hidden = false;
     menu.close();
   };
 
+  /** Goes on once there is a good name on the cart. Asked once in every visit; whoever has been here before only has to nod. */
+  const askName = (then: () => void) => {
+    if (confirmed) return then();
+    setMode('name');
+    after = then;
+    offer();
+    name.value ||= hints.firstElementChild!.textContent!;
+    if (!usingTouch()) play.focus();
+  };
+  /** Says what is wrong with the name, if anything. */
+  const complain = () => {
+    const wrong = trouble();
+    amiss.hidden = !wrong;
+    if (wrong) amiss.textContent = t(AMISS[wrong]);
+    return !!wrong;
+  };
   play.addEventListener('click', () => {
-    if (mode === 'challenge' && !started) return takeChallenge();
+    if (mode === 'challenge' && !started) return askName(takeChallenge);
     // On an iPhone the name may still be being written.
     name.blur();
-    if (!nameless()) return menu.close();
-    name.focus();
-    name.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, 380);
+    if (mode !== 'name' && mode !== 'friends') return menu.close();
+    if (complain()) {
+      name.focus();
+      name.animate({ translate: ['0', '-9px', '8px', '-5px', '3px', '0'] }, 380);
+      return;
+    }
+    setName(name.value);
+    confirmed = true;
+    if (mode === 'name') after();
+    else menu.close();
   });
-  computer.addEventListener('click', raceComputer);
+  computer.addEventListener('click', () => askName(raceComputer));
   restart.addEventListener('click', () => (mode === 'challenge' ? takeChallenge() : raceComputer()));
   const meet = (trouble = '') => {
     setMode('meet');
@@ -165,15 +215,43 @@ export function createMenu(toast: (text: string) => void, on: {
     on.home();
     computer.focus();
   });
-  name.value = localStorage.getItem('name') ?? '';
+  name.value = cleanName(localStorage.getItem('name'));
   const setName = (raw: string) => {
     name.value = cleanName(raw);
     localStorage.setItem('name', name.value);
+    rename.textContent = t('নাম: {name}', { name: name.value });
+    rename.hidden = !name.value;
   };
+  const rename = el('rename');
+  rename.addEventListener('click', () => {
+    confirmed = false;
+    askName(() => setMode('home'));
+  });
+  setName(name.value);
+  /** Names for somebody who cannot think of one: the village knows how to call these. */
+  const offer = () => {
+    const picks = knownNames(HINTS).map((one) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: one });
+      button.addEventListener('click', () => {
+        name.value = one;
+        amiss.hidden = true;
+        on.named(one);
+      });
+      return button;
+    });
+    const others = Object.assign(document.createElement('button'), { type: 'button', className: 'others', textContent: t('অন্য নাম') });
+    others.addEventListener('click', offer);
+    hints.replaceChildren(...picks, others);
+  };
+  name.addEventListener('input', () => (amiss.hidden = true));
   name.addEventListener('change', () => {
     // It can be changed, but not taken away.
-    setName(cleanName(name.value) || (localStorage.getItem('name') ?? ''));
+    if (!cleanName(name.value)) name.value = localStorage.getItem('name') ?? '';
+    name.value = cleanName(name.value);
+    if (complain()) return;
+    if (mode === 'friends') setName(name.value);
     on.name(name.value);
+    on.named(name.value);
   });
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
   // Esc would close the menu before there is a road to drive on.
@@ -243,14 +321,13 @@ export function createMenu(toast: (text: string) => void, on: {
     open,
     /** Does nothing while there is still a name to give. */
     close: () => void (nameless() || menu.close()),
-    /** Whether the player is writing their name. */
-    isNaming: () => menu.open && document.activeElement === name,
+    /** Whether the player is choosing or writing their name. */
+    isNaming: () => menu.open && (mode === 'name' || document.activeElement === name),
     goHome() {
       open();
       home.click();
     },
-    playerName: () => name.value,
-    setName,
+    playerName: ownName,
     playerKind: () => kind,
     road: () => choices.road,
     choices: () => choices,
@@ -300,7 +377,7 @@ export function createMenu(toast: (text: string) => void, on: {
       if (el('picture').textContent !== picture) el('picture').textContent = picture;
     },
     /** Shows who is here, and in a room of friends how far along everybody is. `arriving` is how much of a road's surroundings has been downloaded, or null when nothing is missing. */
-    showRace({ riders, names: now, latest, running, selfId, heat, ghost, track }: Prediction, news: string, arriving: (road: number) => number | null) {
+    showRace({ riders, names: now, latest, running, selfId, heat, ghost, track }: Prediction, news: string, arriving: (road: number) => number | null, nameOf: (id: string) => string) {
       reset.hidden = !running;
       // In the middle of a race there is no changing carts or clothes.
       carts.hidden = dress.hidden = running && !latest?.over && !heat.finished.has(selfId);
@@ -328,10 +405,10 @@ export function createMenu(toast: (text: string) => void, on: {
       const mayPick = mode === 'home' || (mode === 'friends' && (!latest || latest.picker === selfId));
       const best = mode === 'home' ? ownBest(road) : null;
       const note = share !== null ? t('আসছে {n}%', { n: Math.floor(share * 100) })
-        : latest?.over ? (mayPick ? t('পরের রাস্তা তুমি বাছো!') : t('রাস্তা বাছবে {name}', { name: t(now.get(latest.picker) ?? '') }))
+        : latest?.over ? (mayPick ? t('পরের রাস্তা তুমি বাছো!') : t('রাস্তা বাছবে {name}', { name: nameOf(latest.picker) }))
         : best ? t('সেরা {time}', { time: formatTime(best.time) }) : t(latest?.rain ? 'কাদার দৌড়' : ROADS[road].trait);
       roadSigns.show(road, note, mayPick);
-      roadSigns.hang(mode !== 'computer' && mode !== 'meet' && (!running || !!latest?.over), !!latest?.over);
+      roadSigns.hang(mode !== 'name' && mode !== 'computer' && mode !== 'meet' && (!running || !!latest?.over), !!latest?.over);
       if (latest) {
         play.textContent = t(running ? 'চালিয়ে যাও' : 'আমি তৈরি');
         if (news || running) status.textContent = news || t('দৌড় চলছে');
@@ -342,7 +419,7 @@ export function createMenu(toast: (text: string) => void, on: {
         const wins = rider?.wins ? `${t('{n} জয়', { n: rider.wins })} · ` : '';
         const waiting = rider && !running && id !== selfId && !rider.here;
         const note = wins + t(rider && !rider.session ? 'কম্পিউটার চালাচ্ছে' : waiting ? (rider.away ? 'অন্য অ্যাপে আছে' : 'রাস্তা আসছে…') : KINDS[cart.kind].name);
-        return { name: `${t(now.get(id)!)}${rider?.ready ? ' ✓' : ''}`, note, paint: cssPaint(slot) };
+        return { name: `${nameOf(id)}${rider?.ready ? ' ✓' : ''}`, note: id === selfId && nameOf(id) !== t('তুমি') ? `${t('তুমি')} · ${note}` : note, paint: cssPaint(slot) };
       });
       if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
       name.style.setProperty('--paint', cssPaint(riders.get(selfId)?.slot ?? 0));

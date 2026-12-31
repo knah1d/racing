@@ -48,6 +48,10 @@ for (const seats of [2, 3, 4]) {
     here(last);
     wait(5 * 60 * TICK_RATE);
     assert.equal(race.running, false, 'started before the last friend was ready');
+    race.setReady(last, race.round, true);
+    wait(5);
+    assert.equal(race.running, false, 'started with an empty board on the last cart');
+    race.rename(last, last);
     race.setHere(last, -1, false);
     race.setReady(last, race.round, true);
     wait(5);
@@ -88,7 +92,7 @@ test('while the friends count down, whoever leaves, goes to another app or to th
   race.leave('b');
   wait(1);
   assert.deepEqual([race.running, [...race.riders.keys()]], [false, ['a']]);
-  race.join('c');
+  race.join('c', '', 'c');
   ready('a', 'c');
   wait(ALL_READY + 2);
   assert.ok(race.snapshot().clock > 0);
@@ -314,9 +318,24 @@ test('on a slow connection the start signal comes just early enough to lose noth
   assert.ok(worst < 0.02, `corrected by ${worst} m/s`);
 });
 
+test('two friends who chose the same name can be told apart, also after one of them comes back', () => {
+  const race = new Race(0, 3);
+  const names = () => [...race.riders.values()].map((r) => r.name);
+  race.join('a', 'key-a', 'লাবু');
+  race.join('b', 'key-b', ' লাবু 🔥');
+  assert.deepEqual(names(), ['লাবু', 'লাবু ২']);
+  race.leave('a');
+  race.join('a2', 'key-a', 'লাবু');
+  race.rename('b', 'লাবু ২');
+  assert.deepEqual(names().sort(), ['লাবু', 'লাবু ২']);
+  race.rename('b', 'বাল');
+  assert.ok(names().includes(''), 'a rude name is no name');
+});
+
 test('names are short, on one line, and never cut a Bangla letter in half', () => {
   assert.equal(cleanName('  Kalu\n\t mia  '), 'Kalu mia');
   assert.equal(cleanName(42), '');
+  assert.equal(cleanName('🔥<b>লাবু</b>\u200b মিয়া🔥'), 'b লাবু b মিয়া');
   assert.equal(cleanName('x'.repeat(99)).length, 14);
   assert.equal(cleanName('কি'.repeat(20)), 'কি'.repeat(14));
   assert.ok(cleanName(`a${'\u0301'.repeat(150)}`).length <= 8);

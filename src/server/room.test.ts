@@ -11,7 +11,7 @@ const client = new Client(`http://127.0.0.1:${PORT}`);
 const rooms: Room[] = [];
 
 async function join(code: unknown, options = {}): Promise<Room> {
-  const room = await client.joinOrCreate<any>(ROOM_NAME, { code, ...options });
+  const room = await client.joinOrCreate<any>(ROOM_NAME, { code, name: 'লাবু', ...options });
   room.reconnection.enabled = false;
   rooms.push(room);
   return room;
@@ -86,7 +86,7 @@ test('bad room codes are refused, even while other rooms are open', async () => 
 
 test('a code that was told finds the room, a wrong one opens none, and nobody opens a second room with it', async () => {
   const host = await join('4827', { key: 'host', fresh: true });
-  const typed = (code: string) => client.join(ROOM_NAME, { code, key: 'friend' });
+  const typed = (code: string) => client.join(ROOM_NAME, { code, key: 'friend', name: 'লাবু' });
   await assert.rejects(typed('4828'), { code: ErrorCode.MATCHMAKE_INVALID_CRITERIA });
   await assert.rejects(join('4827', { key: 'stranger', fresh: true }), { code: CODE_TAKEN });
   const friend = await typed('4827');

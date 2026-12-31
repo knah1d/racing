@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createMama, STAKE, type Lines, type Outcome, type Own } from './mama.ts';
+import { createMama, STAKE, type Outcome, type Own } from './mama.ts';
+import type { Lines } from './repertoire.ts';
 
 type Seen = 'bump' | 'tired' | 'rare' | 'pass';
 const LINES = JSON.parse(readFileSync(new URL('./mama.json', import.meta.url), 'utf8')) as Lines<Seen | Own>;

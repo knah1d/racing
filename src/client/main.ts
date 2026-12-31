@@ -22,6 +22,7 @@ import { createDust } from './dust.ts';
 import { createFair } from './fair.ts';
 import { createFinale } from './finale.ts';
 import { createHud, formatGap, formatPlace, formatTime } from './hud.ts';
+import { createIdentity } from './identity.ts';
 import { listenForInput, readInput, usingAuto, usingTouch } from './input.ts';
 import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
@@ -70,6 +71,7 @@ const menu = createMenu(hud.toast, {
   laps: (laps) => connection?.setLaps(laps),
   road: chooseRoad,
   name: (name) => connection?.setName(name),
+  named: () => mama.named(),
   kind: chooseCart,
 });
 const closet = createCloset({
@@ -79,6 +81,7 @@ const closet = createCloset({
     voices.boast();
   },
 });
+const { signOf, nameOf } = createIdentity(menu.playerName, menu.isNaming);
 const results = createResults({ again, menu: toMenu, choose: closet.choose, send });
 const coach = createCoach();
 /** The road to show first, and the share of the first loading that its surroundings take. */
@@ -98,8 +101,8 @@ const fetching = new Set<number>();
 const quality = createQuality(renderer, world.setShadows);
 const sound = createSound();
 const voices = createVoices(sound);
-const mama = createAnnouncer(sound, voices);
-menu.addSwitch('teasing', () => t(mama.isOn() ? 'মামা: আছে' : 'মামা: চুপ'), mama.toggle);
+const mama = createAnnouncer(sound, voices, menu.playerName);
+menu.addSwitch('teasing', () => t(mama.isOn() ? 'মামা ও ফুলি: আছে' : 'মামা ও ফুলি: চুপ'), mama.toggle);
 menu.addSwitch('sound', () => t(sound.isOn() ? 'শব্দ: আছে' : 'শব্দ: নেই'), sound.toggle);
 let helping = localStorage.getItem('help') !== 'off';
 menu.addSwitch('steady', () => t(helping ? 'সাহায্য: আছে' : 'সাহায্য: নেই'), () => {
@@ -187,7 +190,7 @@ function lineUp() {
   raffle = Math.floor(Math.random() * 1000);
   results.hide();
   closet.close();
-  if (race.running) mama.begin(!localStorage.getItem('taught'), performance.now() - lostAt < 7000);
+  if (race.running) mama.begin(!localStorage.getItem('taught'), performance.now() - lostAt < 7000, false);
   const score = tally(race);
   if (race.running && score) hud.toast(score);
   else if (race.running && race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
@@ -197,11 +200,12 @@ function lineUp() {
 }
 lineUp();
 
-/** The score in a room of friends: "তুমি ৩ – ২ রহিম" between two. Empty before anybody has won. */
-function tally({ latest, names, selfId }: Prediction): string {
+/** The score in a room of friends: "লাবু ৩ – ২ রহিম" between two. Empty before anybody has won. */
+function tally(race: Prediction): string {
+  const { latest, selfId } = race;
   const riders = [...(latest?.riders ?? [])].sort(([a, one], [b, other]) => Number(b === selfId) - Number(a === selfId) || other.wins - one.wins);
   if (!riders.some(([, { wins }]) => wins)) return '';
-  const score = riders.map(([id, { wins }]) => [t(names.get(id) ?? ''), digits(wins)]);
+  const score = riders.map(([id, { wins }]) => [nameOf(race, id), digits(wins)]);
   if (score.length === 2) return `${score[0].join(' ')} – ${score[1].reverse().join(' ')}`;
   return score.map((s) => s.join(' ')).join(' · ');
 }
@@ -299,8 +303,7 @@ function raceChallenge() {
 }
 
 /** Sends the lap just driven to a friend. */
-function send(button: HTMLElement, name: string) {
-  if (name.trim()) menu.setName(name);
+function send(button: HTMLElement) {
   if (lap) sendChallenge(button, { ...lap, name: menu.playerName() });
 }
 
@@ -463,6 +466,7 @@ function showArrival(current: Prediction, view: CartState, finish: number) {
   // Not to somebody who comes back to a race they had finished before.
   if (current.heat.clock - finish > 2 * TICK_RATE) return;
   const best = hasWon(current);
+  mama.arrived(best);
   const room = (way: number) => {
     const [x, z] = [view.x + Math.sin(view.heading + way * 0.25) * 6, view.z + Math.cos(view.heading + way * 0.25) * 6];
     return Math.min(...[...current.riders].filter(([id]) => id !== current.selfId).map(([, { cart }]) => awayFrom(cart, x, z)));
@@ -518,9 +522,9 @@ function followRace(current: Prediction, view: CartState, text: string) {
       showLevel();
       localStorage.setItem(shelf('level', road), String(next));
     }
-    results.show(words, !!menu.playerName(), pay);
+    results.show(words, pay);
   }
-  results.update(current, latest ? text : outlook);
+  results.update(current, latest ? text : outlook, (id) => nameOf(current, id));
 }
 
 mama.greet();
@@ -616,10 +620,6 @@ function feelFence(id: string, view: CartState, { scraping, wheels }: Deeds, min
 
 /** What somebody has chosen to wear. Your own changes show at once. */
 const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? closet.look() : (latest?.riders.get(id)?.look ?? 0));
-
-/** The name on the back of a cart. Nobody has to give one before a race against the computer. */
-const signOf = ({ selfId, latest, names }: Prediction, id: string) =>
-  id === selfId ? menu.playerName() : latest ? (latest.riders.get(id)?.name ?? '') : t(names.get(id) ?? '');
 
 /** Flowers, a pot or nothing. */
 const prizeOf = (current: Prediction, id: string) =>
@@ -751,21 +751,21 @@ renderer.setAnimationLoop((now: number) => {
     finale.update(view, dt);
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
-    sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), dt);
+    sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), mama.thrill(), dt);
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
     if (posing) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
-    const startled = world.follow(view.x, view.z, yaw, dt, finale.joy());
+    const startled = world.follow(view.x, view.z, yaw, dt, Math.max(finale.joy(), 0.5 * mama.thrill()));
     if (startled) sound.flutter(startled);
     const at = locate(race.track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;
     const text = news(race);
     const backwards = facing < -0.3 && self.cart.speed > 1.5;
     hud.update(race, backwards, text, own.urge, spirit);
-    if (!paused) mama.follow(race, view.on, backwards);
+    if (!paused) mama.follow(race, view.on, backwards, lands[race.track.road]?.places.crowds ?? [], dt);
     mama.update(dt, posing, paused && race.heat.started && self.cart.lap <= race.heat.laps);
     if (race.running && !paused) followRace(race, view, text);
-    menu.showRace(race, text, arriving);
+    menu.showRace(race, text, arriving, (id) => nameOf(race, id));
     reportHere(race);
     reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);
