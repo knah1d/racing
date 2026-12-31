@@ -1,19 +1,19 @@
 import { WIND } from '../sim/river.ts';
 import type { Shown } from './cartModel.ts';
-import { hoofbeat, huff, rattle } from './timber.ts';
+import { huff } from './timber.ts';
 import type { Place, Places } from './village.ts';
 
 /** Loops hold a little extra at both ends, because MP3 files start and stop with a gap. */
 const LEAD = 0.2;
-const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19, market: 24, night: 12, frying: 13.5 } as const;
-const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch'] as const;
+const LOOPS = { fields: 22, crowd: 11, dhol: (64 * 60) / 132 / 2, wind: 24, water: 19, market: 24, night: 12, frying: 13.5, wheels: 16 } as const;
+const ONCE = ['roar', 'moo1', 'moo2', 'moo3', 'crow', 'rooster', 'steps', 'mud', 'axle', 'knocks', 'hooves', 'creaks', 'voices', 'terns', 'wings', 'splash', 'wade', 'fireworks', 'munch'] as const;
 /** Not fetched before somebody goes to the river, or to the fair. */
 const RIVER: readonly string[] = ['wind', 'water', 'terns', 'wings', 'splash', 'wade'];
 const FAIR: readonly string[] = ['market', 'night', 'frying', 'fireworks', 'munch'];
 /** Those who have something to say about the race, only for whoever wants to hear them. */
 const STANDS = ['mama', 'fuli', 'fans'];
 /** Files with several short sounds in a row: how many, and seconds for each. */
-const SETS = { hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35], fireworks: [4, 2], munch: [3, 1.05] } as const;
+const SETS = { steps: [8, 0.25], mud: [6, 0.35], axle: [6, 0.35], knocks: [5, 0.4], hooves: [6, 0.25], creaks: [4, 0.7], terns: [4, 0.55], wade: [6, 0.35], fireworks: [4, 2], munch: [3, 1.05] } as const;
 
 type Loop = keyof typeof LOOPS;
 type Name = Loop | (typeof ONCE)[number];
@@ -22,7 +22,7 @@ export type Part = readonly [file: string, start: number, seconds: number];
 
 const WHEEL_TURN = 4.9;
 /** How many different ones of each noise there are, so that no two in a row are the same. */
-const MADE = { hoof: 6, wood: 5, out: 3, in: 3 } as const;
+const MADE = { out: 3, in: 3 } as const;
 type Made = keyof typeof MADE;
 /** Samples per second. Nothing in them is higher than half of that. */
 const MADE_RATE = 24000;
@@ -77,13 +77,12 @@ export function createSound() {
   let around: GainNode;
   let rumble: GainNode;
   let rumbleTone: BiquadFilterNode;
-  let noise: AudioBuffer;
   let hiss: AudioBuffer;
   /** Wind in the ears, from the player's own speed. */
   let rush: GainNode;
   const made = new Map<Made, AudioBuffer[]>();
   const sounds = new Map<string, AudioBuffer>();
-  const loops = new Map<Loop, { gain: GainNode; pan: StereoPannerNode }>();
+  const loops = new Map<Loop, { rate: AudioParam; gain: GainNode; pan: StereoPannerNode }>();
   const steps = new Map<string, Steps>();
   const wait = { moo: 9, herd: 5, crow: 12, rooster: 20, tern: 3, bang: 6 };
   let quiet = true;
@@ -108,8 +107,8 @@ export function createSound() {
     around = c.createGain();
     around.connect(master);
 
-    // Iron tyres on dirt: deep noise that gets louder and brighter with speed.
-    noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
+    // Under the wheels: deep noise that gets louder and brighter with speed.
+    const noise = c.createBuffer(1, c.sampleRate * 3, c.sampleRate);
     const data = noise.getChannelData(0);
     let level = 0;
     for (let i = 0; i < data.length; i++) data[i] = (level = (level + (Math.random() * 2 - 1) * 0.04) * 0.985) * 3;
@@ -130,7 +129,7 @@ export function createSound() {
     rush.gain.value = 0;
     source.connect(air).connect(rush).connect(around);
 
-    const make = { hoof: hoofbeat, wood: rattle, out: (rate: number, random: () => number) => huff(rate, random, true), in: (rate: number, random: () => number) => huff(rate, random, false) };
+    const make = { out: (rate: number, random: () => number) => huff(rate, random, true), in: (rate: number, random: () => number) => huff(rate, random, false) };
     const queue = (Object.entries(MADE) as [Made, number][]).flatMap(([name, count]) => Array<Made>(count).fill(name));
     // One after the other, or the first touch would stop a slow phone for a moment.
     const next = () => {
@@ -139,7 +138,6 @@ export function createSound() {
       const samples = make[name](MADE_RATE, Math.random);
       const buffer = c.createBuffer(1, samples.length, MADE_RATE);
       buffer.getChannelData(0).set(samples);
-      if (name === 'hoof') blend(buffer);
       made.set(name, [...(made.get(name) ?? []), buffer]);
       setTimeout(next, 30);
     };
@@ -151,7 +149,6 @@ export function createSound() {
   function decode(c: AudioContext, name: string) {
     files.get(name)!.then((bytes) => c.decodeAudioData(bytes)).then((buffer) => {
       sounds.set(name, buffer);
-      if (name === 'hooves') made.get('hoof')?.forEach(blend);
       if (!(name in LOOPS)) return;
       const player = c.createBufferSource();
       player.buffer = buffer;
@@ -163,19 +160,8 @@ export function createSound() {
       const pan = c.createStereoPanner();
       player.connect(gain).connect(pan).connect(around);
       player.start(0, LEAD);
-      loops.set(name as Loop, { gain, pan });
+      loops.set(name as Loop, { rate: player.playbackRate, gain, pan });
     }).catch((error) => console.error('Missing sound', name, error));
-  }
-
-  /** Lays a recorded hoof, slowed down to the weight of an ox, over a made one. */
-  function blend(hoof: AudioBuffer) {
-    const recorded = sounds.get('hooves');
-    if (!recorded) return;
-    const from = recorded.getChannelData(0);
-    const [count, length] = SETS.hooves;
-    const start = Math.floor(Math.random() * count) * length * recorded.sampleRate;
-    const step = (0.65 * recorded.sampleRate) / MADE_RATE;
-    hoof.getChannelData(0).forEach((_, i, all) => (all[i] += 0.42 * (from[Math.floor(start + i * step)] ?? 0)));
   }
 
   function lay(c: AudioContext): Strip {
@@ -199,39 +185,39 @@ export function createSound() {
   });
 
   function play(name: (typeof ONCE)[number], gain: number, pan = 0, rate = 1) {
-    const buffer = sounds.get(name);
-    if (!buffer || gain < 0.004) return;
+    if (!sounds.has(name) || gain < 0.004) return;
     const c = context!;
-    const source = c.createBufferSource();
-    source.buffer = buffer;
-    source.playbackRate.value = rate;
     const loudness = c.createGain();
     loudness.gain.value = gain;
     const side = c.createStereoPanner();
     side.pan.value = Math.min(1, Math.max(-1, pan));
-    source.connect(loudness).connect(side).connect(around);
+    take(name, rate).connect(loudness).connect(side).connect(around);
+  }
+  /** Starts a recording, or any one of those in the file. Whoever calls it leads it on. */
+  function take(name: (typeof ONCE)[number], rate: number) {
+    const source = context!.createBufferSource();
+    source.buffer = sounds.get(name) ?? null;
+    source.playbackRate.value = rate;
     if (name in SETS) {
       const [count, length] = SETS[name as keyof typeof SETS];
       // MP3 files start with a few hundredths of silence.
       source.start(0, Math.floor(Math.random() * count) * length, length);
     } else source.start();
+    return source;
   }
-  /** Starts one of the noises that were made at the start. Whoever calls it leads it on. */
-  function start(name: Made, rate: number) {
-    const source = context!.createBufferSource();
+  /** Plays one of the noises that were made at the start. */
+  function sound(name: Made, gain: number, pan: number, rate: number) {
+    if (gain < 0.01 || context?.state !== 'running') return;
+    const source = context.createBufferSource();
     const list = made.get(name) ?? [];
     source.buffer = list[Math.floor(Math.random() * list.length)] ?? null;
     source.playbackRate.value = rate;
-    source.start();
-    return source;
-  }
-  function sound(name: Made, gain: number, pan: number, rate: number) {
-    if (gain < 0.01 || context?.state !== 'running') return;
     const loudness = context.createGain();
     loudness.gain.value = gain;
     const side = context.createStereoPanner();
     side.pan.value = Math.min(1, Math.max(-1, pan));
-    start(name, rate).connect(loudness).connect(side).connect(around);
+    source.connect(loudness).connect(side).connect(around);
+    source.start();
   }
   const moo = (gain: number, pan = 0, rate = 1) =>
     play((['moo1', 'moo2', 'moo3'] as const)[Math.floor(Math.random() * 3)], gain, pan, rate * between(0.86, 1));
@@ -243,29 +229,6 @@ export function createSound() {
     const right = (-dx * Math.cos(ears.yaw) + dz * Math.sin(ears.yaw)) / Math.max(distance, 4);
     return { near: 1 / (1 + (distance / reach) ** 2), pan: right * 0.8, distance };
   };
-
-  /** Something wet: a hoof pulled out of the mud, or a cart splashing into it. */
-  function squelch(gain: number, pan: number, length: number) {
-    if (gain < 0.01) return;
-    const c = context!;
-    const now = c.currentTime;
-    const source = c.createBufferSource();
-    source.buffer = noise;
-    const tone = c.createBiquadFilter();
-    tone.type = 'bandpass';
-    tone.Q.value = 3;
-    // Upwards, like a kiss.
-    tone.frequency.setValueAtTime(between(220, 320), now);
-    tone.frequency.exponentialRampToValueAtTime(between(900, 1500), now + length);
-    const loudness = c.createGain();
-    loudness.gain.setValueAtTime(0.001, now);
-    loudness.gain.exponentialRampToValueAtTime(gain * 9, now + length * 0.3);
-    loudness.gain.exponentialRampToValueAtTime(0.001, now + length);
-    const side = c.createStereoPanner();
-    side.pan.value = Math.min(1, Math.max(-1, pan));
-    source.connect(tone).connect(loudness).connect(side).connect(around);
-    source.start(now, Math.random() * 2, length);
-  }
 
   function buildHorns(c: AudioContext) {
     const [low, high] = [c.createBiquadFilter(), c.createBiquadFilter()];
@@ -424,7 +387,7 @@ export function createSound() {
       skin.stop(now + 0.15);
     },
     /** A hoof of this cart has just come down. */
-    hoof(id: string, cart: Shown) {
+    hoof(id: string, cart: Shown, mine: boolean) {
       const strip = steps.get(id)?.strip;
       if (!strip || context?.state !== 'running') return;
       const [loud, pan] = [strip.gain.gain.value, strip.pan.pan.value];
@@ -433,16 +396,17 @@ export function createSound() {
       if (cart.on === 'water' && cart.mud > 0.3) play('wade', 1.1 * loud, pan, between(0.75, 1.05));
       else if (cart.on === 'planks') play('hooves', 1.4 * loud, pan, between(0.8, 1));
       else {
-        start('hoof', between(0.85, 1.15)).connect(strip.tone);
-        if (cart.on === 'earth' && cart.mud > 0.3) squelch(0.9 * loud, pan, between(0.12, 0.2));
+        // Of the other teams every second one is enough, or all of them together would beat like a drum.
+        if (mine || Math.random() < 0.5) take('steps', between(0.7, 0.95)).connect(strip.tone);
+        if (cart.on === 'earth' && cart.mud > 0.3 && Math.random() < 0.4) play('mud', 1.1 * loud, pan, between(0.75, 1.05));
       }
     },
-    /** A wheel that has just hit something. Light knocks are only part of the rumble. */
+    /** A wheel that has just hit something. Light knocks are in the recording of the wheels already. */
     thump(at: { x: number; z: number }, force: number, mine: boolean) {
       const { near, pan } = from(at, 7);
       const loud = (mine ? 1 : near) * force;
-      if (loud < 0.08) return;
-      sound('wood', 0.75 * loud, pan * 0.7, between(0.7, 0.85) + 0.25 * force);
+      if (loud < 0.25) return;
+      play('knocks', 0.5 * loud, pan * 0.7, between(0.8, 1));
       if (force > 0.5) play('creaks', 0.4 * loud, pan, between(0.6, 0.8));
     },
     /** The player's own oxen breathe. `tired` 0..1. */
@@ -453,7 +417,7 @@ export function createSound() {
     scrape(at: { x: number; z: number }, force: number, mine: boolean) {
       const { near, pan } = from(at, 7);
       const loud = (mine ? 1 : near) * force;
-      sound('wood', 0.5 * loud, pan, between(1.15, 1.5));
+      play('knocks', 0.4 * loud, pan, between(1, 1.25));
       play('creaks', 0.45 * loud, pan, between(0.9, 1.25));
     },
     /** Two carts knocking together: wood on wood, a deep thud, and now and then an ox that minds. */
@@ -584,7 +548,7 @@ export function createSound() {
       const pace = Math.abs(self.speed);
       // Bamboo rattles, sand and water swallow the noise of wheels.
       const rough = 0.75 + Math.min(1, (self.shaking ?? 0) * 1.6);
-      ease(rumble.gain, Math.min(1, pace / 12) * (self.on === 'planks' ? 1 : river ? 0.34 : self.offRoad ? 0.6 : 0.42) * rough, 0.06);
+      ease(rumble.gain, Math.min(1, pace / 12) * (self.on === 'planks' ? 1 : 0.34) * rough, 0.06);
       ease(rush.gain, 0.34 * Math.min(1, pace / 12) ** 2);
       ease(rumbleTone.frequency, (90 + pace * 26) * (1 - 0.5 * self.mud));
       const hear = (name: Loop, gain: number, pan = 0) => {
@@ -593,12 +557,17 @@ export function createSound() {
         ease(loop.gain.gain, gain, 0.25);
         ease(loop.pan.pan, pan, 0.25);
       };
+      // On earth the wheels themselves are heard, and those of whoever drives beside the player.
+      const wheels = gather(all.filter(([, cart]) => cart.on === 'earth').map(([, { x, z, speed, mud }]) => ({ x, z, size: Math.min(1, Math.abs(speed) / 10) * (1 - 0.6 * mud) })), 4);
+      hear('wheels', 0.34 * Math.sqrt(wheels.total) * rough * (self.offRoad ? 1.3 : 1), wheels.pan);
+      const turning = loops.get('wheels');
+      if (turning) ease(turning.rate, 0.75 + 0.03 * pace);
       const crowd = gather(places.crowds, 11);
       // People get louder when somebody gallops past them.
       const loud = 0.65 + 0.35 * Math.min(1, pace / 12);
       hear('crowd', Math.max(joy, Math.min(0.85, crowd.total / 26 + 0.45 * thrill) * loud), crowd.pan * (1 - joy));
       const drums = gather(places.drums, 17);
-      hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5 + 0.4 * thrill)), drums.pan * (1 - joy));
+      hear('dhol', Math.max(joy, Math.min(0.75, drums.total * 0.5)), drums.pan * (1 - joy));
       // The crowd lets a winner finish what they are shouting, and then roars.
       const listening = (joy && voice && voice.ends > context.currentTime) || (call && call.ends > context.currentTime);
       ease(around.gain, listening ? 0.5 : 1);
@@ -639,7 +608,7 @@ export function createSound() {
         step.winded = cart.winded;
         const wading = cart.on === 'water' && cart.mud > 0.3;
         const muddy = cart.on === 'earth' && cart.mud > 0.3;
-        if (!step.deep && muddy) squelch(0.9 * near, pan, 0.45);
+        if (!step.deep && muddy) play('mud', near, pan, between(0.55, 0.7));
         if (!step.deep && wading) play('splash', 0.75 * near, pan, between(0.85, 1));
         step.deep = muddy || wading;
         const { strip } = step;
@@ -650,10 +619,12 @@ export function createSound() {
         strip.tone.frequency.value = cart.on === 'sand' || cart.offRoad ? 420 : 9000;
         if (distance > HEARING || speed < 0.3) continue;
 
+        // The axle squeaks now and then, mostly while it goes slowly. With every turn it would get on one's nerves.
+        if (Math.random() < (0.8 * dt) / (1 + speed / 3)) play('axle', 0.45 * near * between(0.5, 1), pan, between(0.9, 1.05));
         step.wheel += (dt * speed) / WHEEL_TURN;
         if (step.wheel >= 0.5) {
           step.wheel %= 0.5;
-          if (Math.random() < 0.75) play('creaks', (cart.on === 'planks' ? 0.6 : 0.2) * near * between(0.4, 1), pan, between(0.6, 0.95));
+          if (cart.on === 'planks' && Math.random() < 0.75) play('creaks', 0.6 * near * between(0.4, 1), pan, between(0.6, 0.95));
         }
       }
 

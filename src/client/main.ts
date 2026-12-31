@@ -706,7 +706,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
       sound.crack(deeds.crack);
       dust.puff(deeds.crack);
     }
-    deeds.steps.forEach(() => sound.hoof(id, view));
+    deeds.steps.forEach(() => sound.hoof(id, view, mine));
     deeds.blows.forEach((force, i) => force && sound.thump(deeds.wheels[i], force, mine));
     if (mine && deeds.air && (deeds.tired > 0.1 || view.speed > 6)) sound.breathe(deeds.air > 0, deeds.tired);
     feelFence(id, view, deeds, mine);

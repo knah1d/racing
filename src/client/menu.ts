@@ -37,7 +37,7 @@ const AMISS: Record<Trouble, string> = {
   taken: 'এই নামে একজন মাঠেই আছে! অন্য একটা দাও।',
 };
 /** How many names are offered to somebody who cannot think of one. */
-const HINTS = 4;
+const HINTS = 3;
 
 /** The signs beside the player's cart, which double as the pause menu, and the "turn your phone" screen. */
 export function createMenu(toast: (text: string) => void, on: {

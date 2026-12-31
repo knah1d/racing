@@ -26,11 +26,28 @@ export function callOf(name: string): Call | null {
   return key ? { key, ...calls[key] } : null;
 }
 
-/** A few of them, for somebody who cannot think of a name. */
+/** What is offered to somebody who cannot think of a name, in Bangla and in English letters: men, and every one of them a joke. The village knows a word of each. */
+const OFFERS = [
+  ['ব্রেকফেল বাবু', 'Brakefail Babu'], ['ব্যাকগিয়ার বাবুল', 'Backgear Babul'], ['পাংচার পারভেজ', 'Pancher Parvez'], ['কচ্ছপ রাজু', 'Kochchop Raju'],
+  ['শামুক সোহেল', 'Shamuk Sohel'], ['উড়ন্ত মফিজ', 'Uronto Mofiz'], ['জ্যামে জব্বার', 'Jam Jabbar'], ['লোডশেডিং লাবু', 'Loadshed Labu'],
+  ['লুঙ্গি লিটন', 'Lungi Liton'], ['কিপটা কাশেম', 'Kipta Kashem'], ['ফাঁকিবাজ ফজলু', 'Fakibaj Fazlu'], ['চাপাবাজ জুয়েল', 'Chapabaj Jewel'],
+  ['গুলবাজ গফুর', 'Gulbaj Gofur'], ['কুফা কুদ্দুস', 'Kufa Kuddus'], ['আজাইরা আবুল', 'Ajaira Abul'], ['কামচোর কলিম', 'Kamchor Kalim'],
+  ['ঘরজামাই জামাল', 'Jamai Jamal'], ['বকবক বক্কর', 'Bokbok Bokkor'], ['সিঙ্গেল মজনু', 'Single Mojnu'], ['মাতবর মকবুল', 'Matbor Mokbul'],
+  ['গরম মোকলেস', 'Gorom Mokles'], ['হুজুগে হাবিব', 'Hujuge Habib'], ['সেলফি সেলিম', 'Selfie Selim'], ['রাসেল ভাইপার', 'Rasel Viper'],
+  ['মিসকল মিলন', 'Miscall Milon'], ['ঘাড়ত্যাড়া রিপন', 'Ghartera Ripon'], ['তেলবাজ তুষার', 'Telbaj Tushar'], ['টিউবলাইট টিটু', 'Tubelight Titu'],
+  ['নেট নাই নাঈম', 'Net Nai Naim'], ['কনফিউজড করিম', 'Confused Karim'], ['মাগনা মানিক', 'Magna Manik'], ['খামোখা খোকন', 'Khamoka Khokon'],
+  ['ফেল্টু ফাহিম', 'Feltu Fahim'], ['সবজান্তা সবুজ', 'Sobjanta Sobuj'], ['সিস্টেম লস সুমন', 'System Sumon'], ['প্যারা নাই রানা', 'Pera Nai Rana'],
+  ['আইলসা আরিফ', 'Ailsha Arif'], ['অশান্ত শান্ত', 'Oshanto Shanto'], ['অশুভ শুভ', 'Oshuvo Shuvo'], ['নকল রতন', 'Nokol Roton'],
+  ['ডুবন্ত রবি', 'Dubonto Robi'], ['ভাঙা হৃদয়', 'Bhanga Hridoy'], ['ব্যর্থ আশিক', 'Bertho Ashik'], ['শুকনা সাগর', 'Shukna Sagor'],
+  ['তিতা মিঠু', 'Tita Mithu'], ['ম্যাও টাইগার', 'Meow Tiger'], ['কাগুজে বাঘ', 'Kaguje Bagh'], ['ঘুমন্ত বাঘ', 'Ghumonto Bagh'],
+  ['হুদাই হিরো', 'Hudai Hero'], ['এক্সপায়ার্ড হিরো', 'Expired Hero'], ['নামেই রাজা', 'Namei Raja'], ['ভাড়াটে রাজা', 'Bharate Raja'],
+  ['বেকার বস', 'Bekar Boss'], ['নিজেই বস', 'Nijei Boss'], ['আধা ওস্তাদ', 'Adha Ustad'], ['ভুয়া কিং', 'Bhua King'],
+  ['জিরো জাহিদ', 'Zero Jahid'],
+] as const;
+let left: (typeof OFFERS)[number][] = [];
+
+/** A few of them. None comes back before all the others have had their turn. */
 export function knownNames(count: number): string[] {
-  const left = [...keys];
-  return Array.from({ length: Math.min(count, left.length) }, () => {
-    const [key] = left.splice(Math.floor(Math.random() * left.length), 1);
-    return language === 'bn' ? calls[key].bn : key[0].toUpperCase() + key.slice(1);
-  });
+  if (left.length < count) left = [...OFFERS];
+  return Array.from({ length: count }, () => left.splice(Math.floor(Math.random() * left.length), 1)[0][language === 'bn' ? 0 : 1]);
 }
