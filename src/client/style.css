@@ -179,6 +179,8 @@ html:not(.touch) .arrow, .reins .arrow { display: none; }
 .bubble { top: 0; left: 0; width: max-content; max-width: 34vw; padding: 3px 14px 1px; margin: -46px 0 0 26px; font: 700 21px/1.35 var(--lettering); color: var(--night); background: var(--cream); border: 3px solid var(--night); border-radius: 16px 16px 16px 3px; }
 .bubble.to-left { margin-left: -26px; transform: translateX(-100%); border-radius: 16px 16px 3px 16px; }
 #they-say { background: var(--yellow); font-size: 18px; }
+/* Whoever is seen close up after a race: below him, in the half of the picture that the results leave free. */
+.taunting #they-say { visibility: visible; inset: auto auto calc(var(--edge-bottom) + 12px) calc(var(--edge-left) + (100vw - min(480px, 54vw) - var(--edge-left) - var(--edge-right)) / 2); max-width: calc(100vw - min(480px, 54vw) - var(--edge-left) - var(--edge-right) - 20px); margin: 0; padding: 5px 18px 3px; text-align: center; font-size: clamp(17px, 2.5vw, 23px); line-height: 1.25; border-radius: 14px; translate: -50% 0 !important; transform: none; }
 
 /* What is said on the loudspeaker: a board with the head of whoever has the mike. It hangs over the road, and beside the signs of a menu. */
 #mama { position: fixed; top: calc(var(--edge-top) + 42px); left: 50%; translate: -50% 0; display: flex; align-items: center; width: max-content; max-width: min(460px, 48vw); padding: 5px 16px 4px 50px; font: 700 21px/1.25 var(--lettering); color: var(--night); background: var(--cream); border: 3px solid var(--night); border-radius: 8px; box-shadow: inset 0 0 0 3px var(--cream), inset 0 0 0 5px var(--red), 0 4px rgb(27 18 48 / 0.6); pointer-events: none; animation: hang 0.3s ease-out; }
@@ -321,7 +323,8 @@ html:not(.friends, .signing) #lobby { display: none; }
 #results { position: fixed; top: 50%; right: var(--edge-right); translate: 0 -50%; display: grid; width: min(480px, 54vw); max-height: 100dvh; font-variant-numeric: tabular-nums; }
 .menu-open #results { visibility: hidden; }
 #verdict { font: 700 46px/1.15 var(--lettering); color: var(--yellow); text-shadow: 3px 3px var(--night); }
-#margin { font-weight: 700; }
+#margin, #reason { font-weight: 700; }
+#margin:empty, #reason:empty { display: none; }
 #standing { padding: 0; margin-block: 8px 6px; list-style: none; font-size: 18px; font-weight: 700; }
 #standing li { display: grid; grid-template-columns: auto 2.6em 1fr auto auto; align-items: center; padding: 3px 10px 3px 6px; }
 #standing li::before { content: ""; width: 14px; height: 14px; margin-right: 10px; background: var(--paint); border: 2px solid var(--night); border-radius: 50%; }
@@ -333,7 +336,7 @@ html:not(.friends, .signing) #lobby { display: none; }
 #results div { display: flex; gap: 10px; margin-block: 10px 6px; }
 #results .tin { padding-inline: 12px; }
 #send { --enamel: var(--green); --lip: #00403a; flex: 2 1 auto; font-size: 19px; }
-#results #again { flex: 2; font-size: 31px; }
+#results #again { flex: 2 0 auto; font-size: 31px; white-space: nowrap; }
 #to-menu { flex: 1; }
 
 /* Sixteen annas make a taka */
@@ -342,7 +345,7 @@ html:not(.friends, .signing) #lobby { display: none; }
 .coins .full { background: radial-gradient(circle at 38% 32%, #fff0b0 0 18%, var(--yellow) 42%, #d98a06); }
 @keyframes drop { from { translate: 0 -34px; opacity: 0; } }
 #wages { position: fixed; left: var(--edge-left); bottom: var(--edge-bottom); display: grid; justify-items: center; gap: 8px; width: calc(100vw - min(480px, 54vw) - var(--edge-left) - var(--edge-right)); }
-#results[hidden] ~ #wages, .menu-open #wages, .dressing #wages { display: none; }
+#results[hidden] ~ #wages, .menu-open #wages, .dressing #wages, .taunting #wages { display: none; }
 #earned { display: block; text-align: center; font: 700 38px/1.25 var(--lettering); color: var(--yellow); text-shadow: var(--edge); }
 #wages .coins i { width: 17px; height: 17px; }
 #wages i:not(.full) { background: rgb(27 18 48 / 0.6); }
@@ -392,8 +395,11 @@ html:not(.friends, .signing) #lobby { display: none; }
 @keyframes turn { 0%, 25% { rotate: 0deg; } 60%, 100% { rotate: 90deg; } }
 @media (prefers-reduced-motion: reduce) { .phone { animation: none; rotate: 90deg; } #coach, #choose, #keep, #keep img, #cheer b, .coins i { animation: none !important; } }
 
-/* Three or four friends leave no room for the names of their carts. */
+/* Three or four friends leave no room for the names of their carts, and the results need it for what there is to say. */
 @media (max-height: 430px) and (orientation: landscape) {
+  #standing { margin-block: 5px 3px; }
+  #standing li { padding-block: 1px; }
+  #results div { margin-block: 7px 4px; }
   .friends #menu[open], .friends #actions { gap: 9px; }
   .friends #riders:has(li:nth-child(3)) small { display: none; }
 }
@@ -477,6 +483,7 @@ html:not(.friends, .signing) #lobby { display: none; }
   #notice { max-width: 92vw; }
   #mama { top: calc(var(--edge-top) + 206px); max-width: calc(100vw - 74px); }
   .posing #mama { top: auto; bottom: calc(var(--edge-bottom) + 440px); max-width: calc(100vw - 58px); }
+  .taunting #they-say { bottom: calc(var(--edge-bottom) + 452px); left: 50vw; max-width: calc(100vw - 30px); font-size: 19px; }
   /* No higher than the title, or it hides the road that hangs below. */
   #keep { grid-template-columns: 48px 1fr auto; gap: 8px; }
   #keep img { width: 62px; height: 62px; margin: -8px 0 -8px -14px; }

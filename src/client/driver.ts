@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { itemOf, POT } from '../net/attire.ts';
 import type { Assets } from './assets.ts';
+import { createFaces } from './faces.ts';
 import { createCloths, createPrizes } from './finery.ts';
 import { createDrape, createHinge, createLeg, createMoves } from './puppet.ts';
 import { ball, bar, bone, model, type Vec } from './shapes.ts';
@@ -107,6 +108,7 @@ export function createDriverFactory({ models, images }: Assets) {
   const lungis: THREE.MeshStandardMaterial[] = [];
   const lungi = (item: number) => (lungis[item] ??= Object.assign(skin.clone(), { map: cloths('lungi', item) }));
   const prizes = createPrizes(base);
+  const putOn = createFaces(man, base.getObjectsByProperty('isSkinnedMesh', true)[0] as THREE.SkinnedMesh);
 
   const pose = (names: readonly string[], ways: Vec[]) => {
     ways.forEach((way, i) => aim(bone(base, names[i]), bone(base, names[i + 1]), new THREE.Vector3(...way).normalize()));
@@ -177,7 +179,8 @@ export function createDriverFactory({ models, images }: Assets) {
   biri.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), BIRI_WAY.normalize());
   bone(base, 'Head').add(biri);
 
-  return function createDriver(paint: number) {
+  /** `face` is the number of a rival; without it he has his own. */
+  return function createDriver(paint: number, face = -1) {
     const object = clone(base);
     const moves = createMoves(object, models.driver.animations);
     const legs = (['Left', 'Right'] as const).map((side) => createLeg(object, side));
@@ -196,6 +199,7 @@ export function createDriverFactory({ models, images }: Assets) {
     const [body, skirt] = object.getObjectsByProperty('isSkinnedMesh', true) as THREE.SkinnedMesh[];
     skirt.bind(body.skeleton, skirt.bindMatrix);
     skirt.material = lungi(0);
+    if (face >= 0) putOn(object, body, face);
     const gamcha = bone(object, 'gamcha');
     const places = prizes.map((prize) => prize && bone(object, prize[0]));
     const won = prizes.map((prize) => prize && prize[1].clone());
@@ -358,7 +362,7 @@ export function createDriverFactory({ models, images }: Assets) {
           object.rotation.set(0, now.facing * share, object.rotation.z * now.riding);
           hips.more(now.lean * 0.5 * share, 0, 0);
           chest.more(now.lean * 0.5 * share, now.twist * share, 0);
-          head.more(now.nod * share, now.look * share, 0);
+          head.more(now.nod, now.look, 0);
           if (now.crouch) {
             // His hips go down or up, and a foot that stands stays where it is.
             const down = (now.crouch * share) / SIZE;

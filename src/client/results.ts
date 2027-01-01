@@ -27,17 +27,23 @@ const FAIR_TIPS = [
   'বাঁকে ভেতর দিক ধরে থাকো, পাশ কাটতে দিও না!',
 ];
 
-/** What there is to say about the ghost, in place of the usual words; and what the button to send this lap says. */
+/** What there is to say in place of the usual words: about a ghost, or about whoever had to be paid back. */
 export interface Words {
   verdict?: string;
   margin?: string;
+  /** What cost the player the race. */
+  reason?: string;
+  /** Whom the winner wants to know about, if not the one who came second. */
+  rival?: string;
+  /** What the button to race again says, and the one to send this lap. */
+  again?: string;
   send?: string;
 }
 
 /** What everybody sees after the finish. Racing again is one tap away. */
 export function createResults(on: { again: () => void; menu: () => void; choose: () => void; send: (button: HTMLElement) => void }) {
-  const [box, verdict, margin, standing, next, again] =
-    ['results', 'verdict', 'margin', 'standing', 'next', 'again'].map((id) => el(id));
+  const [box, verdict, margin, reason, standing, next, again] =
+    ['results', 'verdict', 'margin', 'reason', 'standing', 'next', 'again'].map((id) => el(id));
   const send = el('send');
   let shown = '';
   let paid = '';
@@ -71,6 +77,8 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       el('earned').textContent = t('+{n} আনা', { n: pay });
       drawCoins(el('coins'), pay);
       paid = '';
+      reason.textContent = words.reason ?? '';
+      again.textContent = words.again ?? t('আবার!');
       send.hidden = !words.send;
       send.textContent = words.send ?? '';
       delete send.dataset.label;
@@ -97,13 +105,14 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
       shown = now;
 
       const at = order.indexOf(selfId);
-      const other = order[at ? at - 1 : 1];
+      const other = (!at && words.rival) || order[at ? at - 1 : 1];
       const gap = at ? heat.gap(other, selfId) : heat.gap(selfId, other);
       verdict.textContent = at ? t('{place} হয়েছো', { place: formatPlace(at + 1) }) : t('জিতেছো!');
       const about = { name: other ? nameOf(other) : '', gap: formatGap(gap ?? 0) };
       if (!at) margin.textContent = gap === null ? '' : t('{name} {gap} সেকেন্ড পেছনে', about);
       else if (gap !== null && gap < NEAR) margin.textContent = t('আর {gap} সেকেন্ড হলেই {name}কে ধরতে!', about);
-      else margin.textContent = t((track.bank ? RIVER_TIPS : track.treats ? FAIR_TIPS : TIPS)[tip]);
+      // Whoever knows what cost them the race needs no other advice.
+      else margin.textContent = words.reason ? '' : t((track.bank ? RIVER_TIPS : track.treats ? FAIR_TIPS : TIPS)[tip]);
 
       // Between two it is a duel.
       if (latest && order.length === 2) verdict.textContent += ` ${digits(`${wins(selfId)}–${wins(other)}`)}`;

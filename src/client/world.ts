@@ -593,6 +593,11 @@ export function createVillage(track: Track, assets: Assets): Land {
   };
 }
 
+/** Where the light comes from while the camera looks into a face, if that looks along z: nobody is seen against the sun. At night the lamps of the fair do that. */
+const FRONT = new THREE.Vector3(38, 34, 54);
+const LAMPS = { color: 0xffca8c, intensity: 2.6 };
+const UP = new THREE.Vector3(0, 1, 0);
+
 /** The sky and the light, shared by all roads. */
 export function createWorld() {
   const scene = new THREE.Scene();
@@ -603,7 +608,7 @@ export function createWorld() {
   scene.fog = new THREE.Fog(0, 45, 380);
   const daylight = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
-  const sunOffset = new THREE.Vector3();
+  const [sunOffset, front] = [new THREE.Vector3(), new THREE.Vector3()];
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 160 });
@@ -637,10 +642,15 @@ export function createWorld() {
       sun.shadow.autoUpdate = on;
       sun.shadow.intensity = on ? 1 : 0;
     },
-    /** Keeps the shadow area, sky and nearby plants around the player. `joy` 1 when somebody has won. Returns where birds have just taken off. */
-    follow(x: number, z: number, yaw: number, dt: number, joy = 0) {
+    /** Keeps the shadow area, sky and nearby plants around the player. `joy` 1 when somebody has won, and `close` when the camera looks into a face. Returns where birds have just taken off. */
+    follow(x: number, z: number, yaw: number, dt: number, joy = 0, close = false) {
       sun.target.position.set(x, 0, z);
-      sun.position.copy(sun.target.position).add(sunOffset);
+      sun.position.copy(sun.target.position).add(close ? front.copy(FRONT).applyAxisAngle(UP, yaw + Math.PI) : sunOffset);
+      if (land?.night) {
+        const { color, intensity } = close ? LAMPS : land.sunlight;
+        sun.color.set(color);
+        sun.intensity = intensity;
+      }
       sky.position.set(x, 0, z);
       stir(x, z, dt, joy);
       for (const patch of land?.patches ?? []) patch.follow(x, z, Math.sin(yaw), Math.cos(yaw));

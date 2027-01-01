@@ -1,9 +1,8 @@
 // Who has the mike, and when: মাইক মামা, who makes fun of the player, and ফুলি, who is on their side and takes it from him.
 // Those beside the road speak in turn with them, so that only one is heard at a time and the moments that matter are not talked away.
 import type { Prediction } from '../net/prediction.ts';
-import { place } from '../sim/autopilot.ts';
 import { TICK_RATE } from '../sim/cart.ts';
-import { aheadTo, eaterOf } from '../sim/fair.ts';
+import { leftBy } from '../sim/fair.ts';
 import { createBystanders, type Sight } from './bystanders.ts';
 import { callOf } from './calls.ts';
 import type { Shown } from './cartModel.ts';
@@ -66,7 +65,7 @@ const HAIR = 60;
 /** How quickly the crowd gets excited, and calms down, per second. */
 const RISING = 1.6;
 /** Seconds a line is up when it has not been recorded: about how long it takes to read. */
-const reading = (text: string) => 1.4 + text.length * 0.055;
+export const reading = (text: string) => 1.4 + text.length * 0.055;
 const between = ([from, to]: readonly [number, number]) => from + Math.random() * (to - from);
 /** The number of this day, where the player is. */
 export const today = () => Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440);
@@ -227,6 +226,8 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     thrill: () => excitement,
     /** Who is talking into the mike. */
     speaker: (): Host | null => (time < until - 0.45 && weight ? holder : null),
+    /** For how many seconds somebody is still talking into the mike. */
+    busy: () => (weight ? Math.max(0, until - time) : 0),
     /** Whether মামা has just lost his mike. */
     sulks: () => holder === 'fuli' && time < until + 4,
     /** How ফুলি feels about it all. She does not stay sad for long: there is always another race. */
@@ -265,10 +266,10 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       // The next biri was behind his ear.
       if (whole && Math.random() < 0.5) plan('mama', () => mama.say('ear', true), 12, 14);
     },
-    /** Somebody opened the game. `greeted` when he has spoken to them already: then he only remembers the day. */
-    greet(greeted: boolean) {
+    /** Somebody opened the game. `greeted` when he has spoken to them already: then he only remembers the day. `owed` is which of the rivals they still have to beat, -1 for none. */
+    greet(greeted: boolean, owed: number) {
       if (greeted) mama.greet(today());
-      else plan('mama', () => mama.greet(today()), 1.2, 8);
+      else plan('mama', () => mama.greet(today(), owed), 1.2, 8);
     },
     /** The player has written or chosen another name. The first time she has something to say about it; after that she only tries how it sounds. */
     named() {
@@ -298,19 +299,20 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       [mood, consoled] = [won ? 'cheer' : 'sad', time + CONSOLED];
       if (won) plan('fuli', () => cheer('win', true), 1.7, 5, 2);
     },
-    /** The race is over for the player. Returns what মামা has to pay. */
-    end(outcome: Outcome): number {
+    /** The race is over for the player, and in `delay` seconds the camera is theirs again. Returns what মামা has to pay. */
+    end(outcome: Outcome, delay: number): number {
       if (!on) return 0;
+      consoled += delay;
       const { sayings, pay } = mama.settle(outcome);
       const known = call();
       // What he has to say about a win can also be the winner's name.
       if (sayings[0]?.moment === 'win' && known?.mama[1] && Math.random() < 0.5) sayings[0] = mama.say('crown', true)!;
-      sayings.forEach((saying, i) => plan('mama', () => saying, 0.9 + i, 14, 2));
+      sayings.forEach((saying, i) => plan('mama', () => saying, delay + 0.9 + i, 14, 2));
       if (!outcome.won && Math.random() < 0.65) {
         const kind = sayings[0]?.moment === 'kind';
         const near = outcome.gap !== null && outcome.gap < HAIR;
         // Whoever keeps losing is not teased by her either.
-        plan('fuli', () => (near ? cheer('hair') : null) ?? cheer('lose', true, kind ? (i) => i > 0 : undefined), 2.5, 14, 2);
+        plan('fuli', () => (near ? cheer('hair') : null) ?? cheer('lose', true, kind ? (i) => i > 0 : undefined), delay + 2.5, 14, 2);
       }
       since.start = time;
       return pay;
@@ -357,8 +359,7 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       if (now.mud && !was.mud) notice(under === 'sand' || under === 'water' ? under : 'mud');
       else if (now.field && !was.field && !track.bank) notice('field');
       if (now.ate > was.ate) notice('ate');
-      const along = place(track, cart).along;
-      const missed = track.treats?.findIndex((treat, i) => Math.abs(aheadTo(track, treat, along) + 3) < 1 && cart.ate < cart.lap * track.treats!.length + i + 1 && !eaterOf(track.treats!, i, [...riders.values()].map((rider) => rider.cart))) ?? -1;
+      const missed = leftBy(cart, track, [...riders.values()].map((rider) => rider.cart));
       if (missed >= 0 && missed !== passedBy) notice('missed');
       passedBy = missed;
 

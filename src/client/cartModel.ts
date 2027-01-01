@@ -231,8 +231,8 @@ export function createCartFactory(assets: Assets) {
     color: 0xd8ecff, emissive: 0x5f9fd6, emissiveIntensity: 0.45, transparent: true, opacity: 0.45, side: THREE.DoubleSide, forceSinglePass: true,
   });
 
-  /** `slot` is the place on the grid, which decides about the oxen. `ghostly` makes it see-through. */
-  return function createCartModel(paint: number, kind: number, slot = 3, ghostly = false) {
+  /** `slot` is the place on the grid, which decides about the oxen. `ghostly` makes it see-through, and `face` is the number of the rival who drives it. */
+  return function createCartModel(paint: number, kind: number, slot = 3, ghostly = false, face = -1) {
     const root = new THREE.Group();
     const color = new THREE.Color(paint);
 
@@ -271,7 +271,7 @@ export function createCartFactory(assets: Assets) {
       holder.add(copy);
       return holder;
     });
-    const driver = createDriver(paint);
+    const driver = createDriver(paint, face);
     driver.object.position.set(...STAND);
     const reins = oxen.map(() => {
       const rein = new THREE.Mesh(reinShape(), paintedMaterial);

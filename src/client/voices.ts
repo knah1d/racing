@@ -161,6 +161,14 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       sound.speak(start, seconds, null, 1.2, 'fans', over);
       mine.say(text, seconds + 0.25, false);
     },
+    /** What a rival has to say after a race, when he has won it or has been beaten at last. */
+    retort: (slot: number, event: 'won' | 'passed') => pick((lines[CAST[slot]] as unknown as Record<typeof event, Clip[]>)[event]),
+    /** Lets him say it, close to the camera. */
+    sneer(id: string, name: string, [text, start, seconds]: Clip, lasts: number) {
+      if (seconds) sound.speak(start, seconds, null, 1.2);
+      theirs.say(`${name}: ${t(text)}`, lasts + 0.3, false);
+      [busy, weight, speaker, stand] = [time + lasts, 8, id, null];
+    },
     /** For something new to wear. */
     boast: () => say('fresh'),
     /** Call once per frame while the race goes on. `input` is what the player does with their own hands, `prize` what the last race left them with. */

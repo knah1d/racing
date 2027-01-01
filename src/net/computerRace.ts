@@ -10,7 +10,7 @@ import { Prediction } from './prediction.ts';
 export class ComputerRace extends Prediction {
   private readonly called: ReadonlyMap<string, string>;
   private readonly rivals = new Map<string, Rival>();
-  private readonly setting: Setting;
+  readonly setting: Setting;
   private readonly recorder: Recorder;
 
   /** `kind` is the player's cart. `ghost` drives along, but touches nobody. */

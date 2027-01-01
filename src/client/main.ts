@@ -9,7 +9,7 @@ import { place } from '../sim/autopilot.ts';
 import { haunt, type Ghost, type Setting } from '../sim/ghost.ts';
 import { leap } from '../sim/heat.ts';
 import { pickWeather, staysDry } from '../sim/mud.ts';
-import { TOP_LEVEL } from '../sim/rivals.ts';
+import { CHARACTERS, TOP_LEVEL } from '../sim/rivals.ts';
 import { groundAt } from '../sim/river.ts';
 import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
 import { createAnnouncer } from './announcer.ts';
@@ -32,6 +32,7 @@ import { createMenu } from './menu.ts';
 import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
 import { createResults, NEAR, type Words } from './results.ts';
+import { createRevenge } from './revenge.ts';
 import { createRiver } from './river.ts';
 import { PRICE, wages } from './purse.ts';
 import { paintSigns } from './signs.ts';
@@ -39,7 +40,9 @@ import { underfoot } from './rough.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
 import { createStuck } from './stuck.ts';
+import { createTaunt } from './taunt.ts';
 import { digits, t, translatePage } from './text.ts';
+import { createToll } from './toll.ts';
 import { createVoices } from './voices.ts';
 import { createVillage, createWorld, type Land } from './world.ts';
 
@@ -141,11 +144,12 @@ const dust = createDust();
 const finale = createFinale();
 const hosts = createHosts(assets);
 const entry = createEntry({ sound, dust, voices, mama, hosts, landed });
+const taunt = createTaunt(voices);
 world.scene.add(dust.object, finale.object, hosts.object, entry.object);
 
 // Draws every kind of cart once: building their shaders in a race would stop a slow phone for a
 // moment. They are kept, because shaders that nothing uses are thrown away.
-const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind)), createCartModel(PAINTS[0], 0, 3, true)];
+const samples = [...KINDS.map((_, kind) => createCartModel(PAINTS[0], kind, 3, false, CHARACTERS[kind] ? kind : -1)), createCartModel(PAINTS[0], 0, 3, true)];
 for (const { object, update, sign } of samples) {
   sign('ক');
   update(createCart(ROADS[0].track), 0);
@@ -174,7 +178,11 @@ const models = new Map<string, ReturnType<typeof createCartModel>>();
 const levels = ROADS.map((_, road) => nextLevel(Number(localStorage.getItem(shelf('level', road))) || 1, 2, 4));
 /** The mud of the next race against the computer. Known beforehand, to choose a cart for it; the very first race is dry. */
 let weather = localStorage.getItem('taught') ? pickWeather(Math.random) : 0;
-const mudOn = (road: number) => (staysDry(ROADS[road].track) ? 0 : weather);
+/** The lost races that the player may have again. */
+const revenge = createRevenge(localStorage.getItem('revenge'), (text) => localStorage.setItem('revenge', text));
+const rivalName = (id: string) => t(CHARACTERS.find((character) => character.id === id)!.name);
+const dareOn = (road: number) => revenge.debt(road) && t('{name}কে হারিয়ে শোধ নাও!', { name: rivalName(revenge.debt(road)!.to) });
+const mudOn = (road: number) => revenge.debt(road)?.mud ?? (staysDry(ROADS[road].track) ? 0 : weather);
 let race: Prediction = Prediction.waiting(menu.road(), menu.playerKind(), mudOn(menu.road()));
 /** The road now on show. */
 let laid: Track | null = null;
@@ -192,6 +200,8 @@ let toldHere = '';
 let outlook = '';
 /** The lap just driven against the computer. */
 let lap: Ghost | null = null;
+/** What costs the player time in this race. */
+let toll = createToll();
 /** Whether the player's arrival has been shown. */
 let filmed = false;
 /** Picks what the winner of a race against the computer gets. */
@@ -228,6 +238,8 @@ function lineUp(comes = false) {
   filmed = false;
   finale.end();
   entry.end();
+  taunt.end();
+  toll = createToll();
   raffle = Math.floor(Math.random() * 1000);
   results.hide();
   closet.close();
@@ -240,7 +252,9 @@ lineUp();
 function greetRace(introduced: boolean) {
   mama.begin(!localStorage.getItem('taught'), !introduced && performance.now() - lostAt < 7000, introduced);
   const score = tally(race);
+  const dare = isOwn(race) && dareOn(race.setting.road);
   if (score) hud.toast(score);
+  else if (dare) hud.toast(dare);
   else if (race.ghost) hud.toast(t('{name}: {time}', { name: t(race.ghost.name), time: formatTime(race.ghost.time) }));
   else if (race.track.mud) hud.toast(t('বৃষ্টি হয়ে গেছে, কাদা এড়িয়ে চলো!'));
   else if (race.track.bank) hud.toast(t('গাঢ় বালি ধরে চলো, ওটাই শক্ত!'));
@@ -317,7 +331,8 @@ function chooseRoad(road: number) {
 
 function showLevel() {
   const road = menu.road();
-  menu.setLevel(levels[road], mudOn(road) > 0);
+  const debt = revenge.debt(road);
+  menu.setLevel(levels[road], mudOn(road) > 0, debt ? rivalName(debt.to) : '');
 }
 showLevel();
 
@@ -336,7 +351,7 @@ function again() {
 
 /** From the results. Against the computer everything there is to choose hangs at home. */
 function toMenu() {
-  if (race instanceof ComputerRace && !(challenge && race.ghost === challenge)) menu.goHome();
+  if (isOwn(race)) menu.goHome();
   else menu.open();
 }
 
@@ -361,9 +376,9 @@ function raceComputer() {
   const comes = !(race instanceof ComputerRace);
   leaveRoom();
   const road = menu.road();
-  const setting: Setting = { road, level: levels[road], form: Math.floor(Math.random() * 65536), mud: mudOn(road) };
+  const setting: Setting = { road, level: levels[road], form: revenge.debt(road)?.form ?? Math.floor(Math.random() * 65536), mud: mudOn(road) };
   show(new ComputerRace(setting, menu.playerKind(), setting.mud ? null : ownBest(road)), comes);
-  menu.setStatus(t('লেভেল {n}', { n: setting.level }), false);
+  menu.setStatus(dareOn(road) || t('লেভেল {n}', { n: setting.level }), false);
 }
 
 /** The same road, mud and rivals as the friend had, with the friend's ghost among them. */
@@ -526,6 +541,9 @@ function hasWon({ heat, selfId, ghost }: Prediction): boolean {
   return ghost && ghost === challenge ? time < ghost.time : heat.order()[0] === selfId;
 }
 
+/** Not the race that a friend has sent. */
+const isOwn = (race: Prediction): race is ComputerRace => race instanceof ComputerRace && !(challenge && race.ghost === challenge);
+
 /** Picks the winner's prize: the same on every phone in a room. */
 const winnings = ({ latest }: Prediction) => latest?.round ?? raffle;
 
@@ -567,31 +585,45 @@ function followRace(current: Prediction, view: CartState, text: string) {
   if ((finish === null && !latest?.over) || finale.isOn() || (latest && seen === latest.round)) return;
   if (!results.isOpen()) {
     lap = current instanceof ComputerRace ? current.recording() : null;
-    const words = lap ? compare(current.ghost, lap.time) : {};
+    const words: Words = lap ? compare(current.ghost, lap.time) : {};
     const beaten = !!lap && !!current.ghost && lap.time < current.ghost.time;
     const order = heat.order();
     const at = order.indexOf(selfId);
     const won = hasWon(current);
+    const paid = isOwn(current) ? revenge.settle(current.setting, order, selfId) : null;
+    const debt = isOwn(current) ? revenge.debt(current.setting.road) : null;
+    if (paid && won) [words.verdict, words.rival] = [t('শোধ নিয়েছো!'), paid];
+    else if (paid && debt) words.margin = t('{name}কে হারিয়েছো, শোধ শেষ! এবার {other}!', { name: rivalName(paid), other: rivalName(debt.to) });
+    const cost = won ? null : toll.worst(current);
+    if (cost) words.reason = t(cost.text, cost.about);
+    // A friend's race stays the same anyway.
+    if (debt || (!won && current.ghost && current.ghost === challenge)) words.again = t('শোধ নাও!');
+    const rival = paid ?? debt?.to;
+    const ring = () => void (purse.full() || sound.coins(pay));
+    // Whoever wants to be left in peace is not laughed at either.
+    const delay = rival && mama.isOn() ? taunt.begin(rival, rivalName(rival), riders.get(rival)!.slot, paid ? 'passed' : 'won', mama.busy(), ring) : 0;
     const pay = wages(finish === null ? null : at, beaten) + mama.end({
       won,
       last: finish === null || at === order.length - 1,
       gap: at && !won ? heat.gap(order[at - 1], selfId) : null,
       best: lap && current.ghost && current.ghost !== challenge ? (beaten ? 1 : -1) : 0,
-    });
+      paid: !!paid,
+    }, delay);
     lostAt = won ? -Infinity : performance.now();
     triumph ||= won;
     purse.earn(pay);
-    if (!purse.full()) sound.coins(pay);
+    if (!delay) ring();
     if (lap) keepBest(lap);
     if (finish !== null) count(`race_${Math.min(++raced, 10)}`, { road: ROADS[current.track.road].name, place: at + 1 });
     outlook = '';
-    if (current instanceof ComputerRace && !(challenge && current.ghost === challenge)) {
+    if (isOwn(current)) {
       const road = current.track.road;
       const level = levels[road];
       const lead = at ? -(heat.gap(order[0], selfId) ?? 0) : (heat.gap(selfId, order[1]) ?? 0);
       const next = nextLevel(level, at + 1, riders.size, lead);
       count(`place_${at + 1}`, { road: ROADS[road].name, level });
-      const change = next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
+      const change = debt ? (next < level ? 'একই দৌড়, একটু সহজ' : 'একই দৌড়, একই দল')
+        : next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
       weather = pickWeather(Math.random);
       outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ') + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');
       levels[road] = next;
@@ -604,7 +636,7 @@ function followRace(current: Prediction, view: CartState, text: string) {
 }
 
 menu.ready(invited() ? 'friends' : challenge ? 'challenge' : 'home');
-mama.greet(menu.isHome() && install.open());
+mama.greet(menu.isHome() && install.open(), CHARACTERS.findIndex(({ id }) => id === revenge.debt(menu.road())?.to));
 if (invited()) void join();
 else if (challenge) {
   show(Prediction.waiting(challenge.road, menu.playerKind(), challenge.mud, challenge));
@@ -718,7 +750,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
   for (const [id, rider] of current.riders) {
     let model = models.get(id);
     if (!model) {
-      model = createCartModel(PAINTS[rider.slot % PAINTS.length], rider.cart.kind, rider.slot);
+      model = createCartModel(PAINTS[rider.slot % PAINTS.length], rider.cart.kind, rider.slot, false, CHARACTERS.findIndex((character) => character.id === id));
       models.set(id, model);
       world.scene.add(model.object);
     }
@@ -734,11 +766,12 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     if (paused) view.speed = view.turn = 0;
     views.set(id, view);
     // Never from inside another cart.
-    model.object.visible = id === current.selfId || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
+    model.object.visible = id === current.selfId || id === taunt.who() || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
     const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
     const mine = id === current.selfId;
-    model.play(mine ? entry.act() : null);
-    const deeds = model.update(view, dt, heightAt, rough && underfoot(rough, track, view), calls, Number(finish !== null && current.heat.clock - finish < WAVING));
+    const close = id === taunt.who();
+    model.play(mine ? entry.act() : close ? taunt.act() : null);
+    const deeds = model.update(view, dt, heightAt, rough && underfoot(rough, track, view), calls, close ? taunt.joy() : Number(finish !== null && current.heat.clock - finish < WAVING));
     if (deeds.crack) {
       sound.crack(deeds.crack);
       dust.puff(deeds.crack);
@@ -750,8 +783,8 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     view.shaking = deeds.shaking;
     if (mine) thrown = deeds.bounce;
     // Close to the camera it has to be softer, and less where the wind blows it into his face.
-    const close = mine && entry.isOn();
-    if (smoking && model.smokes() && !(close && track.bank && Math.random() < 0.7)) dust.smoke(model.ember(ember), close ? 2 : 1);
+    const near = close || (mine && entry.isOn());
+    if (smoking && model.smokes() && !(near && track.bank && Math.random() < 0.7)) dust.smoke(model.ember(ember), near ? 2 : 1);
     dust.kick(view, deeds, dt, !!track.mud);
     if (!paused) feelKnock(id, view, mine);
   }
@@ -816,6 +849,7 @@ renderer.setAnimationLoop((now: number) => {
       const { clock } = race.heat;
       const waiting = race.self.cart.called !== AWAY;
       race.tick(input);
+      toll.note(race, input);
       if (waiting && race.running && race.self.cart.called === AWAY && leap(clock) > 0) {
         hud.toast(t('উড়াল শুরু!'));
         voices.cheer();
@@ -837,6 +871,8 @@ renderer.setAnimationLoop((now: number) => {
     reading = menu.isOpen();
     if (!race.heat.started) lane = place(race.track, self.cart).side > 0 ? -1 : 1;
     entry.update(self.cart, lane, heightAt?.(self.cart.x, self.cart.z) ?? 0, (out) => models.get(race.selfId)?.ember(out) ?? out, covered ? 0 : dt);
+    if (menu.isOpen()) taunt.end();
+    taunt.update(dt);
     const views = drawCarts(race, pending / STEP, dt, paused);
     const view = views.get(race.selfId)!;
     const spirit = drawGhost(race, view, pending / STEP, dt, paused);
@@ -846,6 +882,8 @@ renderer.setAnimationLoop((now: number) => {
     document.documentElement.classList.toggle('posing', posing);
     const yaw = updateCamera(view, posing, dt);
     entry.film(camera);
+    const star = views.get(taunt.who());
+    if (star) taunt.film(camera, star, heightAt?.(star.x, star.z) ?? 0);
     hosts.settle(race.track, -lane, heightAt, night);
     hosts.visit((mama.isOn() && (finale.isOn() || results.isOpen()) && models.get(race.selfId)?.seat) || null);
     hosts.update(dt, {
@@ -853,9 +891,9 @@ renderer.setAnimationLoop((now: number) => {
     });
     sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), mama.thrill(), dt);
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
-    if (posing) voices.hush();
+    if (posing && !star) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
-    const startled = world.follow(view.x, view.z, yaw, dt, Math.max(finale.joy(), 0.5 * mama.thrill()));
+    const startled = world.follow((star ?? view).x, (star ?? view).z, star ? star.cartHeading + Math.PI : yaw, dt, Math.max(finale.joy(), 0.5 * mama.thrill()), !!star);
     if (startled) sound.flutter(startled);
     const at = locate(race.track, self.cart.x, self.cart.z);
     const facing = Math.sin(self.cart.heading) * at.tx + Math.cos(self.cart.heading) * at.tz;

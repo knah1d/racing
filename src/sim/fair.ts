@@ -25,6 +25,14 @@ export const eaterOf = (treats: readonly Treat[], index: number, carts: Iterable
 /** Metres ahead to a treat, going round. Negative for one that was just passed. */
 export const aheadTo = ({ length }: Track, { along }: Treat, from: number) => ((along - from + length * 1.5) % length) - length / 2;
 
+/** The treat a cart has just passed without being fed, though the bundle was there to take; -1 if there is none. */
+export function leftBy(cart: CartState, track: Track, carts: Iterable<CartState>): number {
+  const { treats } = track;
+  if (!treats) return -1;
+  const { along } = locate(track, cart.x, cart.z);
+  return treats.findIndex((treat, i) => Math.abs(aheadTo(track, treat, along) + 3) < 1 && cart.ate < cart.lap * treats.length + i + 1 && !eaterOf(treats, i, carts));
+}
+
 /** Where on the road to drive to be fed next, for somebody who would rather be at `side`. `wants` says whether they care for that treat. */
 export function feedLine(track: Track, along: number, side: number, wants: (index: number) => boolean): number {
   const { treats = [] } = track;

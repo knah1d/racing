@@ -355,7 +355,8 @@ export function createMenu(toast: (text: string) => void, on: {
     road: () => choices.road,
     choices: () => choices,
     addSwitch,
-    setLevel: (n: number, mud: boolean) => (level.textContent = [t('লেভেল {n}', { n }), mud && t('কাদার দৌড়')].filter(Boolean).join(' · ')),
+    /** What is known about the next race against the computer. `rival` is who is still to be paid back with it, if anybody. */
+    setLevel: (n: number, mud: boolean, rival: string) => (level.textContent = [rival ? t('শোধ বাকি: {name}', { name: rival }) : t('লেভেল {n}', { n }), mud && t('কাদার দৌড়')].filter(Boolean).join(' · ')),
     /** Shows the finished share of the download, 0..1. */
     setLoading(share: number) {
       loading.style.setProperty('--share', String(share));

@@ -6,7 +6,7 @@ import type { Lines } from './repertoire.ts';
 
 type Seen = 'bump' | 'tired' | 'rare' | 'pass';
 const LINES = JSON.parse(readFileSync(new URL('./mama.json', import.meta.url), 'utf8')) as Lines<Seen | Own>;
-const LOST: Outcome = { won: false, last: false, gap: 400, best: 0 };
+const LOST: Outcome = { won: false, last: false, gap: 400, best: 0, paid: false };
 const WON: Outcome = { ...LOST, won: true, gap: null };
 
 /** Always the same luck, so a test cannot fail now and then. */
@@ -27,6 +27,22 @@ test('he greets a newcomer, and later somebody who was away or lost yesterday', 
   assert.equal(meet(kept.text).mama.greet(101)?.text, LINES.back[1][0]);
   mama.settle(WON);
   assert.equal(meet(kept.text).mama.greet(101), null);
+});
+
+test('he remembers who is still to be paid back, and says so the next day', () => {
+  const { mama, kept } = meet();
+  mama.greet(100, 1);
+  mama.settle(LOST);
+  assert.equal(meet(kept.text).mama.greet(100, 1), null, 'not on the same day');
+  for (const rival of [0, 1, 2]) assert.equal(meet(kept.text).mama.greet(101, rival)?.text, LINES.owed[rival][0]);
+});
+
+test('paying somebody back is what he talks about, whoever wins; and it is no lost race like the others', () => {
+  const { mama } = meet();
+  for (let i = 0; i < 2; i++) mama.settle(LOST);
+  assert.equal(mama.settle({ ...LOST, paid: true }).sayings[0].moment, 'avenged');
+  assert.notEqual(mama.settle(LOST).sayings[0].moment, 'kind');
+  assert.equal(mama.settle({ ...WON, paid: true }).sayings[0].moment, 'avenged');
 });
 
 test('whoever beats a bet is paid, and nobody else', () => {

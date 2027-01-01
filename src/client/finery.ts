@@ -11,7 +11,7 @@ const turn = (share: number) => share * 2 * Math.PI;
 const bead = (at: Vec, radius: Vec, color: number) => shape(new THREE.SphereGeometry(1, 7, 5), color, { at, scale: radius });
 
 /** Moves something that was made in place, in the world, into the space of a joint. */
-function hold(thing: THREE.Mesh, joint: THREE.Object3D): THREE.Mesh {
+export function hold(thing: THREE.Mesh, joint: THREE.Object3D): THREE.Mesh {
   joint.updateWorldMatrix(true, false);
   thing.geometry.applyMatrix4(joint.matrixWorld.clone().invert());
   return thing;
