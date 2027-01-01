@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { locate, type Track } from '../sim/track.ts';
+import type { Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
-import { figure, scatter, type Mood, type Spot } from './scenery.ts';
+import { farFrom, figure, outwards, scatter, type Mood, type Spot } from './scenery.ts';
 import { ball, bar, box, merge, model, paintedMaterial, shape } from './shapes.ts';
 
 type Patches = ReturnType<typeof scatter>[];
@@ -199,7 +199,7 @@ function bunting(track: Track, clear: number): THREE.Mesh {
   };
   const pole = (i: number, side: number, height = 4.3) => {
     const s = samples[(i + n) % n];
-    const d = side * (clear - 0.4);
+    const d = outwards(track, i * track.spacing, side * (clear - 0.4));
     return new THREE.Vector3(s.x - s.tz * d, height, s.z + s.tx * d);
   };
   const stops = [-14, -7, 7, 14, 21, 28];
@@ -255,8 +255,10 @@ export function crowd(scene: THREE.Object3D, { people }: Assets['models'], name:
 export const MIKE_AT = { along: -4.3, back: 1.6, room: 4.4 };
 
 /** Tells whether a place is needed for that stage, on either side of a road whose fences stand `clear` metres from its middle. `wide` is how far something reaches. */
-export const stageRoom = ({ samples: [{ x: x0, z: z0, tx, tz }] }: Track, clear: number) => (x: number, z: number, wide = 0) =>
-  Math.abs((x - x0) * tx + (z - z0) * tz - MIKE_AT.along) < MIKE_AT.room / 2 + wide && Math.abs((z - z0) * tx - (x - x0) * tz) < clear + MIKE_AT.back * 2 + wide;
+export const stageRoom = (track: Track, clear: number) => (x: number, z: number, wide = 0) => {
+  const [{ x: x0, z: z0, tx, tz }] = track.samples;
+  return Math.abs((x - x0) * tx + (z - z0) * tz - MIKE_AT.along) < MIKE_AT.room / 2 + wide && farFrom(track, x, z) < clear + MIKE_AT.back * 2 + wide;
+};
 
 /** Those who watch the race from behind the fence, which stands `clear` metres from the middle of the road. */
 export function createAudience(track: Track, clear: number, random: () => number, heightAt?: (x: number, z: number) => number) {
@@ -273,10 +275,10 @@ export function createAudience(track: Track, clear: number, random: () => number
   const watch = (i: number, side: number, back: number) => {
     const s = samples[(Math.round(i) + n) % n];
     const slide = between(-0.6, 0.6);
-    const d = side * (clear + back);
+    const d = outwards(track, i * track.spacing, side * (clear + back));
     const [x, z] = [s.x - s.tz * d + s.tx * slide, s.z + s.tx * d + s.tz * slide];
     // On the inside of a bend, the next stretch of road may be in the way.
-    if (locate(track, x, z).distance <= clear + 0.3) return;
+    if (farFrom(track, x, z) <= clear + 0.3) return;
     const who = Math.floor(random() * PEOPLE.length);
     const { colors } = PEOPLE[who];
     const watcher = {
@@ -290,7 +292,7 @@ export function createAudience(track: Track, clear: number, random: () => number
   };
   const group = (i: number, side: number, people: number) => {
     const s = samples[(Math.round(i) + n) % n];
-    const d = side * (clear + 1.2);
+    const d = outwards(track, i * track.spacing, side * (clear + 1.2));
     crowds.push({ x: s.x - s.tz * d, z: s.z + s.tx * d, size: people });
     for (let k = 0; k < people; k++) watch(i + between(-people, people) * 0.22, side, between(0.5, 2.4));
   };
@@ -300,15 +302,17 @@ export function createAudience(track: Track, clear: number, random: () => number
     for (let i = -10; i < 30; i += 0.72) watch(i, side, 0.55 + (random() < 0.4 ? between(0.9, 1.9) : between(0, 0.4)));
     for (const i of [-5, 8, 22]) {
       const s = samples[(i + n) % n];
-      crowds.push({ x: s.x - s.tz * side * (clear + 1), z: s.z + s.tx * side * (clear + 1), size: 18 });
+      const d = outwards(track, i * track.spacing, side * (clear + 1));
+      crowds.push({ x: s.x - s.tz * d, z: s.z + s.tx * d, size: 18 });
     }
     const s = samples[4];
+    const out = outwards(track, 4 * track.spacing, side * clear);
     for (const k of [0, 1.5]) {
-      const d = side * (clear - 0.7);
+      const d = out - side * 0.7;
       const [x, z] = [s.x - s.tz * d + s.tx * k, s.z + s.tx * d + s.tz * k];
       drummers.push({ x, z, size: 1.03, turn: Math.atan2(side * s.tz, -side * s.tx) - side * 0.3, color: new THREE.Color(k ? 0xf2b21c : 0xd8432f) });
     }
-    drums.push({ x: s.x - s.tz * side * clear, z: s.z + s.tx * side * clear, size: 1 });
+    drums.push({ x: s.x - s.tz * out, z: s.z + s.tx * out, size: 1 });
   }
 
   return {
@@ -331,7 +335,7 @@ export function addPeople(scene: THREE.Object3D, track: Track, clear: number, ho
   const n = samples.length;
   const herds: Place[] = [];
   const [bamboo, tin, stacks, lines, ponds, yards, stalls, white, brown]: Spot[][] = Array.from({ length: 9 }, () => []);
-  const free = (x: number, z: number, gap: number) => locate(track, x, z).distance > clear + gap;
+  const free = (x: number, z: number, gap: number) => farFrom(track, x, z) > clear + gap;
 
   const audience = createAudience(track, clear, random);
   for (let i = 48; i < n - 24; i += 17) audience.group(i + between(-4, 4), random() < 0.5 ? -1 : 1, Math.round(between(3, 7)));
@@ -356,13 +360,14 @@ export function addPeople(scene: THREE.Object3D, track: Track, clear: number, ho
   // Tea stalls: one by the start, one half way round.
   for (const [i, side] of [[34, 1], [Math.floor(n * 0.5), -1]] as const) {
     const s = samples[i];
-    const d = side * (clear + 4.2);
+    const d = outwards(track, i * track.spacing, side * (clear + 4.2));
     stalls.push({ x: s.x - s.tz * d, z: s.z + s.tx * d, size: 1, turn: Math.atan2(side * s.tz, -side * s.tx) });
   }
   // Cows grazing in the open.
   for (let i = 0; i < 26; i++) {
-    const s = samples[Math.floor(random() * n)];
-    const d = (random() < 0.5 ? -1 : 1) * (clear + between(6, 22));
+    const at = Math.floor(random() * n);
+    const s = samples[at];
+    const d = outwards(track, at * track.spacing, (random() < 0.5 ? -1 : 1) * (clear + between(6, 22)));
     const [x, z] = [s.x - s.tz * d, s.z + s.tx * d];
     if (!free(x, z, 4) || homes.some((home) => Math.hypot(home.x - x, home.z - z) < 18)) continue;
     (random() < 0.5 ? white : brown).push({ x, z, size: between(0.8, 1.05), turn: random() * Math.PI * 2 });

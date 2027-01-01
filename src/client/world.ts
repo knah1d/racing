@@ -1,13 +1,13 @@
 import * as THREE from 'three';
-import type { CartState } from '../sim/cart.ts';
 import type { Patch } from '../sim/mud.ts';
-import { locate, type Track } from '../sim/track.ts';
+import { createInRow, type CartState } from '../sim/cart.ts';
+import { fenceAt, halfAt, locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
-import { acrossPattern, createRough, HEIGHT, SLOPE, type Rough } from './rough.ts';
-import { card, leafy, scatter, stir, type CardLook, type Spot } from './scenery.ts';
-import { bar, model } from './shapes.ts';
+import { acrossPattern, heightOn, HEIGHT, roughOf, SLOPE, type Rough } from './rough.ts';
+import { card, farFrom, leafy, outwards, scatter, stir, type CardLook, type Spot } from './scenery.ts';
+import { bar, model, shape } from './shapes.ts';
 import { t } from './text.ts';
-import { addPeople, inYard, type Places, type Yard } from './village.ts';
+import { addPeople, FLAGS, inYard, type Places, type Yard } from './village.ts';
 
 const HAZE = 0xe2d0b2;
 const SUN = new THREE.Vector3(38, 25, -26).normalize();
@@ -83,7 +83,7 @@ export function ribbon(track: Track, left: Edge, right: Edge, colorAt: (i: numbe
   const n = track.samples.length;
   const point = (i: number, { offset, y }: Edge) => {
     const s = track.samples[i % n];
-    const d = typeof offset === 'number' ? offset : offset(i % n);
+    const d = outwards(track, (i % n) * track.spacing, typeof offset === 'number' ? offset : offset(i % n));
     return [s.x - s.tz * d, y, s.z + s.tx * d];
   };
   for (let i = 0; i < n; i++) {
@@ -161,15 +161,19 @@ export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['ima
   const reach = w + 1.6;
   const tile = 3.2;
   const laps = Math.round(track.length / tile);
-  const [positions, uvs, index]: number[][] = [[], [], []];
+  const [positions, uvs, edges, index]: number[][] = [[], [], [], []];
   for (let i = 0; i <= n; i++) {
     const s = samples[i % n];
     const along = (i / n) * track.length;
     const row = rough.points(along, reach);
-    row.forEach((d, k) => {
-      const inside = Math.min(1, (reach - Math.abs(d)) / 1.2);
-      positions.push(s.x - s.tz * d, Math.max(-0.02, rough.at(along, d)) * inside, s.z + s.tx * d);
+    row.forEach((at, k) => {
+      const inside = Math.min(1, (reach - Math.abs(at)) / 1.2);
+      // Where friends line up, both edges are further out.
+      const edge = halfAt(track, along, at);
+      const d = Math.abs(at) > w ? at + Math.sign(at) * (edge - w) : at;
+      positions.push(s.x - s.tz * d, Math.max(-0.02, heightOn(rough, track, along, d)) * inside, s.z + s.tx * d);
       uvs.push(d / tile, (i / n) * laps);
+      edges.push(edge);
       const [a, b] = [i * row.length + k, (i + 1) * row.length + k];
       if (i < n && k + 1 < row.length) index.push(a, a + 1, b + 1, a, b + 1, b);
     });
@@ -177,6 +181,7 @@ export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['ima
   const strip = new THREE.BufferGeometry();
   strip.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   strip.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  strip.setAttribute('edge', new THREE.Float32BufferAttribute(edges, 1));
   // The light on the ruts comes from the picture of them, which is finer.
   strip.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, i) => Number(i % 3 === 1)), 3));
   strip.setIndex(index);
@@ -187,18 +192,21 @@ export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['ima
   dirt.onBeforeCompile = (shader) => {
     shader.uniforms.damp = damp;
     shader.uniforms.unevenness = unevenness;
-    shader.fragmentShader = `uniform float damp;\nuniform sampler2D unevenness;\nvec3 uneven;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `#include <map_fragment>
+    shader.vertexShader = `attribute float edge;\nvarying float vEdge;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdge = edge;');
+    shader.fragmentShader = `uniform float damp;\nuniform sampler2D unevenness;\nvarying float vEdge;\nvec3 uneven;\n${shader.fragmentShader}`.replace('#include <map_fragment>', `#include <map_fragment>
       {
         float across = vMapUv.x * ${tile.toFixed(2)};
         float along = vMapUv.y * ${((Math.PI * 2) / laps).toFixed(6)};
         float grain = diffuseColor.g;
         // Slopes and height, as the wheels feel them.
         uneven = (texture2D(unevenness, vec2(${acrossPattern('across')}, vMapUv.y * ${(track.length / laps / rough.tile).toFixed(6)})).xyz - 0.502) * 2.008;
+        // Beside the road the ground is trodden flat.
+        uneven *= 1.0 - smoothstep(${(w - 0.3).toFixed(2)}, ${(w + 0.5).toFixed(2)}, abs(across)) * smoothstep(0.2, 1.5, vEdge - ${w.toFixed(2)});
         // Ruts and hollows stay darker, and what stands out is worn pale.
         diffuseColor.rgb *= 1.0 - (0.34 + 0.24 * damp) * clamp(uneven.z * ${(-HEIGHT / 0.055).toFixed(2)}, -0.25, 1.0);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.68, 0.64), damp);
         diffuseColor.rgb *= 0.94 + 0.1 * sin(along * 43.0 + across * 0.6);
-        float edge = ${w.toFixed(2)} + 0.25 * sin(along * 151.0) + 0.3 * sin(along * 67.0 + sign(across) * 2.0);
+        float edge = vEdge + 0.25 * sin(along * 151.0) + 0.3 * sin(along * 67.0 + sign(across) * 2.0);
         diffuseColor.a = 1.0 - smoothstep(-0.7, 0.9, abs(across) - edge + (0.42 - grain) * 3.0);
       }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       normal = normalize(normal - (tbn[0] * uneven.x + tbn[1] * uneven.y) * ${SLOPE.toFixed(2)});`);
@@ -217,9 +225,9 @@ export function addRoad(scene: THREE.Object3D, track: Track, images: Assets['ima
       scene.add(rail);
     }
   }
-  const posts = samples.filter((_, i) => i % 2 === 0).flatMap((s) =>
+  const posts = samples.filter((_, i) => i % 2 === 0).flatMap((s, i) =>
     [-1, 1].map((side): Spot => {
-      const d = side * (wall + FENCE_GAP);
+      const d = outwards(track, i * 2 * track.spacing, side * (wall + FENCE_GAP));
       return { x: s.x - s.tz * d, z: s.z + s.tx * d, size: 1 };
     }));
   return [scatter(scene, model([bar([0, 0, 0], [0, 1.1, 0], 0.05, 0x9a7236)]), posts, 0, 110)];
@@ -295,8 +303,9 @@ function addMud(scene: THREE.Object3D, track: Track, images: Assets['images']) {
   };
 }
 
-/** How far the posts of the start gate are from the middle. On a narrow road they would stand between a waiting cart and the camera. */
-export const gateSide = (track: Track) => Math.max(track.halfWidth + 0.9, 5.3);
+/** Where the posts of the start gate stand, in metres right of the middle. On a narrow road they would be between a waiting cart and the camera, and among many friends in somebody's way. */
+export const gateSides = (track: Track): readonly number[] =>
+  [-1, 1].map((k) => k * (track.field ? fenceAt(track, 0, k) + FENCE_GAP / 2 : Math.max(track.halfWidth + 0.9, 5.3)));
 
 export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): void {
   const s = track.samples[0];
@@ -315,23 +324,58 @@ export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): vo
       c.fill();
     }
   });
-  const strip = new THREE.PlaneGeometry(track.halfWidth * 2, 0.62, 64, 4).rotateX(-Math.PI / 2);
-  const { position } = strip.attributes;
-  for (let i = 0; i < position.count; i++) position.setY(i, (rough?.at(position.getZ(i), -position.getX(i)) ?? 0) + 0.015);
-  const line = new THREE.Mesh(strip, new THREE.MeshStandardMaterial({
+  lime.wrapS = THREE.RepeatWrapping;
+  const powder = new THREE.MeshStandardMaterial({
     map: lime, color: 0xf6efe0, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-  }));
-  line.receiveShadow = true;
-  group.add(line);
+  });
+  /** A line over the ground. In this group x points to the left and z ahead. */
+  const pour = (points: readonly THREE.Vector2[], width: number) => {
+    const rows = 4;
+    const strip = new THREE.PlaneGeometry(1, 1, points.length - 1, rows);
+    const { position, uv } = strip.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const k = i % points.length;
+      const [x, z] = [points[k].x, points[k].y + (0.5 - uv.getY(i)) * width];
+      position.setXYZ(i, x, (rough ? heightOn(rough, track, z, -x) : 0) + 0.015, z);
+      uv.setX(i, x / (track.halfWidth * 2) + 0.5);
+    }
+    strip.computeVertexNormals();
+    const line = new THREE.Mesh(strip, powder);
+    line.receiveShadow = true;
+    group.add(line);
+  };
+  const [left, right] = [-1, 1].map((k) => -k * halfAt(track, 0, k));
+  const steps = Math.round((left - right) * 7);
+  pour(Array.from({ length: steps + 1 }, (_, i) => new THREE.Vector2(right + ((left - right) * i) / steps, 0)), 0.62);
+  if (track.field) {
+    // The bent line at which friends wait.
+    const noses = track.row!.map((_, place) => {
+      const { x, z, heading } = createInRow(track, place);
+      const [dx, dz] = [x + Math.sin(heading) * 2.1 - s.x, z + Math.cos(heading) * 2.1 - s.z];
+      return new THREE.Vector2(dx * s.tz - dz * s.tx, dx * s.tx + dz * s.tz);
+    }).reverse();
+    const beyond = ([a, b]: readonly THREE.Vector2[]) => a.clone().lerp(b, -0.5);
+    pour(new THREE.SplineCurve([beyond(noses), ...noses, beyond(noses.slice(-2).reverse())]).getPoints(track.row!.length * 12), 0.34);
+  }
 
-  // A bamboo gate with a cloth banner.
-  const side = gateSide(track);
-  group.add(model([-1, 1].flatMap((k) => [
-    bar([k * side, 0, 0], [k * side, 6, 0], 0.09, 0xb98a42, 0.07),
-    bar([k * (side + 0.5), 0, 0], [k * side, 3, 0], 0.06, 0x9a7236),
-    bar([k * side, 5.9, 0], [0, 5.9, 0], 0.07, 0xb98a42),
-    bar([k * side, 4.5, 0], [0, 4.5, 0], 0.05, 0x9a7236),
-  ])));
+  // A bamboo gate with a cloth banner. Over the wide ground of friends ropes carry it, with flags on them.
+  const [first, last] = gateSides(track);
+  const middle = -(first + last) / 2;
+  const parts = [first, last].flatMap((side) => {
+    const [x, k] = [-side, -Math.sign(side)];
+    const posts = [bar([x, 0, 0], [x, track.field ? 7.2 : 6, 0], 0.09, 0xb98a42, 0.07), bar([x + k * 0.5, 0, 0], [x, 3, 0], 0.06, 0x9a7236)];
+    if (!track.field) return [...posts, bar([x, 5.9, 0], [0, 5.9, 0], 0.07, 0xb98a42), bar([x, 4.5, 0], [0, 4.5, 0], 0.05, 0x9a7236)];
+    const end = middle + k * 4.8;
+    const many = Math.round(Math.abs(x - end) / 0.42);
+    const flags = Array.from({ length: many }, (_, i) => {
+      const [a, b] = [(i + 0.1) / many, (i + 0.9) / many].map((t) => new THREE.Vector3(x + (end - x) * t, 7.1 - 1.3 * t, 0));
+      const flag = new THREE.BufferGeometry().setFromPoints([a, a.clone().lerp(b, 0.5).setY((a.y + b.y) / 2 - 0.36), b]);
+      flag.computeVertexNormals();
+      return shape(flag, FLAGS[i % FLAGS.length]);
+    });
+    return [...posts, ...flags, bar([x, 7.1, 0], [end, 5.8, 0], 0.025, 0x9a7236), bar([x, 4.9, 0], [end, 4.62, 0], 0.025, 0x9a7236)];
+  });
+  group.add(model(parts));
   const banner = canvasTexture(1024, 128, (c) => {
     c.fillStyle = '#c4201c';
     c.fillRect(0, 0, 1024, 128);
@@ -355,7 +399,7 @@ export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): vo
   });
   for (const turn of [0, Math.PI]) {
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.2), new THREE.MeshStandardMaterial({ map: banner, roughness: 1 }));
-    cloth.position.set(0, 5.2, turn ? -0.09 : 0.09);
+    cloth.position.set(middle, 5.2, turn ? -0.09 : 0.09);
     cloth.rotation.y = turn;
     cloth.castShadow = true;
     group.add(cloth);
@@ -371,9 +415,9 @@ function yards(track: Track): Yard[] {
     [0.55, -1], [0.62, 1], [0.69, 1], [0.75, -1], [0.81, -1], [0.88, 1], [0.95, 1],
   ] as const).map(([share, side]) => {
     const s = samples[Math.floor(share * samples.length)];
-    const d = side * 21;
+    const d = outwards(track, share * track.length, side * 21);
     return { x: s.x - s.tz * d, z: s.z + s.tx * d, tx: s.tx, tz: s.tz, side };
-  }).filter((yard) => locate(track, yard.x, yard.z).distance > 18);
+  }).filter((yard) => farFrom(track, yard.x, yard.z) > 18);
 }
 
 export function middle(track: Track): { x: number; z: number } {
@@ -382,11 +426,13 @@ export function middle(track: Track): { x: number; z: number } {
   return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
 }
 
-/** Finds places beside a road: `along` in metres of the lap, `side` to the right of its middle. `turn` looks at the road. */
-export const placesBeside = ({ samples, length }: Track) => (along: number, side: number) => {
+/** Finds places beside a road: `along` in metres of the lap, `side` to the right of its middle, or further out where friends have more ground. `turn` looks at the road. */
+export const placesBeside = (track: Track) => (along: number, side: number) => {
+  const { samples, length } = track;
   const n = samples.length;
   const s = samples[Math.floor((along / length) * n + n) % n];
-  return { x: s.x - s.tz * side, z: s.z + s.tx * side, turn: Math.atan2(Math.sign(side) * s.tz, -Math.sign(side) * s.tx) };
+  const d = outwards(track, along, side);
+  return { x: s.x - s.tz * d, z: s.z + s.tx * d, turn: Math.atan2(Math.sign(side) * s.tz, -Math.sign(side) * s.tx) };
 };
 
 /** A patchwork of small plots: stubble, mustard in flower, and young green rice. */
@@ -418,7 +464,7 @@ function addFields(scene: THREE.Object3D, track: Track, clear: number, homes: Ya
       const z = mid.z + k * cellD + (i % 2) * 5;
       const pick = random();
       const kind = pick < kinds[0].share ? 0 : pick < kinds[0].share + kinds[1].share ? 1 : 2;
-      const near = locate(track, x, z).distance;
+      const near = farFrom(track, x, z);
       if (near < clear + Math.hypot(cellW, cellD) / 2) continue;
       if (homes.some((home) => Math.hypot(home.x - x, home.z - z) < 24)) continue;
       plots[kind].push(new THREE.Vector2(x, z));
@@ -465,10 +511,10 @@ function addFields(scene: THREE.Object3D, track: Track, clear: number, homes: Ya
 function addVerges(scene: THREE.Object3D, track: Track, images: Assets['images']): Patches {
   const random = seeded(23);
   const spots: Spot[] = [];
-  const inner = track.halfWidth - 0.1;
-  const outer = track.wallDistance + FENCE_GAP + 2.5;
-  for (const s of track.samples) {
+  track.samples.forEach((s, n) => {
     for (const side of [-1, 1]) {
+      const inner = halfAt(track, n * track.spacing, side) - 0.1;
+      const outer = fenceAt(track, n * track.spacing, side) + FENCE_GAP + 2.5;
       for (let i = 0; i < 34; i++) {
         const share = Math.sqrt(random());
         const d = side * (inner + (outer - inner) * share);
@@ -480,7 +526,7 @@ function addVerges(scene: THREE.Object3D, track: Track, images: Assets['images']
         spots.push({ x, z, size: (0.5 + random() * 0.6) * (0.55 + share * 0.7), color: new THREE.Color((0.72 + dry) * tone, 0.92 * tone, 0.6 * tone) });
       }
     }
-  }
+  });
   return [scatter(scene, card(images.tuft, { width: 1.15, height: 0.58, sway: 0.06, low: true }), spots, 0, 58)];
 }
 
@@ -489,7 +535,7 @@ function addVillage(scene: THREE.Object3D, track: Track, clear: number, homes: Y
   const random = seeded(42);
   const mid = middle(track);
   const between = (from: number, to: number) => from + random() * (to - from);
-  const free = (x: number, z: number, gap: number) => locate(track, x, z).distance > clear + gap;
+  const free = (x: number, z: number, gap: number) => farFrom(track, x, z) > clear + gap;
   const [houses, palms, bananas, jacarandas, slender, mangoes]: Spot[][] = [[], [], [], [], [], []];
   const put = (list: Spot[], x: number, z: number, gap: number, small: number, big: number) => {
     if (!free(x, z, gap)) return;
@@ -513,7 +559,7 @@ function addVillage(scene: THREE.Object3D, track: Track, clear: number, homes: Y
   const { samples } = track;
   for (let i = 0; i < samples.length; i += 9) {
     const s = samples[i];
-    const d = (random() < 0.5 ? 1 : -1) * (clear + between(1.5, 9));
+    const d = outwards(track, i * track.spacing, (random() < 0.5 ? 1 : -1) * (clear + between(1.5, 9)));
     const [x, z] = [s.x - s.tz * d, s.z + s.tx * d];
     if (homes.some((home) => Math.hypot(home.x - x, home.z - z) < 13)) continue;
     const pick = random();
@@ -573,7 +619,7 @@ export function createVillage(track: Track, assets: Assets): Land {
   const clear = track.wallDistance + FENCE_GAP;
   const homes = yards(track);
   addGround(object, images);
-  const rough = createRough(track, seeded(77));
+  const rough = roughOf(track, seeded(77));
   addStart(object, track, rough);
   const setMud = addMud(object, track, images);
   setMud();

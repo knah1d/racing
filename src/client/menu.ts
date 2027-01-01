@@ -80,14 +80,16 @@ export function createMenu(toast: (text: string) => void, on: {
     on[id](n);
   };
   const roadSigns = createRoadSigns((road) => choose('road', road));
-  const numbered = (id: 'seats' | 'laps', numbers: readonly number[]) =>
-    [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)].map((button, i) => {
-      button.textContent = digits(numbers[i]);
-      button.addEventListener('click', () => choose(id, numbers[i]));
-      return button;
-    });
-  const seatButtons = numbered('seats', SEATS);
-  const lapButtons = numbered('laps', LAPS);
+  const buttons = (id: 'seats' | 'laps') => [...document.querySelectorAll<HTMLButtonElement>(`#${id} button`)];
+  const [fewer, more] = buttons('seats');
+  const many = document.querySelector('#seats b')!;
+  fewer.addEventListener('click', () => choose('seats', choices.seats - 1));
+  more.addEventListener('click', () => choose('seats', choices.seats + 1));
+  const lapButtons = buttons('laps');
+  lapButtons.forEach((button, i) => {
+    button.textContent = digits(LAPS[i]);
+    button.addEventListener('click', () => choose('laps', LAPS[i]));
+  });
   const name = el<HTMLInputElement>('name');
   const [hints, amiss, board] = [el('hints'), el('amiss'), el('board')];
   /** The name as a sign painter would write it. */
@@ -429,10 +431,9 @@ export function createMenu(toast: (text: string) => void, on: {
         if (latest && performance.now() > trusted) choices = { seats: latest.seats, laps: latest.nextLaps, road: latest.nextRoad };
         const present = [...(latest?.riders.values() ?? [])].filter((r) => r.session).length;
         const mine = !latest || (latest.host === selfId && (!running || latest.over));
-        seatButtons.forEach((button, i) => {
-          button.disabled = !mine || SEATS[i] < present;
-          button.setAttribute('aria-pressed', String(SEATS[i] === choices.seats));
-        });
+        if (many.textContent !== digits(choices.seats)) many.textContent = digits(choices.seats);
+        fewer.disabled = !mine || choices.seats <= Math.max(SEATS[0], present);
+        more.disabled = !mine || choices.seats >= SEATS.at(-1)!;
         lapButtons.forEach((button, i) => {
           button.disabled = !mine;
           button.setAttribute('aria-pressed', String(LAPS[i] === choices.laps));

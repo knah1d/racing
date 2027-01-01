@@ -3,12 +3,14 @@ import { TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 
 export const ROOM_NAME = 'race';
 /** How many friends a room can wait for. */
-export const SEATS = [2, 3, 4] as const;
+export const SEATS = [2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export const SERVER_PORT = 2567;
 /** Error code for a room with no free cart. */
 export const ROOM_FULL = 4290;
 /** The server sends its state every this many ticks (20 times a second). */
 export const TICKS_PER_SNAPSHOT = 3;
+/** The same with more than four riders, when everybody is told about so many others. */
+export const TICKS_PER_CROWDED_SNAPSHOT = 4;
 /** Somebody else opened a room with this code first. */
 export const CODE_TAKEN = 4291;
 /** Four digits, which are easy to say on the phone. Links from before that have six letters. */
@@ -65,6 +67,8 @@ export interface Snapshot {
   /** The next race to start will be a muddy one. */
   rain: boolean;
   seats: number;
+  /** For how many the ground at the start of this race is made. */
+  places: number;
   /** The rider who may change the number of seats. */
   host: string;
   /** Ticks until the race starts without waiting any longer for the last to be ready; 0 if not counting. */

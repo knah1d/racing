@@ -114,7 +114,7 @@ test('the room waits for a host whose connection drops while sending the link', 
 });
 
 test('a room for a number of people or laps that does not exist is an ordinary one', async () => {
-  const room = await join('hhhhhh', { seats: 9, laps: 7 });
+  const room = await join('hhhhhh', { seats: 11, laps: 7 });
   await until('the state arrives', () => room.state.seats === 2 && room.state.nextLaps === 2);
 });
 

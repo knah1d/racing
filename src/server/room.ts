@@ -1,6 +1,6 @@
 import { Room, ServerError, type Client } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { CODE_TAKEN, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
+import { CODE_TAKEN, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_CROWDED_SNAPSHOT, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
@@ -16,22 +16,22 @@ const RiderState = schema({
   brake: t.float32(),
   steer: t.float32(),
   urge: t.boolean(),
-  x: t.float64(),
-  z: t.float64(),
-  heading: t.float64(),
-  speed: t.float64(),
-  turn: t.float64(),
-  cartHeading: t.float64(),
-  cartSpin: t.float64(),
-  tilt: t.float64(),
-  stamina: t.float64(),
+  x: t.float32(),
+  z: t.float32(),
+  heading: t.float32(),
+  speed: t.float32(),
+  turn: t.float32(),
+  cartHeading: t.float32(),
+  cartSpin: t.float32(),
+  tilt: t.float32(),
+  stamina: t.float32(),
   winded: t.boolean(),
   offRoad: t.boolean(),
-  mud: t.float64(),
-  shoveX: t.float64(),
-  shoveZ: t.float64(),
-  jolt: t.float64(),
-  shelter: t.float64(),
+  mud: t.float32(),
+  shoveX: t.float32(),
+  shoveZ: t.float32(),
+  jolt: t.float32(),
+  shelter: t.float32(),
   ate: t.uint16(),
   chew: t.uint8(),
   called: t.int32(),
@@ -64,6 +64,7 @@ const RaceState = schema({
   nextLaps: t.uint8(),
   rain: t.boolean(),
   seats: t.uint8(),
+  places: t.uint8(),
   host: t.string(),
   wait: t.uint16(),
   riders: t.map(RiderState),
@@ -122,7 +123,7 @@ export class RaceRoom extends Room {
       empty = this.clients.length ? 0 : empty + 1;
       if (empty > KEEP_EMPTY) void this.disconnect();
       this.race.tick();
-      if (++ticks % TICKS_PER_SNAPSHOT === 0) {
+      if (++ticks % (this.race.riders.size > 4 ? TICKS_PER_CROWDED_SNAPSHOT : TICKS_PER_SNAPSHOT) === 0) {
         this.publish();
         this.broadcastPatch();
       }

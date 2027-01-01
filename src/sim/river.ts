@@ -1,6 +1,6 @@
 // The road over the river bank: one firm track winds through deep sand, a narrow bridge crosses
 // a channel, and the wind never rests. All of it is the same in every race, so best laps compare.
-import type { Track } from './track.ts';
+import { fieldAt, type Track } from './track.ts';
 
 /** The heading the wind blows towards, and the share of speed it gives or takes. */
 export const WIND = 0;
@@ -53,10 +53,14 @@ export type Ground = 'earth' | 'sand' | 'water' | 'planks';
 export const groundAt = ({ bank }: Track, along: number, side: number): Ground =>
   !bank ? 'earth' : onBridge(along, side) ? 'planks' : waterAt(along, side) > 0.3 ? 'water' : 'sand';
 
+/** How far the firm ground reaches to one side of that line: further where friends line up. */
+export const firmAt = (track: Track, along: number, side: number) =>
+  FIRM + (track.field ? track.field.firm[side < 0 ? 0 : 1] * fieldAt(track, along, track.field.firmTaper) : 0);
+
 /** How deep hooves and wheels sink in, 0 (firm) .. 1. */
 export function sinkAt(track: Track, along: number, side: number): number {
   if (onBridge(along, side)) return 0;
-  return Math.max(waterAt(along, side), SAND * smooth((Math.abs(side - firmLine(track, along)) - FIRM) / SHOULDER));
+  return Math.max(waterAt(along, side), SAND * smooth((Math.abs(side - firmLine(track, along)) - firmAt(track, along, side)) / SHOULDER));
 }
 
 /** How far a cart slips aside at once, in metres to the right: off the edge of the bridge, or away from its posts. */

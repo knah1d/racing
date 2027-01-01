@@ -2,7 +2,7 @@
 // same code, so keep rendering, wall-clock time and randomness out of here.
 import { mudAt } from './mud.ts';
 import { sinkAt, slipAt, windOn } from './river.ts';
-import { locate, wrapAngle, type Track, type TrackPosition } from './track.ts';
+import { fenceAt, halfAt, locate, wrapAngle, type Track, type TrackPosition } from './track.ts';
 
 export const TICK_RATE = 60;
 const DT = 1 / TICK_RATE;
@@ -186,6 +186,15 @@ export function createCart(track: Track, slot = 0, kind = 0, ahead = 0, team = 0
   };
 }
 
+/** Places a cart in the row of friends. */
+export function createInRow(track: Track, place: number, kind = 0): CartState {
+  const cart = createCart(track, 0, kind);
+  const { back, side } = track.row![place];
+  // Seen from the first place of every other race, 2 m right of the middle.
+  const [tx, tz, right] = [Math.sin(cart.heading), Math.cos(cart.heading), side - 2];
+  return { ...cart, x: cart.x - tx * back - tz * right, z: cart.z - tz * back + tx * right };
+}
+
 /** Where the middle of the axle is, on the ground. */
 export function axlePosition(cart: CartState): { x: number; z: number } {
   return {
@@ -286,22 +295,26 @@ const SLIPPING = 6;
 
 function stayInsideFence(cart: CartState, track: Track): void {
   const at = locate(track, cart.x, cart.z);
-  if (at.distance > track.wallDistance) {
+  let side = sideOf(at, cart);
+  const wall = fenceAt(track, at.along, side);
+  if (at.distance > wall) {
     const outX = (cart.x - at.x) / at.distance;
     const outZ = (cart.z - at.z) / at.distance;
-    cart.x = at.x + outX * track.wallDistance;
-    cart.z = at.z + outZ * track.wallDistance;
+    cart.x = at.x + outX * wall;
+    cart.z = at.z + outZ * wall;
     // The oxen shy away: they lose speed by impact angle and turn along the fence.
     const into = (Math.sin(cart.heading) * outX + Math.cos(cart.heading) * outZ) * Math.sign(cart.speed);
     if (into > 0) {
       const forwards = Math.sin(cart.heading) * at.tx + Math.cos(cart.heading) * at.tz >= 0 ? 1 : -1;
-      const parallel = Math.atan2(at.tx * forwards, at.tz * forwards);
+      // Where the ground narrows, the fence runs inwards.
+      const inwards = (fenceAt(track, at.along + 1, side) - wall) * forwards;
+      const parallel = Math.atan2(at.tx * forwards + outX * inwards, at.tz * forwards + outZ * inwards);
       cart.heading = wrapAngle(cart.heading + wrapAngle(parallel - cart.heading) * 5 * DT);
       cart.speed -= cart.speed * into * 4 * DT;
     }
   }
-  cart.offRoad = at.distance > track.halfWidth + 0.5;
-  let side = sideOf(at, cart);
+  cart.offRoad = at.distance > halfAt(track, at.along, side) + 0.5;
+  side = sideOf(at, cart);
   if (track.bank) {
     const slip = slipAt(at.along, side, SLIPPING * DT);
     cart.x -= at.tz * slip;
@@ -313,8 +326,9 @@ function stayInsideFence(cart: CartState, track: Track): void {
   const axle = axlePosition(cart);
   const behind = locate(track, axle.x, axle.z);
   cart.mud = (depthUnder(track, at, side) + depthUnder(track, behind, sideOf(behind, axle))) / 2;
-  if (behind.distance > track.wallDistance) {
-    const inside = track.wallDistance / behind.distance;
+  const wallBehind = fenceAt(track, behind.along, sideOf(behind, axle));
+  if (behind.distance > wallBehind) {
+    const inside = wallBehind / behind.distance;
     const x = behind.x + (axle.x - behind.x) * inside;
     const z = behind.z + (axle.z - behind.z) * inside;
     cart.cartHeading = Math.atan2(cart.x - x, cart.z - z);

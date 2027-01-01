@@ -258,12 +258,17 @@ html:not(.touch) .arrow, .reins .arrow { display: none; }
 #riders li { font-weight: 700; }
 #riders li::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin-right: 8px; background: var(--paint); border: 2px solid var(--night); border-radius: 50%; vertical-align: -0.06em; }
 #riders small { display: block; margin-left: 1.6em; font-size: 14px; font-weight: 500; line-height: 1.2; }
+/* With more than four in a room only their names fit. */
+#riders:has(:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 8px; font-size: 15px; line-height: 1.25; }
+#riders:has(:nth-child(5)) li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#riders:has(:nth-child(5)) small { display: none; }
 #lobby { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
 html:not(.friends, .signing) #lobby { display: none; }
 #seats, #laps { flex: none; font-weight: 700; }
 #seats button, #laps button { width: 44px; height: 44px; margin-right: 4px; font: 700 24px/1 var(--lettering); background: #00524b; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--night); }
-#seats button[aria-pressed="true"], #laps button[aria-pressed="true"] { color: var(--night); background: var(--yellow); }
-#seats button:disabled:not([aria-pressed="true"]), #laps button:disabled:not([aria-pressed="true"]) { opacity: 0.45; }
+#laps button[aria-pressed="true"] { color: var(--night); background: var(--yellow); }
+#seats button:disabled, #laps button:disabled:not([aria-pressed="true"]) { opacity: 0.45; }
+#seats b { display: inline-block; min-width: 1.5em; margin-right: 4px; font: 700 27px/1 var(--lettering); text-align: center; color: var(--yellow); }
 /* In a room of friends it leads to the page where the name is written. A long name takes a row of its own. */
 #board { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 12px; overflow: hidden; font: 700 22px/1.5 var(--lettering); white-space: nowrap; text-overflow: ellipsis; }
 /* Smaller text would make iPhones zoom in on the field. */
@@ -340,6 +345,16 @@ html:not(.friends, .signing) #lobby { display: none; }
 #standing b { min-width: 3.2em; text-align: right; color: var(--yellow); }
 #standing .self b { color: var(--red); }
 #standing .self { color: var(--night); background: var(--cream); border-radius: 4px; }
+/* More than five have one short line each, without their wins; where the screen is low they stand in two columns. */
+#standing:has(:nth-child(6)) { font-size: 15px; }
+#standing:has(:nth-child(6)) li { grid-template-columns: auto 2.5em minmax(0, 1fr) auto; column-gap: 4px; padding-right: 6px; }
+#standing:has(:nth-child(6)) li::before { margin-right: 2px; }
+#standing:has(:nth-child(6)) span:first-of-type { font-size: 19px; }
+#standing:has(:nth-child(6)) span:nth-of-type(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#standing:has(:nth-child(6)) b { display: none; }
+@media (orientation: landscape) {
+  #standing:has(:nth-child(6)) { display: grid; grid-auto-flow: column; grid-template: repeat(5, auto) / repeat(2, minmax(0, 1fr)); column-gap: 6px; }
+}
 #next { font-size: 16px; }
 #results div { display: flex; gap: 10px; margin-block: 10px 6px; }
 #results .tin { padding-inline: 12px; }
@@ -438,6 +453,7 @@ html:not(.friends, .signing) #lobby { display: none; }
   .road button { width: 40px; height: 44px; margin-inline: -3px; }
   #lobby { gap: 6px 10px; margin-top: 5px; }
   #seats button, #laps button { width: 36px; height: 36px; margin-right: 1px; font-size: 21px; }
+  #riders:has(:nth-child(5)) { font-size: 13px; line-height: 1.25; }
   #seats, #laps { font-size: 15px; }
   #board { height: 36px; }
   #name { height: 50px; font-size: 28px; }

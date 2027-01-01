@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { axlePosition, type CartState } from '../sim/cart.ts';
 import { groundAt } from '../sim/river.ts';
-import { locate, type Track } from '../sim/track.ts';
+import { fenceAt, halfAt, locate, type Track } from '../sim/track.ts';
 
 /** The pattern reaches this far to either side of the road, in metres, and starts again after about so many. */
 const WIDE = 8;
@@ -36,6 +36,17 @@ export interface Rough {
   /** Slopes to the right and ahead, and the height, for the light on the road. */
   picture(): THREE.DataTexture;
 }
+
+/** The height at a place, also on the wide ground at a start of friends: that is trodden flat. */
+export function heightOn(rough: Rough, track: Track, along: number, side: number): number {
+  const { smoothstep } = THREE.MathUtils;
+  const flat = smoothstep(Math.abs(side), track.halfWidth - 0.3, track.halfWidth + 0.5) * smoothstep(halfAt(track, along, side) - track.halfWidth, 0.2, 1.5);
+  return rough.at(along, side) * (1 - flat) + CROWN * flat;
+}
+
+const worn: Rough[] = [];
+/** The ground of a road, which stays the same however many start there. */
+export const roughOf = (track: Track, random: () => number): Rough => (worn[track.road] ??= createRough(track, random));
 
 /** Wears the ground out. `random` gives every road its own hollows. */
 export function createRough(track: Track, random: () => number): Rough {
@@ -95,6 +106,7 @@ export function createRough(track: Track, random: () => number): Rough {
   }
   const dot = (row: number, column: number) => heights[(((row % ROWS) + ROWS) % ROWS) * COLUMNS + Math.min(COLUMNS - 1, Math.max(0, column))];
 
+  let texture: THREE.DataTexture | undefined;
   return {
     tile,
     points(along, reach) {
@@ -109,6 +121,7 @@ export function createRough(track: Track, random: () => number): Rough {
       return (dot(k, i) * (1 - a) + dot(k, i + 1) * a) * (1 - b) + (dot(k + 1, i) * (1 - a) + dot(k + 1, i + 1) * a) * b;
     },
     picture() {
+      if (texture) return texture;
       const data = new Uint8Array(COLUMNS * ROWS * 4);
       const byte = (n: number) => Math.min(255, Math.max(0, Math.round(128 + n * 127)));
       for (let row = 0; row < ROWS; row++) {
@@ -118,7 +131,7 @@ export function createRough(track: Track, random: () => number): Rough {
           data.set([byte(right / SLOPE), byte(ahead / SLOPE), byte((dot(row, column) - CROWN) / HEIGHT), 255], (row * COLUMNS + column) * 4);
         }
       }
-      const texture = new THREE.DataTexture(data, COLUMNS, ROWS);
+      texture = new THREE.DataTexture(data, COLUMNS, ROWS);
       texture.wrapT = THREE.RepeatWrapping;
       texture.magFilter = THREE.LinearFilter;
       texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -147,11 +160,12 @@ export function underfoot(rough: Rough, track: Track, cart: CartState): Underfoo
   let fence = Infinity;
   const pair = (x: number, z: number, heading: number, apart: number): [number, number] => {
     const at = locate(track, x, z);
-    fence = Math.min(fence, track.wallDistance - at.distance);
+    const [out, far] = [(z - at.z) * at.tx - (x - at.x) * at.tz, at.distance];
+    fence = Math.min(fence, fenceAt(track, at.along, out) - far);
     const under = (px: number, pz: number) => {
       const [dx, dz] = [px - at.x, pz - at.z];
       const [along, side] = [at.along + dx * at.tx + dz * at.tz, dz * at.tx - dx * at.tz];
-      const height = rough.at(along, side);
+      const height = heightOn(rough, track, along, side);
       switch (groundAt(track, along, side)) {
         // Every plank gives the wheel a knock.
         case 'planks': return 0.03 + 0.013 * ((((along / 0.31) % 1) + 1) % 1);

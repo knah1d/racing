@@ -60,7 +60,7 @@ function delayLine(): (deliver: () => void) => void {
 type FlatRider = CartState & CartInput & Omit<RiderSnapshot, 'input' | 'cart'>;
 type FlatRace = Omit<Snapshot, 'riders'> & { riders: Map<string, FlatRider> };
 
-function readSnapshot({ round, running, over, clock, road, nextRoad, picker, mud, laps, nextLaps, rain, seats, host, wait, riders: flat }: FlatRace): Snapshot {
+function readSnapshot({ round, running, over, clock, road, nextRoad, picker, mud, laps, nextLaps, rain, seats, places, host, wait, riders: flat }: FlatRace): Snapshot {
   const riders: Snapshot['riders'] = new Map();
   flat.forEach((r, id) => {
     riders.set(id, {
@@ -88,7 +88,7 @@ function readSnapshot({ round, running, over, clock, road, nextRoad, picker, mud
       },
     });
   });
-  return { round, running, over, clock, road, nextRoad, picker, mud, laps, nextLaps, rain, seats, host, wait, riders };
+  return { round, running, over, clock, road, nextRoad, picker, mud, laps, nextLaps, rain, seats, places, host, wait, riders };
 }
 
 export async function connect(

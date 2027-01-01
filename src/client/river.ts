@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { place } from '../sim/autopilot.ts';
-import { FIRM, firmLine, FORD, onBridge, smooth } from '../sim/river.ts';
-import type { Track } from '../sim/track.ts';
+import { FIRM, firmAt, firmLine, FORD, onBridge, smooth } from '../sim/river.ts';
+import { fenceAt, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { boats, bridge, createBirds, dryingNet, flags, liftNet, melon, WATER } from './riverside.ts';
-import { createRough } from './rough.ts';
-import { card, scatter, wind, type Spot } from './scenery.ts';
+import { roughOf } from './rough.ts';
+import { card, farFrom, outwards, scatter, wind, type Spot } from './scenery.ts';
 import { bar, model, paintedMaterial, shape } from './shapes.ts';
 import { BAMBOO, createAudience, crowd, haystack, solid, stageRoom, teaStall, tinHome, washing, type Place } from './village.ts';
 import { addStart, FENCE_GAP, middle, placesBeside, ribbon, seeded, type Land } from './world.ts';
@@ -52,7 +52,8 @@ const ISLETS = [[82, 118, 15, 27], [98, -46, 13, 31]] as const;
 function lieOf(track: Track) {
   return (x: number, z: number) => {
     const { along, side } = place(track, { x, z });
-    const distance = Math.abs(side);
+    // Beside the wide ground on which friends line up, all of this lies further out.
+    const distance = Math.abs(side) + track.wallDistance - fenceAt(track, along, side);
     const shore = side > 0
       ? 37 + 5 * Math.sin(x * 0.031 + 1.2) + 5 * Math.sin(z * 0.043) - 8 * smooth((x - 110) / 40)
       : 27 + 4 * Math.sin(z * 0.05 + 2) + 3 * Math.sin(x * 0.09);
@@ -69,7 +70,8 @@ function lieOf(track: Track) {
       const wide = 11.6 + Math.max(0, distance - 15) * 0.22;
       y += (Math.min(y, -DEPTH - Math.max(0, distance - 15) * 0.02) - y) * smooth((wide - away) / 7.2);
     }
-    return { y, across: side - firmLine(track, along), distance };
+    const off = side - firmLine(track, along);
+    return { y, across: Math.sign(off) * Math.max(0, Math.abs(off) + FIRM - firmAt(track, along, side)) };
   };
 }
 
@@ -220,10 +222,14 @@ const CROWDS = [
   [572, 1, 9], [574, -1, 8], [628, 1, 9], [631, -1, 7], [330, 1, 5], [384, 1, 6], [236, 1, 6], [476, 1, 4], [700, -1, 4], [794, 1, 7], [880, -1, 5], [946, 1, 6],
 ] as const;
 
+let loaded: Promise<Pictures> | undefined;
 /** Loads and builds the road over the river bank. */
 export async function createRiver(track: Track, assets: Assets, progress: (share: number) => void): Promise<Land> {
   const { models, images } = assets;
-  const pictures = await loadPictures(progress);
+  const pictures = await (loaded ??= loadPictures(progress)).catch((error) => {
+    loaded = undefined;
+    throw error;
+  });
   const object = new THREE.Group();
   const clear = track.wallDistance + FENCE_GAP;
   const { samples, length } = track;
@@ -246,7 +252,10 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
 
   const rope = [-1, 1].map((k) => ribbon(track, { offset: k * clear, y: 0.86 }, { offset: k * clear, y: 0.92 }, () => new THREE.Color(0xd9c9a0)));
   object.add(...rope);
-  const posts = samples.filter((_, i) => i % 4 === 0).flatMap((s) => [-1, 1].map((k): Spot => ({ x: s.x - s.tz * k * clear, z: s.z + s.tx * k * clear, size: 1 })));
+  const posts = samples.filter((_, i) => i % 4 === 0).flatMap((s, i) => [-1, 1].map((k): Spot => {
+    const d = outwards(track, i * 4 * track.spacing, k * clear);
+    return { x: s.x - s.tz * d, z: s.z + s.tx * d, size: 1 };
+  }));
 
   const [kash, tufts, melons]: Spot[][] = [[], [], []];
   const taken = stageRoom(track, clear);
@@ -264,7 +273,7 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
       const back = between(1.4, 2.5 + 2.2 * rows * (0.75 + 0.25 * Math.sin(along * 0.17)));
       const crowded = along < 50 ? back < 4.4 : CROWDS.some(([at, side]) => side === way && Math.abs(at - along) < 7) && back < 4;
       const { x, z } = beside(along, way * (clear + back));
-      if (!crowded && Math.abs(place(track, { x, z }).side) > clear + 1) grow(kash, x, z, 0.75, 1.25, KASH);
+      if (!crowded && farFrom(track, x, z) > clear + 1) grow(kash, x, z, 0.75, 1.25, KASH);
     }
   }
   for (const [ix, iz, w, d] of ISLETS) for (let i = 0; i < 130; i++) grow(kash, ix + between(-0.75, 0.75) * w, iz + between(-0.75, 0.75) * d, 0.8, 1.35, KASH);
@@ -272,7 +281,7 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
     const side = (random() < 0.55 ? 1 : -1) * (9.3 + random() ** 1.3 * 24);
     const along = random() * length;
     const { x, z } = beside(along, side);
-    const here = Math.abs(place(track, { x, z }).side);
+    const here = farFrom(track, x, z);
     // Within the rope only a blade here and there.
     if (Math.abs(along - FORD.along) > 24 && here > 9 && (here > clear || random() < 0.3)) grow(tufts, x, z, 0.35, 0.95, [1.5, 1.3, 0.68]);
   }
@@ -371,7 +380,7 @@ export async function createRiver(track: Track, assets: Assets, progress: (share
   ];
 
   return {
-    object, patches, rough: createRough(track, seeded(78)),
+    object, patches, rough: roughOf(track, seeded(78)),
     places: { crowds: audience.crowds, drums: audience.drums, herds, homes, shores },
     sky: pictures.sky, turn: SKY_TURN, haze: HAZE, sun: LIGHT,
     sunlight: { color: 0xffb46a, intensity: 5 },

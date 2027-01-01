@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BRIDGE, FORD } from '../sim/river.ts';
 import type { Track } from '../sim/track.ts';
-import { wind } from './scenery.ts';
+import { outwards, wind } from './scenery.ts';
 import { ball, bar, box, limb, merge, model, paintedMaterial, shape, type Vec } from './shapes.ts';
 import { BAMBOO, FLAGS, stageRoom } from './village.ts';
 
@@ -73,7 +73,7 @@ export function flags(track: Track, clear: number): THREE.Object3D {
   };
   const stand = (i: number, side: number, height: number): Vec => {
     const s = samples[(i + n) % n];
-    const d = side * clear;
+    const d = outwards(track, i * track.spacing, side * clear);
     return [s.x - s.tz * d, height, s.z + s.tx * d];
   };
   const taken = stageRoom(track, clear);

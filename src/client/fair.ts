@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { locate, type Track } from '../sim/track.ts';
+import { place as spotOf } from '../sim/autopilot.ts';
+import { fenceAt, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import {
   balloons, bigTop, clothOf, createBoards, createFeeders, createLamps, FRIES, GLOWS, hornMaterial, horns, roundabout, skyLanterns, stage, STAGE_TOP, stall, TRADES, wheel,
 } from './fairground.ts';
-import { card, scatter, type Spot } from './scenery.ts';
+import { card, farFrom, outwards, scatter, type Spot } from './scenery.ts';
 import { bar, merge, model } from './shapes.ts';
 import { BAMBOO, createAudience, crowd, MIKE_AT, solid, tinHome, type Place } from './village.ts';
-import { createRough } from './rough.ts';
-import { addRoad, addStart, FENCE_GAP, gateSide, middle, placesBeside, seeded, type Land } from './world.ts';
+import { roughOf } from './rough.ts';
+import { addRoad, addStart, FENCE_GAP, gateSides, middle, placesBeside, seeded, type Land } from './world.ts';
 
 const HAZE = 0x221e2e;
 /** The moon in the picture of the sky. Its light comes from higher, or shadows would be too long. */
@@ -29,7 +30,7 @@ function addGround(scene: THREE.Object3D, track: Track, { road, grass }: Assets[
     uv.setXY(i, x / 3.4, -z / 3.4);
     // All of the inside, and some way beyond the road.
     const from = Math.hypot((x - mid.x) / 78, (z - mid.z) / 68);
-    trodden[i] = Math.max(1 - Math.max(0, locate(track, x, z).distance - 13) / 9, from < 0.8 ? 1 : 0);
+    trodden[i] = Math.max(1 - Math.max(0, farFrom(track, x, z) - 13) / 9, from < 0.8 ? 1 : 0);
   }
   geometry.setAttribute('trodden', new THREE.BufferAttribute(trodden, 1));
   const material = new THREE.MeshLambertMaterial({ map: road });
@@ -55,14 +56,18 @@ function addGround(scene: THREE.Object3D, track: Track, { road, grass }: Assets[
 }
 
 /** What stands in the open: where, and how much room it needs. */
-const GREAT = {
+const PLACES = {
   wheel: [24, 34, 10], stage: [15.5, -13, 7.5], circus: [75, 43, 14], roundabout: [119, 21, 7], small: [80, -9, 6],
 } as const;
 
+let loaded: Promise<THREE.Texture> | undefined;
 /** Loads and builds the road through the fair. */
 export async function createFair(track: Track, assets: Assets, progress: (share: number) => void): Promise<Land> {
   const { models, images } = assets;
-  const sky = await new THREE.TextureLoader().loadAsync('/models/fair-sky.webp');
+  const sky = await (loaded ??= new THREE.TextureLoader().loadAsync('/models/fair-sky.webp')).catch((error) => {
+    loaded = undefined;
+    throw error;
+  });
   sky.colorSpace = THREE.SRGBColorSpace;
   progress(1);
   const object = new THREE.Group();
@@ -73,12 +78,19 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   const beside = placesBeside(track);
   const random = seeded(53);
   const between = (from: number, to: number) => from + random() * (to - from);
-  const away = (x: number, z: number) => locate(track, x, z).distance;
+  const away = (x: number, z: number) => farFrom(track, x, z);
+  const [s] = samples;
+  // Whatever stands beside the start makes room for many friends.
+  const GREAT = Object.fromEntries(Object.entries(PLACES).map(([name, [x, z, room]]) => {
+    const { along, side } = spotOf(track, { x, z });
+    const more = outwards(track, along, side) - side;
+    return [name, [x - s.tz * more, z + s.tx * more, room]];
+  })) as unknown as Record<keyof typeof PLACES, readonly [x: number, z: number, room: number]>;
   const lamps = createLamps();
   const boards = createBoards();
 
   addGround(object, track, images);
-  const rough = createRough(track, seeded(79));
+  const rough = roughOf(track, seeded(79));
   const fence = addRoad(object, track, images, rough);
   addStart(object, track, rough);
 
@@ -132,10 +144,19 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   }
   // The start is the best lit of all. Its gate has bulbs of its own.
   for (const along of [-9, -1]) lamps.pool(beside(along, 0).x, beside(along, 0).z, 0xffc890, 12, 0.5);
+  // And as wide as it is for friends.
+  for (let along = -30; track.field && along < track.field.taper; along += 6) {
+    for (const side of [-1, 1]) {
+      for (let d = 7; d < fenceAt(track, along, side) - 1; d += 6) {
+        const near = samples[(Math.round(along / track.spacing) + n) % n];
+        lamps.pool(near.x - near.tz * side * d, near.z + near.tx * side * d, 0xffc890, 9, 0.34);
+      }
+    }
+  }
   // So that the two at the mike can be seen, on whichever side they are.
   for (const side of [-1, 1]) lamps.pool(beside(MIKE_AT.along, side * (clear + 1)).x, beside(MIKE_AT.along, side * (clear + 1)).z, WARM, 4.5, 0.8);
-  const [gateLeft, gateRight] = [-1, 1].map((side) => beside(0, side * gateSide(track)));
-  for (const height of [4.35, 6.1]) lamps.string([gateLeft.x, height, gateLeft.z], [gateRight.x, height, gateRight.z], 0, 0.4, GLOWS, true);
+  const gate = gateSides(track).map((side) => [s.x - s.tz * side, s.z + s.tx * side]);
+  for (const height of [4.35, 6.1]) lamps.string([gate[0][0], height, gate[0][1]], [gate[1][0], height, gate[1][1]], 0, 0.4, GLOWS, true);
   // Where oxen are fed, tube lights show it from afar.
   const feeders = createFeeders(treats, beside, clear);
   object.add(feeders.object);

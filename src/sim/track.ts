@@ -27,11 +27,44 @@ export interface Track {
   wallDistance: number;
   /** Left out when the road is dry. */
   mud?: readonly Patch[];
+  /** Where friends stand at the start, from left to right: metres behind whoever is furthest forward, and metres right of the middle. Left out in every other race. */
+  row?: readonly { back: number; side: number }[];
+  /** The wide ground that many of them need. */
+  field?: Field;
   /** Crosses a river bank, with all that river.ts says about sand, water and wind. */
   bank?: boolean;
   /** Runs through the fair, where fair.ts has these held out for the oxen. */
   treats?: readonly Treat[];
 }
+
+/** Ground beside the road on which many carts can stand side by side. */
+export interface Field {
+  /** How many metres more there are to the left and to the right, and how many of them are firm in sand. */
+  more: readonly [left: number, right: number];
+  firm: readonly [left: number, right: number];
+  /** It is that wide up to so many metres past the line, and over the next `taper` metres it narrows into the road. */
+  hold: number;
+  taper: number;
+  /** The firm part may take longer to do so. */
+  firmTaper: number;
+}
+/** It begins so many metres before the line, and gets as wide within the next few. */
+const [BEFORE, OPENS] = [20, 20];
+
+/** How much of the field there is at a place along the lap: 1 at the start line, 0 on the rest of the road. */
+export function fieldAt({ field, length }: Track, along: number, taper = field?.taper ?? 0): number {
+  if (!field) return 0;
+  const past = ((along + length * 1.5) % length) - length / 2;
+  const t = Math.max((past - field.hold) / taper, (-BEFORE - past) / OPENS, 0);
+  return t >= 1 ? 0 : 1 - t * t * (3 - 2 * t);
+}
+
+const moreAt = (track: Track, side: number) => track.field?.more[side < 0 ? 0 : 1] ?? 0;
+/** From the middle to the fence, on the left (below 0) or the right. */
+export const fenceAt = (track: Track, along: number, side: number) => track.wallDistance + moreAt(track, side) * fieldAt(track, along);
+/** From the middle to the edge of the road. Where friends line up, the ground is trodden almost up to the fence. */
+export const halfAt = (track: Track, along: number, side: number) =>
+  track.halfWidth + (moreAt(track, side) + track.wallDistance - track.halfWidth - 1) * fieldAt(track, along);
 
 export interface TrackPosition {
   /** Closest point on the centre line. */
@@ -120,7 +153,22 @@ export function wrapAngle(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
+/** The places that were looked up last: in a race everybody asks where everybody is, many times in a tick. */
+const asked: { samples: TrackSample[]; x: number; z: number; at: TrackPosition }[] = [];
+const ASKED = 32;
+let oldest = 0;
+
+/** Finds the nearest place on the road. Nobody may change what it returns. */
 export function locate(track: Track, x: number, z: number): TrackPosition {
+  const { samples } = track;
+  for (const known of asked) if (known.x === x && known.z === z && known.samples === samples) return known.at;
+  const at = nearest(track, x, z);
+  asked[oldest] = { samples, x, z, at };
+  oldest = (oldest + 1) % ASKED;
+  return at;
+}
+
+function nearest(track: Track, x: number, z: number): TrackPosition {
   const { samples, spacing } = track;
   const n = samples.length;
   let best = Infinity;

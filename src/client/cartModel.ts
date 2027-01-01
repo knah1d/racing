@@ -324,6 +324,7 @@ export function createCartFactory(assets: Assets) {
     const ride = createRide(kind);
     let act: Act | null = null;
     let was: CartState | null = null;
+    let plain = false;
     /** The height of the ground under the oxen and under the axle. */
     let ground: [front: number, back: number] | null = null;
     const across = new THREE.Vector3();
@@ -482,6 +483,24 @@ export function createCartFactory(assets: Assets) {
           hang(rein, 0.05 + Math.max(0, side * cart.turn) * 0.32);
         });
         return deeds;
+      },
+      /** For whoever is not among the nearest: no shadow but the dark ground under them, and no reins. */
+      simplify(on: boolean, far: boolean) {
+        for (const rein of reins) rein.visible = !far;
+        if (on === plain) return;
+        plain = on;
+        root.traverse((o) => {
+          if (!(o instanceof THREE.Mesh) || !(o.castShadow || o.userData.casts)) return;
+          o.userData.casts = true;
+          o.castShadow = !on;
+        });
+      },
+      /** Only moves it along, between two updates. */
+      glide(cart: Shown) {
+        root.position.x = cart.x;
+        root.position.z = cart.z;
+        team.rotation.y = cart.heading - wrapAngle(cart.heading - cart.cartHeading) * 0.35;
+        hinge.rotation.y = cart.cartHeading;
       },
       /** Frees what belongs to this cart alone. Shapes and coats are shared. */
       dispose() {

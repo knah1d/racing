@@ -47,8 +47,7 @@ export function nameAmong(raw: unknown, others: readonly string[]): string {
   const name = cleanName(raw);
   if (!name || isRude(name)) return '';
   if (!others.some((other) => same(other, name))) return name;
-  const written = /[\u0980-\u09ff]/.test(name) ? (n: number) => '০১২৩৪৫৬৭৮৯'[n] : String;
-  // A room has four seats.
+  const written = /[\u0980-\u09ff]/.test(name) ? (n: number) => String(n).replace(/\d/g, (digit) => '০১২৩৪৫৬৭৮৯'[+digit]) : String;
   for (let n = 2; ; n++) {
     const numbered = `${name.replace(/[ 0-9০-৯]+$/, '') || name} ${written(n)}`;
     if (!others.some((other) => same(other, numbered))) return numbered;

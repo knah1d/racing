@@ -5,7 +5,7 @@ const ENGLISH: Record<string, string> = {
   'গরুর গাড়ি দৌড়': 'Ox Cart Race',
   'কম্পিউটারের সাথে': 'Race the computer',
   'বন্ধুর সাথে': 'Race friends',
-  '২, ৩ বা ৪ জন': '2, 3 or 4 of you',
+  '২ থেকে ১০ জন': '2 to 10 of you',
   'লেভেল {n}': 'Level {n}',
   'লেভেল {n}: ওরা {m} মিটার আগে': 'Level {n}: they start {m} m ahead',
   'আসছে {n}%': 'Loading {n}%',

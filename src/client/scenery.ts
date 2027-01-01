@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fenceAt, locate, type Track } from '../sim/track.ts';
 
 const CELL = 24;
 /** Marks pictures that turn to the camera by themselves. */
@@ -13,6 +14,16 @@ export interface Spot {
   /** Radians. Cards ignore it, as they always face the camera. */
   turn?: number;
   color?: THREE.Color;
+}
+
+/** Where friends have more ground at the start, whatever is beyond the fence of an ordinary road stands further out. `side` is metres to the right of its middle. */
+export const outwards = (track: Track, along: number, side: number) =>
+  Math.abs(side) > track.wallDistance ? side + Math.sign(side) * (fenceAt(track, along, side) - track.wallDistance) : side;
+
+/** The other way round: how far a place would be from the middle of an ordinary road. */
+export function farFrom(track: Track, x: number, z: number): number {
+  const at = locate(track, x, z);
+  return at.distance + track.wallDistance - fenceAt(track, at.along, (z - at.z) * at.tx - (x - at.x) * at.tz);
 }
 
 /** Shared by all plants and people, so one update moves them everywhere. */

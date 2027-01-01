@@ -32,7 +32,8 @@ export function autopilot(track: Track, cart: CartState, pacing: Pacing = 'smart
   const error = wrapAngle(Math.atan2(x - cart.x, z - cart.z) - cart.heading);
 
   let allowed = Infinity;
-  for (let m = 0; m < 30; m += spacing) {
+  // Only who paces themselves looks at the bends ahead.
+  if (pacing === 'smart') for (let m = 0; m < 30; m += spacing) {
     const corner = Math.sqrt((T.tiltStart * 0.9) / Math.max(Math.abs(ahead(m).curvature), 1e-4));
     allowed = Math.min(allowed, Math.sqrt(corner ** 2 + 2 * T.slowing * m));
   }

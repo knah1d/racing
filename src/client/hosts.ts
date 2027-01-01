@@ -292,7 +292,7 @@ export function createHosts(assets: Assets) {
     object,
     /** Puts the stage on one side of a road, 1 for the right. Cheap to call when it is there. */
     settle(track: Track, side: number, heightAt?: (x: number, z: number) => number, night = false) {
-      const now = `${track.road} ${side}`;
+      const now = `${track.road} ${track.field?.more} ${side}`;
       if (now === here) return;
       here = now;
       const { x, z, turn } = placesBeside(track)(MIKE_AT.along, side * (track.wallDistance + FENCE_GAP + MIKE_AT.back));

@@ -21,7 +21,7 @@ export function formatTime(ticks: number): string {
 
 export const formatGap = (ticks: number) => digits((ticks / TICK_RATE).toFixed(1));
 
-const ENDINGS = { bn: ['ম', 'য়', 'য়', 'র্থ'], en: ['st', 'nd', 'rd', 'th'] };
+const ENDINGS = { bn: ['ম', 'য়', 'য়', 'র্থ', 'ম', 'ষ্ঠ', 'ম', 'ম', 'ম', 'ম'], en: ['st', 'nd', 'rd', 'th', 'th', 'th', 'th', 'th', 'th', 'th'] };
 /** ১ম, ২য়, ৩য়, ৪র্থ */
 export const formatPlace = (place: number) => digits(place) + ENDINGS[language][place - 1];
 

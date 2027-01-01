@@ -1,11 +1,12 @@
 // A room of friends: who sits in it, when the race starts, and the authoritative race
 // itself. No sockets or timers here, so tests can run it in simulated time; room.ts
 // connects it to real players.
-import { createCart, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
+import { createInRow, KINDS, NO_INPUT, TICK_RATE, type CartInput, type CartState } from '../sim/cart.ts';
 import { COUNTDOWN, Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
-import { staysDry, withMud } from '../sim/mud.ts';
+import { staysDry } from '../sim/mud.ts';
 import { CHARACTERS, Rival } from '../sim/rivals.ts';
 import { ROADS, type Track } from '../sim/track.ts';
+import { byWorth, friendsTrack } from './line.ts';
 import { cleanLook, prizes } from './attire.ts';
 import { nameAmong } from './names.ts';
 import { CLOSING, SEATS, unpackInput, type Snapshot } from './protocol.ts';
@@ -25,8 +26,10 @@ const LONGEST = 10 * 60 * TICK_RATE;
 const STAND_IN_LEVEL = 6;
 
 interface Rider {
-  /** Also decides the paint. */
+  /** Decides the paint. */
   slot: number;
+  /** Where in the row they start. */
+  place: number;
   /** The connection that drives this cart; empty while the computer does. */
   session: string;
   /** Secret of the player's open page, to give them their own cart back. */
@@ -75,6 +78,8 @@ const freshLink = () => ({
 export class Race {
   readonly riders = new Map<string, Rider>();
   seats: number;
+  /** How many the ground at the start of this race is made for. */
+  places: number;
   round = 0;
   running = false;
   over = false;
@@ -97,6 +102,8 @@ export class Race {
   /** The key of whoever came first. */
   private opener: string | undefined;
   private ticks = 0;
+  /** The places of the longest row, in the order in which they are given out before the first race. */
+  private readonly lot = [...Array(SEATS.at(-1)!).keys()].map((place) => ({ place, luck: Math.random() })).sort((a, b) => a.luck - b.luck).map(({ place }) => place);
   /** Races won, by the key of the player, so that coming back does not lose them. */
   private readonly wins = new Map<string, number>();
 
@@ -106,7 +113,8 @@ export class Race {
     this.road = this.nextRoad = road;
     this.nextMud = weather();
     this.mud = this.mudAhead;
-    this.track = withMud(ROADS[road].track, this.mud);
+    this.places = seats;
+    this.track = friendsTrack(road, this.mud, seats);
     this.seats = seats;
     this.nextLaps = laps;
     this.heat = new Heat(this.track, this.riders, laps);
@@ -131,7 +139,8 @@ export class Race {
     const taken = new Set([...this.riders.values()].map((r) => r.slot));
     let slot = 0;
     while (taken.has(slot)) slot++;
-    this.riders.set(session, { slot, session, key, name: this.nameFor(name), ready: false, kind: 0, look: 0, prize: 0, cart: createCart(this.track, slot), ...freshLink() });
+    const place = this.drawn.find((n) => [...this.riders.values()].every((r) => r.place !== n))!;
+    this.riders.set(session, { slot, place, session, key, name: this.nameFor(name), ready: false, kind: 0, look: 0, prize: 0, cart: createInRow(this.track, place), ...freshLink() });
     this.setKind(session, kind);
     this.setLook(session, look);
     return true;
@@ -179,7 +188,13 @@ export class Race {
   /** Not to fewer than are here. */
   setSeats(session: string, seats: unknown): void {
     const allowed = SEATS.some((n) => n === seats) && (seats as number) >= this.present.length;
-    if (allowed && this.mayChoose(session)) this.seats = seats as number;
+    if (!allowed || !this.mayChoose(session)) return;
+    this.seats = seats as number;
+    if (this.running) return;
+    // Nobody has raced yet, so the ground can change at once. Whoever was ready still is.
+    const ready = this.present.filter((r) => r.ready);
+    this.lineUp();
+    for (const rider of ready) rider.ready = true;
   }
 
   setLaps(session: string, laps: unknown): void {
@@ -239,10 +254,10 @@ export class Race {
 
   /** Puts everybody on the grid and starts the countdown. */
   start(clock = -COUNTDOWN): void {
-    // The last one home starts at the front next time.
-    const places = this.running ? this.heat.order().reverse() : [];
+    // The last one home gets the best place next time.
+    const order = this.running ? this.heat.order().reverse() : [];
     const won = this.running ? prizes(this.heat) : new Map<string, number>();
-    this.reset(places);
+    this.reset(order);
     for (const [id, rider] of this.riders) rider.prize = won.get(id) ?? 0;
     [this.thisMud, this.nextMud] = [this.nextMud, this.weather()];
     this.running = true;
@@ -263,6 +278,7 @@ export class Race {
       nextLaps: this.nextLaps,
       rain: this.mudAhead > 0,
       seats: this.seats,
+      places: this.places,
       host: this.host,
       wait: this.wait,
       riders: new Map([...this.riders].map(([id, r]) => [id, {
@@ -349,20 +365,28 @@ export class Race {
     this.lineUp();
   }
 
-  private reset(places: string[]): void {
+  private get drawn(): number[] {
+    return this.lot.filter((place) => place < this.places);
+  }
+
+  /** `order` is who chooses a place first. */
+  private reset(order: string[]): void {
     this.round++;
     this.gathering = false;
     this.over = false;
     this.wait = 0;
     this.mud = this.mudAhead;
     this.road = this.nextRoad;
-    this.track = withMud(ROADS[this.road].track, this.mud);
+    this.places = this.seats;
+    this.track = friendsTrack(this.road, this.mud, this.places);
     for (const [id, rider] of [...this.riders]) if (!rider.session) this.riders.delete(id);
-    const grid = [...places.filter((id) => this.riders.has(id)), ...[...this.riders.keys()].filter((id) => !places.includes(id))];
-    grid.forEach((id, row) => {
+    const row = order.length ? byWorth(this.places) : this.drawn;
+    const all = [...order.filter((id) => this.riders.has(id)), ...[...this.riders.keys()].filter((id) => !order.includes(id))];
+    all.forEach((id, i) => {
       const rider = this.riders.get(id)!;
       rider.ready = false;
-      rider.cart = createCart(this.track, places.length ? row : rider.slot, rider.kind);
+      rider.place = row[i];
+      rider.cart = createInRow(this.track, rider.place, rider.kind);
     });
     this.heat = new Heat(this.track, this.riders, this.nextLaps);
   }

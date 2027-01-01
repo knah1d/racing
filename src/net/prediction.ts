@@ -5,6 +5,7 @@ import type { Ghost } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
 import { ROADS, wrapAngle, type Track } from '../sim/track.ts';
+import { friendsTrack } from './line.ts';
 import type { Snapshot } from './protocol.ts';
 
 /** Corrections larger than this jump instead of gliding, in metres. */
@@ -16,7 +17,7 @@ const MAX_LEAD = 30;
 const MAX_PENDING = 300;
 
 /** For friends who gave no name: the paint of each grid slot. */
-const PAINT_NAMES = ['লাল গাড়ি', 'নীল গাড়ি', 'হলুদ গাড়ি', 'সবুজ গাড়ি'];
+const PAINT_NAMES = ['লাল গাড়ি', 'নীল গাড়ি', 'হলুদ গাড়ি', 'সবুজ গাড়ি', 'বেগুনি গাড়ি', 'কমলা গাড়ি', 'আকাশি গাড়ি', 'গোলাপি গাড়ি', 'খয়েরি গাড়ি', 'সাদা গাড়ি'];
 
 const SMOOTHED = ['x', 'z', 'heading', 'cartHeading', 'tilt'] as const;
 const ANGLES = new Set<string>(['heading', 'cartHeading']);
@@ -98,7 +99,7 @@ export class Prediction {
     const { clock, riders } = snapshot;
     const newRound = snapshot.round !== this.latest?.round;
     this.latest = snapshot;
-    if (newRound) this.track = withMud(ROADS[snapshot.road].track, snapshot.mud);
+    if (newRound) this.track = friendsTrack(snapshot.road, snapshot.mud, snapshot.places);
     // Back on the grid everybody stands where the server says, without gliding there.
     for (const id of this.riders.keys()) if (newRound || !riders.has(id)) this.riders.delete(id);
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GARLAND, prizeNow, prizes, teamOf, withTeam } from '../net/attire.ts';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
+import { friendsTrack } from '../net/line.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING } from '../net/protocol.ts';
 import { broken, challenge, keepBest, ownBest, sendChallenge, shelf } from './challenge.ts';
@@ -11,7 +12,7 @@ import { leap } from '../sim/heat.ts';
 import { pickWeather, staysDry } from '../sim/mud.ts';
 import { CHARACTERS, headStart, TOP_LEVEL } from '../sim/rivals.ts';
 import { groundAt } from '../sim/river.ts';
-import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
+import { fenceAt, locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
 import { createAnnouncer, today } from './announcer.ts';
 import { loadAssets } from './assets.ts';
 import { createCartFactory, trophyOf, type Deeds, type Shown, type Trophy } from './cartModel.ts';
@@ -117,8 +118,12 @@ const assets = await loadAssets((share) => menu.setLoading(share * (1 - extra)))
 // The banner over the road is painted once, so its lettering has to be here first.
 await document.fonts.load('700 74px Atma', t('গরুর গাড়ি দৌড়')).catch(() => {});
 const world = createWorld();
+/** For many friends at the start a road looks different. */
+const landKey = (road: number, places = 0) => (places > 2 ? `${road}/${places}` : `${road}`);
 /** The surroundings of each road, once they are here; and how much of them has been downloaded. */
-const lands: (Land | undefined)[] = [createVillage(ROADS[0].track, assets)];
+const lands = new Map([[landKey(0), createVillage(ROADS[0].track, assets)]]);
+/** Until the right one is here, any other of the same road. */
+const landOf = ({ road, row }: Track) => lands.get(landKey(road, row?.length)) ?? [...lands].find(([key]) => key.startsWith(`${road}`))?.[1];
 const arrived = ROADS.map(() => 0);
 const fetching = new Set<number>();
 const quality = createQuality(renderer, world.setShadows);
@@ -158,20 +163,20 @@ for (const { object, update, sign } of samples) {
   world.scene.add(object);
 }
 /** The same for the surroundings of a road. */
-function rehearse(road: number) {
-  const [start] = ROADS[road].track.samples;
-  world.show(lands[road]);
-  hosts.settle(ROADS[road].track, -1, lands[road]?.heightAt, lands[road]?.night);
+function rehearse(track: Track, land: Land) {
+  const [start] = track.samples;
+  world.show(land);
+  hosts.settle(track, -1, land.heightAt, land.night);
   world.follow(start.x, start.z, 0, 0);
   camera.position.set(start.x + 1, 30, start.z);
   camera.lookAt(start.x, 0, start.z);
   // Shadows are drawn by the lamps of the picture before, so where there are others it takes two.
-  for (let i = lands[road]?.night ? 0 : 1; i < 2; i++) renderer.render(world.scene, camera);
+  for (let i = land.night ? 0 : 1; i < 2; i++) renderer.render(world.scene, camera);
   // And some need another shader when what is drawn before them, like the stage, is out of sight.
   hosts.object.visible = false;
   renderer.render(world.scene, camera);
 }
-rehearse(0);
+rehearse(ROADS[0].track, lands.get(landKey(0))!);
 for (const { object } of samples) world.scene.remove(object);
 await fetchLand(first);
 
@@ -201,6 +206,7 @@ const mudOn = (road: number) => stakeOn(road) ? 0 : revenge.debt(road)?.mud ?? (
 let race: Prediction = Prediction.waiting(menu.road(), menu.playerKind(), mudOn(menu.road()));
 /** The road now on show. */
 let laid: Track | null = null;
+let land: Land | undefined;
 let connection: Connection | null = null;
 /** Counts visits to rooms, so an answer that comes after leaving is ignored. */
 let visit = 0;
@@ -309,13 +315,24 @@ function show(next: Prediction, comes = false) {
   if (comes) entry.begin();
 }
 
+/** The road and the number of carts of the race now on, and of the next one as far as the friends in this room have decided. */
+const starts = ({ track, latest }: Prediction): [road: number, places?: number][] =>
+  [[track.road, track.row?.length], ...(latest && (!latest.running || latest.over) ? [[latest.nextRoad, latest.seats] as [number, number]] : [])];
+const isNeeded = (key: string) => starts(race).some((start) => landKey(...start) === key);
+
 /** Fetches the surroundings of a road when it is needed for the first time. */
-async function fetchLand(road: number) {
-  if (lands[road] || fetching.has(road)) return;
+async function fetchLand(road: number, places = 0) {
+  const key = landKey(road, places);
+  if (lands.has(key) || fetching.has(road)) return;
   fetching.add(road);
   try {
-    const { track } = ROADS[road];
-    const land = await (track.bank ? createRiver : createFair)(track, assets, (share) => {
+    if (places > 2) {
+      // The host may still be pressing the button for more.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (!isNeeded(key)) return;
+    }
+    const track = places > 2 ? friendsTrack(road, 0, places) : ROADS[road].track;
+    const land = await [createVillage, createRiver, createFair][road](track, assets, (share) => {
       arrived[road] = share;
       menu.setLoading(1 - extra + extra * share);
     });
@@ -323,19 +340,20 @@ async function fetchLand(road: number) {
     const carts = samples.map(({ object }) => object);
     land.object.add(...carts);
     await renderer.compileAsync(land.object, camera, world.scene);
-    lands[road] = land;
-    rehearse(road);
+    rehearse(track, land);
     land.object.remove(...carts);
+    lands.set(key, land);
   } catch (error) {
     console.warn('Could not fetch the road', error);
     // Tried again as long as somebody wants to go there.
     await new Promise((resolve) => setTimeout(resolve, 2500));
+  } finally {
+    fetching.delete(road);
   }
-  fetching.delete(road);
 }
 
-/** How much of a road has been downloaded, 0..1, or null when it is all here. */
-const arriving = (road: number) => (lands[road] ? null : arrived[road]);
+/** How much of a road has been downloaded, 0..1, or null when it is all here, with room for all at the start. */
+const arriving = (road: number) => (lands.has(landKey(road, race.latest?.seats)) ? null : arrived[road]);
 
 /** The road for the next race. In a room the server has the last word. */
 function chooseRoad(road: number) {
@@ -716,7 +734,7 @@ const mix = (a: number, b: number, share: number) => a + (b - a) * share;
 
 /** Follows the cart. Returns which way the camera looks. */
 function updateCamera(view: CartState, posing: boolean, dt: number): number {
-  const ground = lands[race.track.road]?.heightAt?.(view.x, view.z) ?? 0;
+  const ground = land?.heightAt?.(view.x, view.z) ?? 0;
   floor += (ground * 0.6 - floor) * (1 - Math.exp(-4 * dt));
   pose += (Number(posing) - pose) * (1 - Math.exp(-3.2 * dt));
   if (finale.isOn()) {
@@ -799,11 +817,30 @@ const lookOf = ({ selfId, latest }: Prediction, id: string) => (id === selfId ? 
 const prizeOf = (current: Prediction, id: string) =>
   id === current.selfId && hasWon(current) ? GARLAND : prizeNow(current.heat, id, (current instanceof ComputerRace ? won.get(id) : current.latest?.riders.get(id)?.prize) ?? 0);
 
+/** Whether a cart stands right beside the own one, on the side from which its driver comes. */
+function isBeside({ self, track }: Prediction, cart: CartState): boolean {
+  const apart = (place(track, self!.cart).side - place(track, cart).side) * lane;
+  return apart > 0 && apart < 4;
+}
+
+/** Among more than four carts only so many, those nearest to the player, are shown and heard with everything they have. */
+const NEAREST = 3;
+let pictures = 0;
+/** Seconds since the legs of each cart last moved. */
+const owed = new Map<string, number>();
+/** The carts that are too far off for that. */
+function distant({ riders, self }: Prediction): Set<string> {
+  if (riders.size <= 4) return new Set();
+  const { x, z } = self?.cart ?? camera.position;
+  const away = (id: string) => awayFrom(riders.get(id)!.cart, x, z);
+  return new Set([...riders.keys()].sort((a, b) => away(a) - away(b)).slice(NEAREST));
+}
+
 /** Adds, removes and moves cart models to match the race. Returns what is shown of each cart. */
-function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) {
+function drawCarts(current: Prediction, t: number, dt: number, paused: boolean, afar: Set<string>) {
   const views = new Map<string, Shown>();
   const { track } = current;
-  const { heightAt, rough, sunlight, night = false } = lands[track.road] ?? {};
+  const { heightAt, rough, sunlight, night = false } = land ?? {};
   puffing += dt;
   const smoking = puffing > 0.11;
   if (smoking) puffing = 0;
@@ -813,6 +850,7 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     model.dispose();
     models.delete(id);
   }
+  pictures++;
   for (const [id, rider] of current.riders) {
     let model = models.get(id);
     if (!model) {
@@ -836,17 +874,29 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     // The oxen stand while a race is paused, instead of running on the spot.
     if (paused) view.speed = view.turn = 0;
     views.set(id, view);
-    // Never from inside another cart.
-    model.object.visible = id === current.selfId || id === taunt.who() || film < 0.5 || awayFrom(view, camera.position.x, camera.position.z) > 3.2;
+    // Never from inside another cart. And where the own driver walks up to his, there has to be room.
+    const inTheWay = entry.isOn() ? isBeside(current, view) : pose > 0.5 && awayFrom(view, camera.position.x, camera.position.z) < (film > 0.5 ? 3.2 : 4.5);
+    model.object.visible = id === current.selfId || id === taunt.who() || !inTheWay;
     const calls = !paused && (id === current.selfId ? own.urge : rider.input.urge) && view.lap <= current.heat.laps;
     const mine = id === current.selfId;
     const close = id === taunt.who();
     model.play(mine ? entry.act() : close ? taunt.act() : null);
-    const deeds = model.update(view, dt, heightAt, rough && underfoot(rough, track, view), calls, close ? taunt.joy() : Number(finish !== null && current.heat.clock - finish < WAVING));
+    const far = afar.has(id);
+    model.simplify(afar.size > 0 && !mine, far);
+    // Those further away move their legs in every other picture.
+    const passed = (owed.get(id) ?? 0) + dt;
+    const skips = far && (pictures + rider.slot) % 2 > 0;
+    owed.set(id, skips ? passed : 0);
+    if (skips) {
+      model.glide(view);
+      continue;
+    }
+    const deeds = model.update(view, passed, heightAt, rough && underfoot(rough, track, view), calls, close ? taunt.joy() : Number(finish !== null && current.heat.clock - finish < WAVING));
     if (deeds.crack) {
       sound.crack(deeds.crack);
       dust.puff(deeds.crack);
     }
+    if (far) continue;
     deeds.steps.forEach(() => sound.hoof(id, view, mine));
     deeds.blows.forEach((force, i) => force && sound.thump(deeds.wheels[i], force, mine));
     if (mine && deeds.air && (deeds.tired > 0.1 || view.speed > 6)) sound.breathe(deeds.air > 0, deeds.tired);
@@ -860,8 +910,14 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
     if (!paused) feelKnock(id, view, mine);
   }
   dust.update(dt, track.bank ? BREEZE : 0, sunlight?.color ?? 0xffffff, night);
-  lands[track.road]?.serve?.([...views.values()], dt);
+  land?.serve?.([...views.values()], dt);
   return views;
+}
+
+/** 1 when the left fence is nearer, otherwise -1. */
+function nearerFence(track: Track, cart: CartState): number {
+  const { along, side } = place(track, cart);
+  return fenceAt(track, along, -1) + side > fenceAt(track, along, 1) - side ? -1 : 1;
 }
 
 let ghostModel: ReturnType<typeof createCartModel> | null = null;
@@ -881,7 +937,7 @@ function drawGhost(current: Prediction, own: CartState, t: number, dt: number, p
   if (!ghostModel) world.scene.add((ghostModel = createCartModel(PAINTS[0], ghost.kind, 3, true)).object);
   const view = haunt(ghost, current.track, clock);
   if (paused) view.speed = 0;
-  const { heightAt, rough } = lands[current.track.road] ?? {};
+  const { heightAt, rough } = land ?? {};
   ghostModel.update(view, dt, heightAt, rough && underfoot(rough, current.track, view));
   // Before the start it stands where the player's own driver is getting on.
   ghostModel.object.visible = !entry.isOn();
@@ -899,14 +955,24 @@ renderer.setAnimationLoop((now: number) => {
   // Cap the catch-up so returning to a background tab does not fast-forward.
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
-  if (race.track !== laid) {
+  if (race.track !== laid || land !== landOf(laid)) {
     laid = race.track;
+    land = landOf(laid);
     hud.setTrack(laid);
-    lands[laid.road]?.setMud?.(laid.mud);
+    land?.setMud?.(laid.mud);
+    // Those made for a start that nobody needs any more only take up room.
+    for (const [key, { object }] of lands) {
+      if (!key.includes('/') || isNeeded(key) || object === land?.object) continue;
+      lands.delete(key);
+      object.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry.dispose();
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+      });
+    }
   }
-  world.show(lands[laid.road]);
-  if (lands[laid.road]) sound.visit(lands[laid.road]!.places);
-  for (const road of [race.track.road, race.latest?.nextRoad ?? 0]) if (!lands[road]) void fetchLand(road);
+  world.show(land);
+  if (land) sound.visit(land.places);
+  for (const start of starts(race)) void fetchLand(...start);
   if (race.self) {
     // Friends keep racing while one of them reads the menu; the computer waits.
     const covered = menu.isCovered();
@@ -932,7 +998,7 @@ renderer.setAnimationLoop((now: number) => {
     race.smooth(dt);
 
     const { self } = race;
-    const { heightAt, night } = lands[race.track.road] ?? {};
+    const { heightAt, night } = land ?? {};
     if (menu.isOpen()) {
       const early = entry.holds();
       entry.end();
@@ -940,11 +1006,12 @@ renderer.setAnimationLoop((now: number) => {
       // Whoever is ready gets onto their cart while the others are still coming.
     } else if (reading && race.latest && !race.running) entry.begin();
     reading = menu.isOpen();
-    if (!race.heat.started) lane = place(race.track, self.cart).side > 0 ? -1 : 1;
+    if (!race.heat.started) lane = nearerFence(race.track, self.cart);
     entry.update(self.cart, lane, heightAt?.(self.cart.x, self.cart.z) ?? 0, (out) => models.get(race.selfId)?.ember(out) ?? out, covered ? 0 : dt);
     if (menu.isOpen()) taunt.end();
     taunt.update(dt);
-    const views = drawCarts(race, pending / STEP, dt, paused);
+    const afar = distant(race);
+    const views = drawCarts(race, pending / STEP, dt, paused, afar);
     const view = views.get(race.selfId)!;
     const spirit = drawGhost(race, view, pending / STEP, dt, paused);
     const posing = menu.isOpen() || results.isOpen();
@@ -960,7 +1027,7 @@ renderer.setAnimationLoop((now: number) => {
     hosts.update(dt, {
       speaker: mama.speaker(), mood: mama.mood(), antic: mama.sulks() ? 'sulk' : entry.antic(), cart: view, camera, thrill: mama.thrill(),
     });
-    sound.update(views, race.selfId, yaw, menu.isOpen(), finale.joy(), mama.thrill(), dt);
+    sound.update([...views].filter(([id]) => !afar.has(id)), race.selfId, yaw, menu.isOpen(), finale.joy(), mama.thrill(), dt);
     if (!paused) voices.update(race, views, own, prizeOf(race, race.selfId), dt);
     if (posing && !star) voices.hush();
     voices.draw(race.selfId, (id) => models.get(id)?.crown, camera, dt);
@@ -971,7 +1038,7 @@ renderer.setAnimationLoop((now: number) => {
     const text = news(race);
     const backwards = facing < -0.3 && self.cart.speed > 1.5;
     hud.update(race, backwards, text, own.urge, spirit);
-    if (!paused) mama.follow(race, view.on, backwards, lands[race.track.road]?.places.crowds ?? [], dt);
+    if (!paused) mama.follow(race, view.on, backwards, land?.places.crowds ?? [], dt);
     mama.update(dt, posing, paused && race.heat.started && self.cart.lap <= race.heat.laps);
     if (race.running && !paused) followRace(race, view, text);
     menu.showRace(race, text, arriving, (id) => nameOf(race, id), (id) => teamOn(race, id), herd.won() > 0);

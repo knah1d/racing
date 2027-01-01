@@ -4,6 +4,7 @@ import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE } from '../sim/cart.ts';
 import { locate, ROADS, track } from '../sim/track.ts';
 import { GARLAND, POT } from './attire.ts';
+import { byWorth } from './line.ts';
 import { Prediction } from './prediction.ts';
 import { cleanName, CLOSING, packInput } from './protocol.ts';
 import { ALL_READY, PATIENCE, Race } from './race.ts';
@@ -146,10 +147,16 @@ test('only the host changes the number of seats, never below who is here, never 
   const { race, ready, wait } = room(4, 'a', 'b', 'c');
   race.setSeats('b', 3);
   assert.equal(race.seats, 4, 'a guest changed it');
-  for (const wrong of [2, 5, 1, '3', null, NaN]) race.setSeats('a', wrong);
+  for (const wrong of [2, 11, 1, '3', null, NaN]) race.setSeats('a', wrong);
   assert.equal(race.seats, 4);
+  race.setSeats('a', 10);
+  assert.equal(race.snapshot().places, 10, 'the ground should be made for ten');
+  ready('b', 'c');
   race.setSeats('a', 3);
-  ready('a', 'b', 'c');
+  assert.equal(race.snapshot().places, 3);
+  assert.equal(race.riders.get('b')!.ready, true, 'they would have to say so again');
+  race.setHere('a', 0, false);
+  race.setReady('a', race.round, true);
   wait(1);
   assert.equal(race.running, true, 'fewer seats should let the race start');
   race.setSeats('a', 4);
@@ -213,7 +220,7 @@ test('a player whose lost connection still lingers gets their cart back at once'
   assert.equal(race.riders.get('a')!.session, 'a again', 'the late goodbye must not take the cart away');
 });
 
-test('friends race two laps and can race again, with the last one at the front', () => {
+test('friends race two laps and can race again, and the last one home gets the best place', () => {
   const { race, ready, wait, until } = room(2, 'a', 'b');
   ready('a', 'b');
   wait(1);
@@ -239,10 +246,8 @@ test('friends race two laps and can race again, with the last one at the front',
   third.until('over', () => third.race.over, ['a', 'b', 'c']);
   third.ready('a', 'b', 'c');
   third.wait(1);
-  const row = (id: string) => third.race.riders.get(id)!.cart;
-  const line = track.samples[0];
-  const back = (id: string) => Math.hypot(row(id).x - line.x, row(id).z - line.z);
-  assert.ok(back('c') > back('a') + 3 && back('c') > back('b') + 3, 'the winner should start at the back');
+  const order = [...third.race.riders].sort(([, one], [, other]) => byWorth(3).indexOf(one.place) - byWorth(3).indexOf(other.place)).map(([id]) => id);
+  assert.deepEqual(order, ['a', 'b', 'c']);
 });
 
 test('one who never finishes cannot keep the others waiting', () => {
