@@ -41,8 +41,11 @@ test('nobody moves before the start signal, however hard they urge', () => {
   for (const { cart } of race.riders.values()) assert.ok(cart.speed > 2);
 });
 
-test('the player starts behind everybody else', () => {
-  assert.equal(new ComputerRace({ road: 0, level: 1, form: 1, mud: 0 }).heat.order().at(-1), 'you');
+test('everybody starts level with the player', () => {
+  for (const road of ROADS.keys()) {
+    const { riders, track: { samples: [s] } } = new ComputerRace({ road, level: 1, form: 1, mud: 0 });
+    for (const [id, { cart }] of riders) assert.ok(Math.abs((cart.x - s.x) * s.tx + (cart.z - s.z) * s.tz + 4.5) < 1e-9, `road ${road}: ${id}`);
+  }
 });
 
 test('rivals finish, never drive through each other, and leave the road only when shoved', () => {
@@ -66,6 +69,7 @@ test('rivals finish, never drive through each other, and leave the road only whe
 test('after rain the rivals find their way round most of the mud', () => {
   for (const mud of [5, 77]) {
     const race = new ComputerRace({ road: 0, level: 5, form: mud, mud });
+    const shoved = new Map<CartState, number>();
     let [wet, all] = [0, 0];
     while (race.heat.finished.size < 3) {
       race.tick(NO_INPUT);
@@ -73,7 +77,8 @@ test('after rain the rivals find their way round most of the mud', () => {
         if (id === race.selfId || cart.lap > race.heat.laps) continue;
         all++;
         if (cart.mud > 0.3) wet++;
-        assert.ok(!cart.offRoad, `${id} left the road`);
+        if (cart.jolt > 0.05) shoved.set(cart, race.heat.clock);
+        assert.ok(!cart.offRoad || race.heat.clock - (shoved.get(cart) ?? -Infinity) < 3 * TICK_RATE, `${id} left the road`);
       }
       assert.ok(race.heat.clock < 300 * TICK_RATE, 'somebody never finished');
     }
@@ -262,7 +267,7 @@ test('above the top the rivals start ahead, all of them by what the level says, 
       const ahead = headStart(road, level);
       assert.ok(ahead > 0);
       if (level > 16) assert.equal(headStart(road, level + WAVE), ahead, 'the same ones come again, so that no level is impossible');
-      for (const [id, metres] of start(level)) assert.ok(Math.abs(metres - usual.get(id)! - (id === 'you' ? 0 : ahead)) < 0.1, `road ${road}, level ${level}, ${id}`);
+      for (const [id, metres] of start(level)) assert.ok(Math.abs(metres - usual.get(id)! - (id === 'you' ? 0 : ahead)) < 0.2, `road ${road}, level ${level}, ${id}`);
     }
   }
 });

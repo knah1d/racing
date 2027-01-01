@@ -17,6 +17,9 @@ export interface Duel {
   team: number;
 }
 
+/** Where the CHARACTERS stand in the row on each of the ROADS. Weighed so that each of them wins now and then. */
+const PLACES = [[2, 1, 3], [2, 1, 3], [3, 2, 1]] as const;
+
 export class ComputerRace extends Prediction {
   private readonly called: ReadonlyMap<string, string>;
   private readonly rivals = new Map<string, Rival>();
@@ -37,7 +40,7 @@ export class ComputerRace extends Prediction {
     CHARACTERS.forEach((character, slot) => {
       if (duel && duel.rival !== character.id) return;
       // Alone with the player he waits beside them.
-      const place = duel ? 1 : slot + 1;
+      const place = duel ? 1 : PLACES[setting.road][slot];
       this.add(character.id, slot, createInRow(track, place, character.kind, ahead, duel?.team), { ...NO_INPUT });
       this.rivals.set(character.id, new Rival(character, duel?.strength ?? setting.level, setting.road, random));
     });

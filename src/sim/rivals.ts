@@ -38,7 +38,7 @@ export interface Character {
 
 export const CHARACTERS: readonly Character[] = [
   // Gallops until the oxen are breathless, every time: quick away, then tired.
-  { id: 'kalu', name: 'কালু', kind: 1, side: -2, effort: [[0.52, 0.93], [0.47, 0.96], [0.45, 1]], from: 0.8, until: 0, home: { from: 0.5, until: 0 } },
+  { id: 'kalu', name: 'কালু', kind: 1, side: -2, effort: [[0.52, 0.93], [0.64, 1], [0.45, 1]], from: 0.8, until: 0, home: { from: 0.5, until: 0 } },
   // Paces them well, in the middle of the road.
   { id: 'jomidar', name: 'জমিদার', kind: 3, side: -0.4, effort: [[0.45, 0.92], [0.4, 0.95], [0.25, 0.68]], from: 0.7, until: 0.08, home: { from: 0.7, until: 0.08 } },
   // Saves their breath for the end, and comes from behind.

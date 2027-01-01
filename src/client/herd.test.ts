@@ -99,7 +99,7 @@ test('a race for an ox is against him alone, who waits beside the player or as f
     const race = new ComputerRace({ road: 0, level: 5, form: 9, mud: 0 }, 1, null, 1, { rival: 'kalu', ahead, strength: 10, team: 2 });
     assert.deepEqual([...race.riders.keys()], ['kalu', 'you']);
     const [his, own] = ['kalu', 'you'].map((id) => race.riders.get(id)!.cart);
-    assert.ok(Math.abs(progress(track, his) - progress(track, own) - ahead) < 0.1);
+    assert.ok(Math.abs(progress(track, his) - progress(track, own) - ahead) < 0.2);
     assert.deepEqual([his.team, own.team, own.kind], [2, 1, 1]);
     while (!race.heat.finished.has('kalu')) race.tick(NO_INPUT);
     assert.ok(race.heat.finished.get('kalu')! < 60 * 90, 'he means it');

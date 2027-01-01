@@ -66,7 +66,8 @@ for (const { path, recording } of [village, river, fair]) test(`the ghost drives
     const off = Math.hypot(is.x - was.x, is.z - was.z);
     sum += off;
     count++;
-    worst = Math.max(worst, off);
+    // A knock throws it aside between two marks.
+    if (clock - hit >= TICK_RATE) worst = Math.max(worst, off);
     // How a cart swings when it is hit cannot be told from where it went.
     if (was.speed < 3 || clock - hit < TICK_RATE) continue;
     if (Math.max(Math.abs(wrapAngle(is.heading - was.heading)), Math.abs(wrapAngle(is.cartHeading - was.cartHeading))) > 0.25) astray++;
