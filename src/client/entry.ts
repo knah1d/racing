@@ -142,7 +142,8 @@ export function createEntry({ sound, dust, voices, mama, hosts, landed }: {
     stump.visible = false;
   }
   const canSkip = () => script && time < script.land - 0.1;
-  addEventListener('click', () => canSkip() && skip());
+  // Only there: a tap anywhere else is often a mistake.
+  el('hop').addEventListener('click', () => canSkip() && skip());
   // Before anybody else hears of the key: it means nothing more than this.
   addEventListener('keydown', (e) => {
     if (!canSkip() || !['Enter', 'Space', 'Escape'].includes(e.code)) return;

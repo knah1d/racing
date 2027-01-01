@@ -43,6 +43,7 @@ function createCloud(count: number, size: number, map: THREE.Texture) {
 
 export function createFinale() {
   const word = el('cheer');
+  const onward = el('onward');
   const petals = createCloud(PETALS, 0.23, picture((pen) => {
     pen.translate(32, 32);
     pen.rotate(0.6);
@@ -78,7 +79,7 @@ export function createFinale() {
   let clouds = 0;
   const end = () => (time = Infinity);
   // The whole tap: ending it halfway would let the finger land on the results.
-  addEventListener('click', () => time > BUSY && end());
+  onward.addEventListener('click', end);
   addEventListener('keydown', (e) => e.code === 'Enter' && time > BUSY && end());
 
   // A new element each time, so that it lands afresh.
@@ -134,6 +135,7 @@ export function createFinale() {
       time += dt;
       const on = time < lasts;
       word.hidden = !on;
+      onward.hidden = !on || time < BUSY;
       document.documentElement.classList.toggle('finale', on);
       if (on && won) {
         for (owed += dt * 125; owed >= 1; owed--) petal(view, false);

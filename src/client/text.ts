@@ -410,6 +410,7 @@ const ENGLISH: Record<string, string> = {
   'মাইক মামা ও ফুলি': 'Mike Mama & Fuli',
   'ধূমপান স্বাস্থ্যের জন্য ক্ষতিকর': 'Smoking is bad for your health',
   'ছুঁলেই গাড়িতে!': 'Tap to hop on!',
+  'ছুঁলেই ফলাফল!': 'Tap for the results!',
   'মামা ও ফুলি: চুপ': 'Mama & Fuli: hushed',
   'জিতছো, ভালা কথা! এখন গরু ফোনে বাইন্ধা রাখো, চোর ঘুরতেছে!': 'You won, good! Now tie the oxen to your phone. There’s a thief about!',
   'আবার লিংক খুঁইজা আইছো? গরু ফোনে থাকলে এক চাপেই আইতো!': 'Hunting for the link again? On your phone they’d come with one tap!',
