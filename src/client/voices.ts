@@ -93,6 +93,12 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   const said = new Map<string, number>();
   const last = new Map<Clip[], Clip>();
 
+  /** Takes the words down. */
+  function hush() {
+    mine.hush();
+    theirs.hush();
+  }
+
   /** Any of the lines, but not the one from last time. */
   function pick(clips: Clip[]): Clip {
     const fresh = clips.filter((clip) => clips.length === 1 || clip !== last.get(clips));
@@ -148,8 +154,11 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     cheer: () => say('start'),
     /** Nobody on the road is speaking. */
     silent: () => time > busy + 0.3,
-    /** Somebody is speaking on the mike: only the end of the race is worth shouting over that. */
-    wait: (seconds: number) => ([busy, weight, speaker, stand] = [time + seconds, 8, '', null]),
+    /** Somebody is speaking on the mike: nobody else's words stay up, and only the end of the race is worth shouting over that. */
+    wait(seconds: number) {
+      hush();
+      [busy, weight, speaker, stand] = [time + seconds, 8, '', null];
+    },
     /** Somebody who stands beside the road shouts something. */
     hail(text: string, start: number, seconds: number, from: { x: number; z: number }) {
       sound.speak(start, seconds, from, 1.35, 'fans');
@@ -167,7 +176,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     sneer(id: string, name: string, [text, start, seconds]: Clip, lasts: number) {
       if (seconds) sound.speak(start, seconds, null, 1.2);
       theirs.say(`${name}: ${t(text)}`, lasts + 0.3, false);
-      [busy, weight, speaker, stand] = [time + lasts, 8, id, null];
+      [busy, weight, speaker, stand] = [Math.max(busy, time + lasts), 8, id, null];
     },
     /** For something new to wear. */
     boast: () => say('fresh'),
@@ -177,7 +186,6 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       if (!self) return;
       const { cart } = self;
       const under = carts.get(selfId)?.on;
-      time += dt;
       const now = {
         winded: cart.winded, muddy: cart.mud > 0.35, tilted: Math.abs(cart.tilt) > 0.55, field: cart.offRoad,
         lap: cart.lap, jolt: cart.jolt, urge: input.urge, braking: input.brake > 0, done: heat.finished.has(selfId),
@@ -232,15 +240,19 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       }
       was = now;
     },
-    /** Keeps the bubbles above the heads. `head` gives the place above somebody's head. */
+    /** Call every frame. Keeps the bubbles above the heads. `head` gives the place above somebody's head. */
     draw(selfId: string, head: (id: string) => ((out: THREE.Vector3) => THREE.Vector3) | undefined, camera: THREE.Camera, dt: number) {
+      time += dt;
       mine.follow(head(selfId), camera, dt);
       theirs.follow(stand ? (out) => out.set(stand!.x, OVERHEAD, stand!.z) : speaker ? head(speaker) : undefined, camera, dt);
     },
     /** For the menu and the results, which cover the road. */
-    hush() {
-      mine.hush();
-      theirs.hush();
+    hush,
+    /** Cuts off whoever is speaking, in the middle of a word. */
+    cut() {
+      hush();
+      sound.hush();
+      busy = 0;
     },
   };
 }

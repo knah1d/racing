@@ -337,6 +337,7 @@ export function createSound() {
     learn: (file: string) => request([file]),
     has: (file: string) => sounds.has(file),
     unplug,
+    hush,
     /** Says something on the mike: thin, a little broken, and back again from the far end of the road. Several parts follow each other, and one that is not here yet is left out. Returns how long it takes, in seconds. */
     announce(parts: readonly Part[]): number {
       const known = parts.filter(([file, , seconds]) => seconds && sounds.has(file));

@@ -28,6 +28,8 @@ export function createTaunt(voices: ReturnType<typeof createVoices>) {
   const aim = new THREE.Vector3();
   const isOn = () => time >= 0 && time < lasts;
   const end = () => {
+    // Nobody finishes a sentence from a picture that is gone.
+    if (time < lasts) voices.cut();
     time = Infinity;
     document.documentElement.classList.remove('taunting');
   };
@@ -40,11 +42,11 @@ export function createTaunt(voices: ReturnType<typeof createVoices>) {
     /** `called` is his name, `slot` that of his cart, and in `wait` seconds the picture goes to him. `then` is called when it goes back, unless something else has ended it. Returns how long all of it takes, in seconds. */
     begin(id: string, called: string, slot: number, how: keyof typeof BEFORE, wait: number, then: () => void): number {
       [time, who, name, event, after] = [-wait, id, called, how, then];
-      // Nobody finishes a sentence from a picture that is gone.
-      voices.hush();
       words = voices.retort(slot, how);
       speaks = words[2] || reading(words[0]);
       lasts = BEFORE[how] + speaks + AFTER;
+      // All the others are silent until the camera is back.
+      voices.wait(wait + lasts);
       document.documentElement.classList.add('taunting');
       return wait + lasts;
     },

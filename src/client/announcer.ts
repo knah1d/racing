@@ -196,13 +196,14 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     // There is time for a long call only when nothing comes after it, or when it is what the whole village waits for.
     const name: Part[] = known ? [[`names/${known.key}`, ...known[who === 'mama' || DRAWN_OUT.includes(moment) ? who : 'quick']]] : [];
     const parts = text.startsWith('{name}') ? [...name, line] : [line, ...name];
-    const length = sound.announce(parts) || parts.reduce((sum, [, , lasts]) => sum + lasts, 0) || reading(text);
+    // The words stay a little longer than the voice.
+    const length = 0.5 + (sound.announce(parts) || parts.reduce((sum, [, , lasts]) => sum + lasts, 0) || reading(text));
     voices.wait(length);
     holder = who;
     onSign = false;
     words.textContent = t(text, { name: player() });
     box.classList.toggle('fuli', who === 'fuli');
-    until = time + length + 0.5;
+    until = time + length;
     box.hidden = false;
   }
 
@@ -283,7 +284,9 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     },
     /** A race is about to begin. `learning` when it is the player's first, `again` when they could not wait for it, and `shown` when everybody has just been introduced. */
     begin(learning: boolean, again: boolean, shown: boolean) {
-      waiting = [];
+      if (shown) waiting = [];
+      // What he was saying about the last race is no news any more.
+      else hush();
       [silent, hurried, taken] = [learning, again, false];
       mama.spare();
       call();
@@ -303,6 +306,7 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
     end(outcome: Outcome, delay: number): number {
       if (!on) return 0;
       consoled += delay;
+      for (const turn of waiting) turn.to += delay;
       const { sayings, pay } = mama.settle(outcome);
       const known = call();
       // What he has to say about a win can also be the winner's name.
@@ -399,7 +403,7 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       const turn = waiting.reduce<(typeof waiting)[number] | undefined>((first, other) => (time < other.from || (first && first.weight >= other.weight) ? first : other), undefined);
       if (!turn || (turn.needs && !sound.has(turn.needs) && time < turn.to)) return;
       // Nobody talks into what is said on the road or on the mike, but for the end of the race.
-      const quiet = time >= until + 0.4 && (resting || voices.silent());
+      const quiet = time >= until + 0.4 && voices.silent();
       if (!quiet && (turn.weight < 3 || (weight === 3 && time < until))) {
         if (time > turn.to) waiting = waiting.filter((other) => other !== turn);
         return;
