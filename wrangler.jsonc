@@ -1,0 +1,6 @@
+// Cloudflare delivers only the built game page; the races among friends run on Render.
+{
+  "name": "gorur-gari-race",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" }
+}
