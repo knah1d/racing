@@ -52,7 +52,8 @@ function simulate({ ping, jitter, road = 0, mud = 0, crowded = false }: Setup) {
     return {
       id, delay: ticks(ms / 2), extra: 0, frozen: false,
       view: new Prediction(track, id), up: new Wire<unknown>(), down: new Wire<ReturnType<Race['snapshot']>>(),
-      ride: (p: Prediction): CartInput => (p.self ? autopilot(track, p.self.cart, 'smart', { side: line(p.self.cart, crowded ? 0 : i % 2 ? -2 : 2), effort: 1 }) : NO_INPUT),
+      // On the side where they start, so that nobody gets in the way of the other.
+      ride: (p: Prediction): CartInput => (p.self ? autopilot(track, p.self.cart, 'smart', { side: line(p.self.cart, crowded ? 0 : i % 2 ? 2 : -2), effort: 1 }) : NO_INPUT),
       worst: { own: 0, others: 0 },
     };
   });
