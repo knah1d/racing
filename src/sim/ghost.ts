@@ -1,12 +1,14 @@
 // One lap that can be raced again later: your own best one, or a friend's, sent as a link.
 // Everything needed for the same race is inside, so no server has to remember anything.
-import { createCart, KINDS, TEAMS, TICK_RATE, TUNING, type CartState } from './cart.ts';
+import { createCart, KINDS, TEAMS, TICK_RATE, TUNING, WAITING, type CartState } from './cart.ts';
 import { progress } from './heat.ts';
 import { WAVE } from './rivals.ts';
 import { locate, ROADS, wrapAngle, type Track } from './track.ts';
 
 /** What a ghost on each of the ROADS starts with. Take a new number whenever that road or the letters change: old ghosts would drive through the fields. */
-const VERSIONS = [1, 2, 4] as const;
+const VERSIONS = [5, 6, 7] as const;
+/** And with one of these when it is from the time when the player started in the back row. */
+const BACK_ROW: readonly number[] = [1, 2, 4];
 /** Ticks between two marks of the lap. */
 const EVERY = 45;
 /** Metres covered between two marks, at the least and at the most. */
@@ -16,7 +18,7 @@ const SIDES = [[-9, 9], [-13.5, 13.5], [-6.5, 6.5]] as const;
 /** The race a ghost comes from may take this long, in ticks: less is impossible on that road, more is not worth sending. */
 const SHORTEST = [60, 60, 35].map((seconds) => seconds * TICK_RATE);
 const LONGEST = 5 * 60 * TICK_RATE;
-/** Every ghost started from the place of the player, in the back row. */
+/** The place of the player in the back row. */
 const SLOT = 3;
 const NAME_BYTES = 90;
 
@@ -118,6 +120,9 @@ export function haunt(ghost: Ghost, track: Track, clock: number): CartState {
   return cart;
 }
 
+/** Where ghosts start, in metres driven. */
+const startOf = (road: number, backRow: boolean) => (backRow ? progress(ROADS[road].track, createCart(ROADS[road].track, SLOT)) : -WAITING);
+
 /** When the ghost had driven this far, in ticks; its finish if that is further than it went. */
 export function timeAt({ marks, time }: Ghost, metres: number): number {
   let i = 0;
@@ -138,7 +143,8 @@ export function encodeGhost({ road, level, form, mud, kind, team, time, name, ma
   const letters = new TextEncoder().encode(name);
   const bytes = new Uint8Array(HEAD + letters.length + marks.length * 2 + 2);
   const view = new DataView(bytes.buffer);
-  view.setUint8(0, VERSIONS[road]);
+  const backRow = marks[0].metres < -WAITING * 2;
+  view.setUint8(0, (backRow ? BACK_ROW : VERSIONS)[road]);
   // Links from before there were oxen to win have a 0 in the upper half.
   view.setUint8(1, kind | (team << 4));
   // There is no last level, but those that do not fit in here are the same as some that do.
@@ -151,10 +157,10 @@ export function encodeGhost({ road, level, form, mud, kind, team, time, name, ma
   bytes.set(letters, HEAD);
   let at = HEAD + letters.length;
   // Each step starts from where the last one was rounded to, so the errors never add up.
-  let metres = marks[0].metres;
-  marks.forEach((mark, i) => {
-    const step = toByte(i ? mark.metres - metres : 0, STEP);
-    if (i) metres += fromByte(step, STEP);
+  let metres = startOf(road, backRow);
+  marks.forEach((mark) => {
+    const step = toByte(mark.metres - metres, STEP);
+    metres += fromByte(step, STEP);
     bytes[at++] = step;
     bytes[at++] = toByte(mark.side, SIDES[road]);
   });
@@ -175,7 +181,8 @@ export function decodeGhost(letters: string): Ghost | null {
   } catch {
     return null;
   }
-  const road = VERSIONS.findIndex((version) => version === bytes[0]);
+  const backRow = BACK_ROW.includes(bytes[0]);
+  const road = (backRow ? BACK_ROW : VERSIONS).findIndex((version) => version === bytes[0]);
   if (road < 0) return null;
   const { track } = ROADS[road];
   const view = new DataView(bytes.buffer);
@@ -185,9 +192,9 @@ export function decodeGhost(letters: string): Ghost | null {
   if (bytes.length !== end + 2 || view.getUint16(end) !== checksum(bytes.subarray(0, end))) return null;
   if (!KINDS[kind] || !TEAMS[team] || level < 1 || mud > 1e7) return null;
   if (time < SHORTEST[road] || time > LONGEST || count !== Math.ceil(time / EVERY) + 1) return null;
-  let metres = progress(track, createCart(track, SLOT));
+  let metres = startOf(road, backRow);
   const marks = Array.from({ length: count }, (_, i): Mark => {
-    if (i) metres += fromByte(bytes[from + i * 2], STEP);
+    metres += fromByte(bytes[from + i * 2], STEP);
     return { metres, side: fromByte(bytes[from + i * 2 + 1], SIDES[road]) };
   });
   // It has to have driven the lap it claims.

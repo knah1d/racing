@@ -27,7 +27,7 @@ export interface Track {
   wallDistance: number;
   /** Left out when the road is dry. */
   mud?: readonly Patch[];
-  /** Where friends stand at the start, from left to right, all level with each other: metres right of the middle. Left out in every other race. */
+  /** Where everybody stands at the start, from left to right, all level with each other: metres right of the middle. */
   row?: readonly number[];
   /** The wide ground that many of them need. */
   field?: Field;

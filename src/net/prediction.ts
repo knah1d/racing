@@ -1,11 +1,10 @@
 // The client's view of the race. Your own cart reacts at once, and every cart is
 // shown at the same moment in time, so gaps look the same on every screen.
-import { createCart, NO_INPUT, type CartInput, type CartState } from '../sim/cart.ts';
+import { createInRow, NO_INPUT, type CartInput, type CartState } from '../sim/cart.ts';
 import type { Ghost } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
-import { withMud } from '../sim/mud.ts';
-import { ROADS, wrapAngle, type Track } from '../sim/track.ts';
-import { friendsTrack } from './line.ts';
+import { wrapAngle, type Track } from '../sim/track.ts';
+import { friendsTrack, USUAL } from './line.ts';
 import type { Snapshot } from './protocol.ts';
 
 /** Corrections larger than this jump instead of gliding, in metres. */
@@ -56,11 +55,10 @@ export class Prediction {
 
   /** Your cart on the start line, to look at until the server answers. */
   static waiting(road: number, kind = 0, mud = 0, ghost: Ghost | null = null): Prediction {
-    const { track } = ROADS[road];
-    const waiting = new Prediction(withMud(track, mud), 'waiting');
+    const waiting = new Prediction(friendsTrack(road, mud, USUAL), 'waiting');
     waiting.ghost = ghost;
     // The same green cart that races the computer.
-    waiting.add('waiting', 3, createCart(track, 0, kind), { ...NO_INPUT });
+    waiting.add('waiting', 3, createInRow(waiting.track, 0, kind), { ...NO_INPUT });
     return waiting;
   }
 

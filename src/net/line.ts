@@ -1,4 +1,4 @@
-// Friends start side by side on one line: where each of them stands, and how wide the ground is for them.
+// Everybody starts side by side on one line: where each of them stands, and how wide the ground is for them.
 import { withMud } from '../sim/mud.ts';
 import { ROADS, type Track } from '../sim/track.ts';
 
@@ -11,7 +11,10 @@ const GROUNDS = [
   { hold: 0, taper: 58, firmTaper: 58, left: 0.3 },
 ] as const;
 
-/** The road for a race among friends. Three and more get wide ground to start from. */
+/** So many places there are in a race against the computer. */
+export const USUAL = 4;
+
+/** The road for so many carts. Three and more get wide ground to start from. */
 export function friendsTrack(road: number, mud: number, places: number): Track {
   const track = withMud(ROADS[road].track, mud);
   const { hold, taper, firmTaper, left } = GROUNDS[road];

@@ -1,10 +1,9 @@
 // A race against the computer. It runs on the player's own phone and needs no server.
-import { createCart, NO_INPUT, TICK_RATE, type CartInput } from '../sim/cart.ts';
+import { createInRow, NO_INPUT, TICK_RATE, type CartInput } from '../sim/cart.ts';
 import { luck, Recorder, type Ghost, type Setting } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
-import { withMud } from '../sim/mud.ts';
 import { CHARACTERS, headStart, Rival, TOP_LEVEL } from '../sim/rivals.ts';
-import { ROADS } from '../sim/track.ts';
+import { friendsTrack, USUAL } from './line.ts';
 import { Prediction } from './prediction.ts';
 
 /** A race against one of the rivals alone, for one of his oxen. */
@@ -27,8 +26,8 @@ export class ComputerRace extends Prediction {
 
   /** `kind` is the player's cart and `team` are the oxen in front of it. `ghost` drives along, but touches nobody. */
   constructor(setting: Setting, kind = 0, ghost: Ghost | null = null, team = 0, duel: Duel | null = null) {
-    const { track } = ROADS[setting.road];
-    super(withMud(track, setting.mud), 'you');
+    super(friendsTrack(setting.road, setting.mud, USUAL), 'you');
+    const { track } = this;
     this.setting = setting;
     this.ghost = ghost;
     this.duel = duel;
@@ -38,12 +37,12 @@ export class ComputerRace extends Prediction {
     CHARACTERS.forEach((character, slot) => {
       if (duel && duel.rival !== character.id) return;
       // Alone with the player he waits beside them.
-      const place = duel ? CHARACTERS.length - 1 : slot;
-      this.add(character.id, slot, createCart(track, place, character.kind, ahead, duel?.team), { ...NO_INPUT });
+      const place = duel ? 1 : slot + 1;
+      this.add(character.id, slot, createInRow(track, place, character.kind, ahead, duel?.team), { ...NO_INPUT });
       this.rivals.set(character.id, new Rival(character, duel?.strength ?? setting.level, setting.road, random));
     });
-    // From the back row the player sees everyone they have to pass.
-    this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length, kind, 0, team), { ...NO_INPUT });
+    // On the left nobody stands in the way of the player's driver when he comes.
+    this.add(this.selfId, CHARACTERS.length, createInRow(track, 0, kind, 0, team), { ...NO_INPUT });
     this.called = new Map([...CHARACTERS.map(({ id, name }) => [id, name] as const), [this.selfId, 'তুমি']]);
     this.heat = new Heat(this.track, this.riders, LAPS[0]);
   }

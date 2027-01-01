@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GARLAND, prizeNow, prizes, teamOf, withTeam } from '../net/attire.ts';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
-import { friendsTrack } from '../net/line.ts';
+import { friendsTrack, USUAL } from '../net/line.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING } from '../net/protocol.ts';
 import { broken, challenge, keepBest, ownBest, sendChallenge, shelf } from './challenge.ts';
@@ -118,10 +118,10 @@ const assets = await loadAssets((share) => menu.setLoading(share * (1 - extra)))
 // The banner over the road is painted once, so its lettering has to be here first.
 await document.fonts.load('700 74px Atma', t('গরুর গাড়ি দৌড়')).catch(() => {});
 const world = createWorld();
-/** For many friends at the start a road looks different. */
-const landKey = (road: number, places = 0) => (places > 2 ? `${road}/${places}` : `${road}`);
+/** For another number of carts at the start a road looks different. */
+const landKey = (road: number, places = USUAL) => `${road}/${places}`;
 /** The surroundings of each road, once they are here; and how much of them has been downloaded. */
-const lands = new Map([[landKey(0), createVillage(ROADS[0].track, assets)]]);
+const lands = new Map([[landKey(0), createVillage(friendsTrack(0, 0, USUAL), assets)]]);
 /** Until the right one is here, any other of the same road. */
 const landOf = ({ road, row }: Track) => lands.get(landKey(road, row?.length)) ?? [...lands].find(([key]) => key.startsWith(`${road}`))?.[1];
 const arrived = ROADS.map(() => 0);
@@ -176,7 +176,7 @@ function rehearse(track: Track, land: Land) {
   hosts.object.visible = false;
   renderer.render(world.scene, camera);
 }
-rehearse(ROADS[0].track, lands.get(landKey(0))!);
+rehearse(friendsTrack(0, 0, USUAL), lands.get(landKey(0))!);
 for (const { object } of samples) world.scene.remove(object);
 await fetchLand(first);
 
@@ -323,17 +323,17 @@ const starts = ({ track, latest }: Prediction): [road: number, places?: number][
 const isNeeded = (key: string) => starts(race).some((start) => landKey(...start) === key);
 
 /** Fetches the surroundings of a road when it is needed for the first time. */
-async function fetchLand(road: number, places = 0) {
+async function fetchLand(road: number, places = USUAL) {
   const key = landKey(road, places);
   if (lands.has(key) || fetching.has(road)) return;
   fetching.add(road);
   try {
-    if (places > 2) {
+    if (places !== USUAL) {
       // The host may still be pressing the button for more.
       await new Promise((resolve) => setTimeout(resolve, 400));
       if (!isNeeded(key)) return;
     }
-    const track = places > 2 ? friendsTrack(road, 0, places) : ROADS[road].track;
+    const track = friendsTrack(road, 0, places);
     const land = await [createVillage, createRiver, createFair][road](track, assets, (share) => {
       arrived[road] = share;
       menu.setLoading(1 - extra + extra * share);
@@ -962,9 +962,9 @@ renderer.setAnimationLoop((now: number) => {
     land = landOf(laid);
     hud.setTrack(laid);
     land?.setMud?.(laid.mud);
-    // Those made for a start that nobody needs any more only take up room.
+    // Those made for a number of friends that nobody needs any more only take up room.
     for (const [key, { object }] of lands) {
-      if (!key.includes('/') || isNeeded(key) || object === land?.object) continue;
+      if (key === landKey(parseInt(key)) || isNeeded(key) || object === land?.object) continue;
       lands.delete(key);
       object.traverse((o) => {
         if (o instanceof THREE.Mesh) o.geometry.dispose();

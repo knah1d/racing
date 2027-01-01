@@ -186,15 +186,17 @@ export function createCart(track: Track, slot = 0, kind = 0, ahead = 0, team = 0
   };
 }
 
-/** From the start line back to where friends wait, in metres. */
-const WAITING = 4.5;
+/** From the start line back to where everybody waits, in metres. */
+export const WAITING = 4.5;
 
-/** Places a cart in the row of friends: a straight one, parallel to the start line, so that nobody is ahead. */
-export function createInRow(track: Track, place: number, kind = 0): CartState {
-  const [{ x, z, tx, tz }] = track.samples;
-  const side = track.row![place];
+/** Places a cart in the row at the start: a straight one, parallel to the start line, so that nobody is ahead but by a head start of `ahead` metres. */
+export function createInRow(track: Track, place: number, kind = 0, ahead = 0, team = 0): CartState {
+  const { samples, spacing } = track;
+  const steps = Math.floor(ahead / spacing);
+  const { x, z, tx, tz } = samples[steps];
+  const [on, side] = [ahead - steps * spacing - WAITING, track.row![place]];
   const heading = Math.atan2(tx, tz);
-  return { ...createCart(track, 0, kind), x: x - tx * WAITING - tz * side, z: z - tz * WAITING + tx * side, heading, cartHeading: heading };
+  return { ...createCart(track, 0, kind, ahead, team), x: x + tx * on - tz * side, z: z + tz * on + tx * side, heading, cartHeading: heading };
 }
 
 /** Where the middle of the axle is, on the ground. */
