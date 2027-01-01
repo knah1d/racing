@@ -8,7 +8,7 @@ const draws = () => !!document.createElement('canvas').getContext('webgl2');
 /** What is said in place of an empty page, and a way out of it. */
 export function createStuck() {
   const box = el<HTMLDialogElement>('stuck');
-  let looking = 0;
+  let looking: ReturnType<typeof setInterval> | undefined;
   box.addEventListener('cancel', (e) => e.preventDefault());
   el('try-again').addEventListener('click', () => location.reload());
   return {
