@@ -381,7 +381,7 @@ export class Race {
     this.places = this.seats;
     this.track = friendsTrack(this.road, this.mud, this.places);
     for (const [id, rider] of [...this.riders]) if (!rider.session) this.riders.delete(id);
-    const row = order.length ? byWorth(this.places) : this.drawn;
+    const row = order.length ? byWorth(this.places, this.road) : this.drawn;
     const all = [...order.filter((id) => this.riders.has(id)), ...[...this.riders.keys()].filter((id) => !order.includes(id))];
     all.forEach((id, i) => {
       const rider = this.riders.get(id)!;

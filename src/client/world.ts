@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Patch } from '../sim/mud.ts';
-import { createInRow, type CartState } from '../sim/cart.ts';
+import type { CartState } from '../sim/cart.ts';
 import { fenceAt, halfAt, locate, type Track } from '../sim/track.ts';
 import type { Assets } from './assets.ts';
 import { acrossPattern, heightOn, HEIGHT, roughOf, SLOPE, type Rough } from './rough.ts';
@@ -350,16 +350,6 @@ export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): vo
   const [left, right] = [-1, 1].map((k) => -k * halfAt(track, 0, k));
   const steps = Math.round((left - right) * 7);
   pour(Array.from({ length: steps + 1 }, (_, i) => new THREE.Vector2(right + ((left - right) * i) / steps, 0)), 0.62);
-  if (track.field) {
-    // The bent line at which friends wait.
-    const noses = track.row!.map((_, place) => {
-      const { x, z, heading } = createInRow(track, place);
-      const [dx, dz] = [x + Math.sin(heading) * 2.1 - s.x, z + Math.cos(heading) * 2.1 - s.z];
-      return new THREE.Vector2(dx * s.tz - dz * s.tx, dx * s.tx + dz * s.tz);
-    }).reverse();
-    const beyond = ([a, b]: readonly THREE.Vector2[]) => a.clone().lerp(b, -0.5);
-    pour(new THREE.SplineCurve([beyond(noses), ...noses, beyond(noses.slice(-2).reverse())]).getPoints(track.row!.length * 12), 0.34);
-  }
 
   // A bamboo gate with a cloth banner. Over the wide ground of friends ropes carry it, with flags on them.
   const [first, last] = gateSides(track);

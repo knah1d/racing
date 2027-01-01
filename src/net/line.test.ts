@@ -27,8 +27,9 @@ test('friends stand side by side behind the line, on firm ground and clear of th
   for (const track of rows) {
     const about = `${track.row!.length} on road ${track.road}`;
     const carts = line(track).map((cart) => ({ cart, ...place(track, cart) }));
+    const [s] = track.samples;
     for (const [i, { cart, along, side }] of carts.entries()) {
-      assert.ok(along - track.length < -4, `${about}: ${i} stands over the line`);
+      assert.ok(Math.abs((cart.x - s.x) * s.tx + (cart.z - s.z) * s.tz + 4.5) < 1e-9, `${about}: ${i} is not level with the others`);
       assert.ok(Math.abs(side) < fenceAt(track, along, side) - 1.5, `${about}: ${i} stands in the fence`);
       assert.ok(Math.abs(side) + 0.9 < halfAt(track, along, side) + 0.5, `${about}: ${i} stands in the grass`);
       if (track.field) assert.ok(!track.bank || sinkAt(track, along, side) < 0.2, `${about}: ${i} stands in deep sand`);

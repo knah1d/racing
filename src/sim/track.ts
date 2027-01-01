@@ -27,8 +27,8 @@ export interface Track {
   wallDistance: number;
   /** Left out when the road is dry. */
   mud?: readonly Patch[];
-  /** Where friends stand at the start, from left to right: metres behind whoever is furthest forward, and metres right of the middle. Left out in every other race. */
-  row?: readonly { back: number; side: number }[];
+  /** Where friends stand at the start, from left to right, all level with each other: metres right of the middle. Left out in every other race. */
+  row?: readonly number[];
   /** The wide ground that many of them need. */
   field?: Field;
   /** Crosses a river bank, with all that river.ts says about sand, water and wind. */
