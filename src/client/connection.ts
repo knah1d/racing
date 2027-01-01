@@ -57,6 +57,14 @@ function delayLine(): (deliver: () => void) => void {
   };
 }
 
+/** Where the races among friends run: at VITE_SERVER if the page was built for a server elsewhere, else where the page came from. In development Vite serves the page, and the race server runs on its own port. */
+const server = (): string => import.meta.env.VITE_SERVER || (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:${SERVER_PORT}` : location.origin);
+
+/** A free server sleeps when nobody is there, and takes a minute to wake up. Once the page came from it, so that it was awake by the time friends met. */
+export function wakeServer(): void {
+  if (import.meta.env.VITE_SERVER) fetch(server(), { method: 'HEAD', mode: 'no-cors' }).catch(() => {});
+}
+
 type FlatRider = CartState & CartInput & Omit<RiderSnapshot, 'input' | 'cart'>;
 type FlatRace = Omit<Snapshot, 'riders'> & { riders: Map<string, FlatRider> };
 
@@ -98,9 +106,7 @@ export async function connect(
   onSnapshot: (snapshot: Snapshot, selfId: string) => void,
   onClosed: () => void,
 ): Promise<Connection> {
-  // In development Vite serves the page, and the race server runs on its own port.
-  const server = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:${SERVER_PORT}` : location.origin;
-  const client = new Client(server);
+  const client = new Client(server());
   const options = { code: roomCode(), key, fresh: way === 'made', ...player };
   // A wrong code must not open an empty room, where somebody would wait forever.
   const room = await client[way === 'typed' ? 'join' : 'joinOrCreate']<FlatRace>(ROOM_NAME, options);

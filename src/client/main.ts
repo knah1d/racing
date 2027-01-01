@@ -18,7 +18,7 @@ import { loadAssets } from './assets.ts';
 import { createCartFactory, trophyOf, type Deeds, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
-import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, roomNumber, type Connection, type Way } from './connection.ts';
+import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, roomNumber, wakeServer, type Connection, type Way } from './connection.ts';
 import { count } from './counts.ts';
 import { createDust } from './dust.ts';
 import { createEntry, type Film } from './entry.ts';
@@ -108,6 +108,7 @@ const closet = createCloset({
 const { signOf, nameOf } = createIdentity(menu.playerName, menu.isNaming);
 const results = createResults({ again, menu: toMenu, choose: closet.choose, send });
 const coach = createCoach();
+wakeServer();
 /** The road to show first, and the share of the first loading that its surroundings take. */
 const first = challenge?.road ?? menu.road();
 const extra = first ? 0.08 : 0;

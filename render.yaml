@@ -1,4 +1,4 @@
-# Free hosting on Render: one service delivers the game page and runs the races.
+# Free hosting on Render: runs the races among friends. It still delivers the game page too, for old links and in case Cloudflare Pages fails.
 services:
   - type: web
     name: gorur-gari-race
@@ -8,3 +8,6 @@ services:
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://gorurgari.games,https://www.gorurgari.games
