@@ -6,7 +6,7 @@ import type { Lines } from './repertoire.ts';
 
 type Seen = 'bump' | 'tired' | 'rare' | 'pass';
 const LINES = JSON.parse(readFileSync(new URL('./mama.json', import.meta.url), 'utf8')) as Lines<Seen | Own>;
-const LOST: Outcome = { won: false, last: false, gap: 400, best: 0, paid: false };
+const LOST: Outcome = { won: false, last: false, gap: 400, best: 0, paid: false, ox: null };
 const WON: Outcome = { ...LOST, won: true, gap: null };
 
 /** Always the same luck, so a test cannot fail now and then. */
@@ -95,4 +95,18 @@ test('new lines come first, and none comes back soon', () => {
 
 test('whatever is stored, he can still talk', () => {
   for (const saved of ['', 'null', '{', '[]', '{"heard":5,"recent":[1,null],"wins":-2,"ended":"x"}']) assert.ok(meet(saved).mama.wager());
+});
+
+test('after a race for an ox he talks about that ox, and greets with the one that is wanted back', () => {
+  const { mama } = meet();
+  mama.greet(1);
+  const ended = (ox: number, won: boolean) => {
+    const [saying] = mama.settle({ ...(won ? WON : LOST), ox }).sayings;
+    return [saying?.moment, saying?.i];
+  };
+  assert.equal(ended(0, true)[0], 'oxWon');
+  assert.deepEqual(ended(0, false), ['oxLost', 0]);
+  assert.deepEqual(ended(1, false), ['oxLost', 1]);
+  const again = mama.greet(2, 0, 1);
+  assert.deepEqual([again?.moment, again?.i], ['wants', 1]);
 });

@@ -77,7 +77,8 @@ function readSnapshot({ round, running, over, clock, road, nextRoad, picker, mud
       wins: r.wins,
       input: { throttle: r.throttle, brake: r.brake, steer: r.steer, urge: r.urge, reset: false },
       cart: {
-        kind: r.kind, mud: r.mud,
+        // Among friends all oxen are equally strong.
+        kind: r.kind, team: 0, mud: r.mud,
         shoveX: r.shoveX, shoveZ: r.shoveZ, jolt: r.jolt, shelter: r.shelter, ate: r.ate, chew: r.chew, called: r.called,
         x: r.x, z: r.z, heading: r.heading, speed: r.speed, turn: r.turn,
         cartHeading: r.cartHeading, cartSpin: r.cartSpin, tilt: r.tilt,

@@ -40,7 +40,7 @@ test('a race fits in a link, and comes out as it went in', (t) => {
   assert.ok(letters.length < 420, `${letters.length} letters`);
   assert.match(letters, /^[A-Za-z0-9.-]+[a-z]$/);
   const { marks: _, ...facts } = read;
-  assert.deepEqual(facts, { road: 0, level: 3, form: 4321, mud: 234567, kind: 1, name: 'রহিম মিয়া', time: race.heat.finished.get('you') });
+  assert.deepEqual(facts, { road: 0, level: 3, form: 4321, mud: 234567, kind: 1, team: 0, name: 'রহিম মিয়া', time: race.heat.finished.get('you') });
   for (const [road, { race, recording }] of [[1, river], [2, fair]] as const) {
     const there = decodeGhost(encodeGhost(recording))!;
     assert.deepEqual([there.road, there.time], [road, race.heat.finished.get('you')]);
@@ -50,7 +50,7 @@ test('a race fits in a link, and comes out as it went in', (t) => {
 test('a link sent when there was only the village road still brings the same race', () => {
   const ghost = decodeGhost('AQIFAwkAAAAAE5gAcRLgpqjgpr7gprngpr.gpqbgpr4dYzBkUXBuf4uJpI65kMKQwo7Ci72HsoOnfJ54mnWTcY5vjm6Ob45xj3WOeo1-jYOMiI-Loo22jr-Oupqzl6mNoIOZe5F1knGRb4xqj2iRZZFlk2aTbZxxmXisg7-NwJvBl8OWs5Wii5WBjHiId4l5i3WLcY1vjm6QbpRulnSmert.wYXAiLeKqoyijpiOkI2MioyGjICOe490knGQcI9vjW-Tcad2u3rBfMCAtoSsh6CJlYyPj4yPjI2Mio2FjICOe491kHGRb5tusm7Db8RywXW2eqp.n4SViY6NjY-NkIqQ-9Yg')!;
   const { marks: _, ...facts } = ghost;
-  assert.deepEqual(facts, { road: 0, level: 5, form: 777, mud: 0, kind: 2, name: 'নাহিদা', time: 5016 });
+  assert.deepEqual(facts, { road: 0, level: 5, form: 777, mud: 0, kind: 2, team: 0, name: 'নাহিদা', time: 5016 });
   const { x, z } = haunt(ghost, track, 2000);
   assert.ok(Math.hypot(x - 90.797, z - 80.625) < 0.01, `${x}, ${z}`);
 });

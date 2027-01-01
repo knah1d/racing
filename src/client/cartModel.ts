@@ -68,11 +68,15 @@ const BOARD: Vec = [0, 1.3, -5.12];
 /** From the pole to the middle of each ox, in metres; and how far that is behind the yoke. */
 const BESIDE = 0.62;
 const BEHIND = -0.42;
-/** The coats of the two oxen in front of each cart, and how light they are: no two teams look the same. */
-const TEAMS = [
-  [['ox-brown', 0xd8b9a4], ['ox-brown', 0x9a8478]], [['ox-white', 0xffffff], ['ox-white', 0xc9c4bd]],
-  [['ox-brown', 0x7d6a62], ['ox-white', 0xe6dccb]], [['ox-white', 0xffffff], ['ox-brown', 0xffffff]],
-] as const;
+/** The coat of every ox, and how light it is. */
+const COATS = {
+  dhola: ['ox-white', 0xffffff], lalu: ['ox-brown', 0xffffff],
+  tufan: ['ox-brown', 0x443735], jhor: ['ox-brown', 0x7a4c33], bura: ['ox-white', 0xb7ae9f], dhusor: ['ox-white', 0x989186],
+  white: ['ox-white', 0xffffff], cream: ['ox-white', 0xc9c4bd], dark: ['ox-brown', 0x7d6a62], pale: ['ox-white', 0xe6dccb],
+} as const;
+export type Coat = keyof typeof COATS;
+/** The two oxen in front of each cart, by its place on the grid: no two teams look the same. */
+const YOKED: readonly (readonly [Coat, Coat])[] = [['tufan', 'jhor'], ['white', 'cream'], ['dark', 'pale'], ['dhola', 'lalu']];
 
 const LEVEL: Underfoot = { wheels: [0, 0], oxen: [0, 0], fence: 1 };
 
@@ -118,7 +122,7 @@ const freeBones = (root: THREE.Object3D) =>
 /** Prepares the shared parts once. The returned function builds one cart per driver. */
 export function createCartFactory(assets: Assets) {
   const { models, images } = assets;
-  const coats = TEAMS.map((team) => team.map(([map, color]) => new THREE.MeshStandardMaterial({ map: images[map], color, roughness: 0.78 })));
+  const coats = Object.fromEntries(Object.entries(COATS).map(([name, [map, color]]) => [name, new THREE.MeshStandardMaterial({ map: images[map], color, roughness: 0.78 })])) as Record<Coat, THREE.MeshStandardMaterial>;
   models.ox.scene.rotation.y = -Math.PI / 2;
   shadows(models.ox.scene);
   models.ox.scene.updateMatrixWorld(true);
@@ -133,7 +137,7 @@ export function createCartFactory(assets: Assets) {
   const createCalf = () => {
     const body = clone(models.ox.scene);
     body.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.material = [coats[3][1], horns[0]];
+      if (o instanceof THREE.Mesh) o.material = [coats.lalu, horns[0]];
     });
     const calf = new THREE.Group();
     calf.add(body);
@@ -237,7 +241,8 @@ export function createCartFactory(assets: Assets) {
     const color = new THREE.Color(paint);
 
     const team = new THREE.Group();
-    const oxen = coats[slot % coats.length].map((coat, i) => {
+    const oxen = YOKED[slot % YOKED.length].map((name, i) => {
+      const coat = coats[name];
       const body = clone(models.ox.scene);
       body.traverse((o) => {
         if (o instanceof THREE.Mesh) o.material = [coat, horns[0]];
@@ -336,6 +341,12 @@ export function createCartFactory(assets: Assets) {
       light(night: boolean) {
         lamp.visible = night && !ghostly;
         board.light(night);
+      },
+      /** Puts other oxen in front of the cart. Cheap to call when they are there already. */
+      yoke(pair: readonly [Coat, Coat]) {
+        oxen.forEach((one, i) => {
+          if (one.coat !== coats[pair[i]]) [one.coat, dressed] = [coats[pair[i]], ''];
+        });
       },
       /** Writes the driver's name on the back of the cart. */
       sign: board.write,

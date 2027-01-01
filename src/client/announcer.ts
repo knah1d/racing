@@ -267,10 +267,10 @@ export function createAnnouncer(sound: ReturnType<typeof createSound>, voices: R
       // The next biri was behind his ear.
       if (whole && Math.random() < 0.5) plan('mama', () => mama.say('ear', true), 12, 14);
     },
-    /** Somebody opened the game. `greeted` when he has spoken to them already: then he only remembers the day. `owed` is which of the rivals they still have to beat, -1 for none. */
-    greet(greeted: boolean, owed: number) {
+    /** Somebody opened the game. `greeted` when he has spoken to them already: then he only remembers the day. `owed` is which of the rivals they still have to beat and `wanted` which ox one of them wants back, -1 for none. */
+    greet(greeted: boolean, owed: number, wanted: number) {
       if (greeted) mama.greet(today());
-      else plan('mama', () => mama.greet(today(), owed), 1.2, 8);
+      else plan('mama', () => mama.greet(today(), owed, wanted), 1.2, 8);
     },
     /** The player has written or chosen another name. The first time she has something to say about it; after that she only tries how it sounds. */
     named() {

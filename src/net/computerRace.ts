@@ -7,27 +7,43 @@ import { CHARACTERS, headStart, Rival, TOP_LEVEL } from '../sim/rivals.ts';
 import { ROADS } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 
+/** A race against one of the rivals alone, for one of his oxen. */
+export interface Duel {
+  rival: string;
+  /** How many metres he starts ahead. */
+  ahead: number;
+  /** How well he drives, as a level. */
+  strength: number;
+  /** Which of the TEAMS he has left. */
+  team: number;
+}
+
 export class ComputerRace extends Prediction {
   private readonly called: ReadonlyMap<string, string>;
   private readonly rivals = new Map<string, Rival>();
   readonly setting: Setting;
+  readonly duel: Duel | null;
   private readonly recorder: Recorder;
 
-  /** `kind` is the player's cart. `ghost` drives along, but touches nobody. */
-  constructor(setting: Setting, kind = 0, ghost: Ghost | null = null) {
+  /** `kind` is the player's cart and `team` are the oxen in front of it. `ghost` drives along, but touches nobody. */
+  constructor(setting: Setting, kind = 0, ghost: Ghost | null = null, team = 0, duel: Duel | null = null) {
     const { track } = ROADS[setting.road];
     super(withMud(track, setting.mud), 'you');
     this.setting = setting;
     this.ghost = ghost;
+    this.duel = duel;
     this.recorder = new Recorder(this.track);
     const random = luck(setting.form);
-    const ahead = headStart(setting.road, setting.level);
+    const ahead = duel?.ahead ?? headStart(setting.road, setting.level);
     CHARACTERS.forEach((character, slot) => {
-      this.add(character.id, slot, createCart(track, slot, character.kind, ahead), { ...NO_INPUT });
-      this.rivals.set(character.id, new Rival(character, setting.level, setting.road, random));
+      if (duel && duel.rival !== character.id) return;
+      // Alone with the player he waits beside them.
+      const place = duel ? CHARACTERS.length - 1 : slot;
+      this.add(character.id, slot, createCart(track, place, character.kind, ahead, duel?.team), { ...NO_INPUT });
+      this.rivals.set(character.id, new Rival(character, duel?.strength ?? setting.level, setting.road, random));
     });
     // From the back row the player sees everyone they have to pass.
-    this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length, kind), { ...NO_INPUT });
+    this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length, kind, 0, team), { ...NO_INPUT });
     this.called = new Map([...CHARACTERS.map(({ id, name }) => [id, name] as const), [this.selfId, 'তুমি']]);
     this.heat = new Heat(this.track, this.riders, LAPS[0]);
   }
@@ -44,7 +60,7 @@ export class ComputerRace extends Prediction {
   recording(name = ''): Ghost | null {
     const { cart } = this.self!;
     const time = this.heat.finished.get(this.selfId);
-    return time === undefined ? null : this.recorder.ghost(this.setting, cart.kind, time, name);
+    return time === undefined ? null : this.recorder.ghost(this.setting, cart, time, name);
   }
 
   override tick(input: CartInput): void {

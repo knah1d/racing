@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GARLAND, prizeNow, prizes } from '../net/attire.ts';
+import { GARLAND, prizeNow, prizes, teamOf, withTeam } from '../net/attire.ts';
 import { ComputerRace, nextLevel } from '../net/computerRace.ts';
 import { Prediction } from '../net/prediction.ts';
 import { CLOSING } from '../net/protocol.ts';
@@ -12,7 +12,7 @@ import { pickWeather, staysDry } from '../sim/mud.ts';
 import { CHARACTERS, headStart, TOP_LEVEL } from '../sim/rivals.ts';
 import { groundAt } from '../sim/river.ts';
 import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
-import { createAnnouncer } from './announcer.ts';
+import { createAnnouncer, today } from './announcer.ts';
 import { loadAssets } from './assets.ts';
 import { createCartFactory, trophyOf, type Deeds, type Shown, type Trophy } from './cartModel.ts';
 import { createCloset, purse } from './closet.ts';
@@ -33,6 +33,7 @@ import { PAINTS } from './paint.ts';
 import { createQuality } from './quality.ts';
 import { createResults, NEAR, type Words } from './results.ts';
 import { createRevenge } from './revenge.ts';
+import { createHerd, YOKES, type Stake } from './herd.ts';
 import { createRiver } from './river.ts';
 import { PRICE, wages } from './purse.ts';
 import { paintSigns } from './signs.ts';
@@ -94,9 +95,10 @@ const menu = createMenu(hud.toast, {
   name: (name) => connection?.setName(name),
   named: () => mama.named(),
   kind: chooseCart,
+  oxen: swapOxen,
 });
 const closet = createCloset({
-  worn: (look) => connection?.setLook(look),
+  worn: () => connection?.setLook(ownLook()),
   bought: () => {
     sound.applaud();
     voices.boast();
@@ -181,9 +183,21 @@ const levelText = (road: number, n: number) => (headStart(road, n) ? t('লে�
 let weather = localStorage.getItem('taught') ? pickWeather(Math.random) : 0;
 /** The lost races that the player may have again. */
 const revenge = createRevenge(localStorage.getItem('revenge'), (text) => localStorage.setItem('revenge', text));
+/** What has been won from the rivals. */
+const herd = createHerd(localStorage.getItem('herd'), (text) => localStorage.setItem('herd', text), today);
+/** The race for an ox that comes next on a road, and what it is about. */
+const stakeOn = (road: number) => herd.stake(road, levels[road]);
+const about = ({ owner, ox, ahead }: Pick<Stake, 'owner' | 'ox'> & { ahead?: number }) => ({ name: rivalName(owner.rival), ox: t(owner.oxen[ox].name), m: ahead ?? 0 });
+/** What the race against the computer that is on is about, if it is for an ox. */
+let staked: Stake | null = null;
 const rivalName = (id: string) => t(CHARACTERS.find((character) => character.id === id)!.name);
-const dareOn = (road: number) => revenge.debt(road) && t('{name}কে হারিয়ে শোধ নাও!', { name: rivalName(revenge.debt(road)!.to) });
-const mudOn = (road: number) => revenge.debt(road)?.mud ?? (staysDry(ROADS[road].track) ? 0 : weather);
+const dareOn = (road: number) => {
+  const stake = stakeOn(road);
+  if (stake) return t(stake.defended ? '{name} {ox}কে ফেরত চায়!' : '{ox}কে জিতে নাও!', about(stake));
+  return revenge.debt(road) && t('{name}কে হারিয়ে শোধ নাও!', { name: rivalName(revenge.debt(road)!.to) });
+};
+/** He only comes when it is dry. */
+const mudOn = (road: number) => stakeOn(road) ? 0 : revenge.debt(road)?.mud ?? (staysDry(ROADS[road].track) ? 0 : weather);
 let race: Prediction = Prediction.waiting(menu.road(), menu.playerKind(), mudOn(menu.road()));
 /** The road now on show. */
 let laid: Track | null = null;
@@ -330,14 +344,41 @@ function chooseRoad(road: number) {
   else if (menu.isHome()) show(Prediction.waiting(road, menu.playerKind(), mudOn(road)));
 }
 
+/** What there is to win next on a road, and how soon. */
+function goalOn(road: number): string {
+  const next = herd.next(road);
+  if (!next) return '';
+  const facts = { n: next.level, whose: t(next.owner.whose), ox: t(next.ox.name) };
+  return t(levels[road] >= next.level - 1 ? 'আর এক জয়, তারপর {whose} {ox}!' : '{n}-এ {whose} {ox}!', facts);
+}
+
 function showLevel() {
   const road = menu.road();
-  const [n, debt] = [levels[road], revenge.debt(road)];
+  const [n, debt, stake, next] = [levels[road], revenge.debt(road), stakeOn(road), herd.next(road)];
+  if (stake) return menu.setLevel(`${dareOn(road)} ${t(!stake.ahead ? 'শুধু {name} আর তুমি' : stake.defended ? 'সে {m} মিটার আগে' : '{name} {m} মিটার আগে', about(stake))}`, stake.owner.oxen[stake.ox].coat);
   // Above the top the number is something to be proud of.
-  const facts = debt ? [n > TOP_LEVEL && t('লেভেল {n}', { n }), t('শোধ বাকি: {name}', { name: rivalName(debt.to) })] : [levelText(road, n)];
-  menu.setLevel([...facts, mudOn(road) > 0 && t('কাদার দৌড়')].filter(Boolean).join(' · '));
+  const facts = debt ? [n > TOP_LEVEL && t('লেভেল {n}', { n }), t('শোধ বাকি: {name}', { name: rivalName(debt.to) })] : next ? [t('লেভেল {n}', { n }), goalOn(road)] : [levelText(road, n)];
+  menu.setLevel([...facts, mudOn(road) > 0 && t('কাদার দৌড়')].filter(Boolean).join(' · '), next?.ox.coat);
 }
 showLevel();
+
+/** What the player wears, and the oxen they show. */
+function ownLook() {
+  return withTeam(purse.look(), herd.team());
+}
+
+/** Which of the TEAMS somebody's cart has in front of it. Among friends it is only for show. */
+function teamOn({ riders, selfId, latest, ghost }: Prediction, id: string): number {
+  if (latest && id !== selfId) return teamOf(latest.riders.get(id)?.look ?? 0);
+  if (race instanceof ComputerRace) return riders.get(id)?.cart.team ?? 0;
+  return ghost && ghost === challenge ? ghost.team : herd.team();
+}
+
+function swapOxen() {
+  herd.swap();
+  if (race instanceof ComputerRace && race.self) race.self.cart.team = herd.team();
+  connection?.setLook(ownLook());
+}
 
 /** For the next race. In a room the server passes it on to everybody. */
 function chooseCart(kind: number) {
@@ -379,14 +420,15 @@ function raceComputer() {
   const comes = !(race instanceof ComputerRace);
   leaveRoom();
   const road = menu.road();
-  const setting: Setting = { road, level: levels[road], form: revenge.debt(road)?.form ?? Math.floor(Math.random() * 65536), mud: mudOn(road) };
-  show(new ComputerRace(setting, menu.playerKind(), setting.mud ? null : ownBest(road)), comes);
+  const stake = (staked = stakeOn(road));
+  const setting: Setting = { road, level: levels[road], form: (stake ?? revenge.debt(road))?.form ?? Math.floor(Math.random() * 65536), mud: mudOn(road) };
+  show(new ComputerRace(setting, menu.playerKind(), setting.mud || stake ? null : ownBest(road), herd.team(), stake), comes);
   menu.setStatus(dareOn(road) || levelText(road, setting.level), false);
 }
 
 /** The same road, mud and rivals as the friend had, with the friend's ghost among them. */
 function raceChallenge() {
-  if (challenge) show(new ComputerRace(challenge, menu.playerKind(), challenge), !(race instanceof ComputerRace));
+  if (challenge) show(new ComputerRace(challenge, menu.playerKind(), challenge, challenge.team), !(race instanceof ComputerRace));
 }
 
 /** Sends the lap just driven to a friend. */
@@ -447,7 +489,7 @@ async function stay(mine: number, way: Way) {
   let view: Prediction | null = null;
   const joined = await connect(
     way,
-    { name: menu.playerName(), ...menu.choices(), kind: menu.playerKind(), look: purse.look() },
+    { name: menu.playerName(), ...menu.choices(), kind: menu.playerKind(), look: ownLook() },
     (snapshot, selfId) => {
       if (mine !== visit) return;
       const { round, over } = race.latest ?? {};
@@ -471,7 +513,7 @@ async function stay(mine: number, way: Way) {
   // Either may have changed while the server was waking up.
   joined.setName(menu.playerName());
   joined.setKind(menu.playerKind());
-  joined.setLook(purse.look());
+  joined.setLook(ownLook());
   told = toldHere = '';
   menu.setStatus(t('বন্ধুদের ডাকো!'), true);
   await end;
@@ -593,24 +635,38 @@ function followRace(current: Prediction, view: CartState, text: string) {
     const order = heat.order();
     const at = order.indexOf(selfId);
     const won = hasWon(current);
-    const paid = isOwn(current) ? revenge.settle(current.setting, order, selfId) : null;
-    const debt = isOwn(current) ? revenge.debt(current.setting.road) : null;
+    const stake = isOwn(current) ? staked : null;
+    const paid = isOwn(current) && !stake ? revenge.settle(current.setting, order, selfId) : null;
+    const debt = isOwn(current) && !stake ? revenge.debt(current.setting.road) : null;
     if (paid && won) [words.verdict, words.rival] = [t('শোধ নিয়েছো!'), paid];
     else if (paid && debt) words.margin = t('{name}কে হারিয়েছো, শোধ শেষ! এবার {other}!', { name: rivalName(paid), other: rivalName(debt.to) });
     const cost = won ? null : toll.worst(current);
     if (cost) words.reason = t(cost.text, cost.about);
     // A friend's race stays the same anyway.
-    if (debt || (!won && current.ghost && current.ghost === challenge)) words.again = t('শোধ নাও!');
-    const rival = paid ?? debt?.to;
+    if (debt || (stake && !won) || (!won && current.ghost && current.ghost === challenge)) words.again = t('শোধ নাও!');
+    /** The race was for an ox: he has lost his, or the player theirs, or nothing changes hands. */
+    let [line, slower]: [Parameters<typeof taunt.begin>[6], boolean] = [undefined, false];
+    if (stake) {
+      slower = herd.settle(stake, won, levels[stake.owner.road]);
+      current.self!.cart.team = herd.team();
+      line = stake.defended ? (won ? 'pays' : 'takes') : won ? 'gives' : 'keeps';
+      if (stake.defended || won) words.verdict = t(won ? (stake.defended ? '{ox} তোমারই রইলো!' : '{ox} এখন তোমার!') : '{name} {ox}কে নিয়ে গেছে!', about(stake));
+      if (stake.defended && won) words.margin = t('{name} খোরাকি দিয়ে গেল: ষোলো আনা!', about(stake));
+      // The lap of a race between two is not sent: a friend would have to race against all of them.
+      delete words.send;
+      count(won ? 'ox_won' : 'ox_lost', { road: ROADS[current.track.road].name, level: levels[current.track.road] });
+    }
+    const rival = paid ?? debt?.to ?? stake?.rival;
     const ring = () => void (purse.full() || sound.coins(pay));
     // Whoever wants to be left in peace is not laughed at either.
-    const delay = rival && mama.isOn() ? taunt.begin(rival, rivalName(rival), riders.get(rival)!.slot, paid ? 'passed' : 'won', mama.busy(), ring) : 0;
-    const pay = wages(finish === null ? null : at, beaten) + mama.end({
+    const delay = rival && mama.isOn() ? taunt.begin(rival, rivalName(rival), riders.get(rival)!.slot, paid || (stake && won) ? 'passed' : 'won', mama.busy(), ring, line) : 0;
+    const pay = wages(finish === null ? null : at, beaten) + (stake?.defended && won ? PRICE : 0) + mama.end({
       won,
       last: finish === null || at === order.length - 1,
       gap: at && !won ? heat.gap(order[at - 1], selfId) : null,
       best: lap && current.ghost && current.ghost !== challenge ? (beaten ? 1 : -1) : 0,
       paid: !!paid,
+      ox: stake?.ox ?? null,
     }, delay);
     lostAt = won ? -Infinity : performance.now();
     triumph ||= won;
@@ -619,7 +675,11 @@ function followRace(current: Prediction, view: CartState, text: string) {
     if (lap) keepBest(lap);
     if (finish !== null) count(`race_${Math.min(++raced, 10)}`, { road: ROADS[current.track.road].name, place: at + 1 });
     outlook = '';
-    if (isOwn(current)) {
+    if (stake) {
+      const again = `${dareOn(stake.owner.road)} ${t(slower ? 'এবার {name} একটু ধীর' : 'একই দৌড়, একই {name}', about(stake))}`;
+      outlook = won ? [t('লেভেল {n}', { n: levels[stake.owner.road] }), goalOn(stake.owner.road)].filter(Boolean).join(' · ') : again;
+      showLevel();
+    } else if (isOwn(current)) {
       const road = current.track.road;
       const level = levels[road];
       const lead = at ? -(heat.gap(order[0], selfId) ?? 0) : (heat.gap(selfId, order[1]) ?? 0);
@@ -630,6 +690,9 @@ function followRace(current: Prediction, view: CartState, text: string) {
       weather = pickWeather(Math.random);
       outlook = (change ? `${t('লেভেল {n}', { n: next })}: ${t(change)}` : levelText(road, next)) + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');
       levels[road] = next;
+      herd.pass(road);
+      // What comes next is the best reason for one more.
+      if (!debt && (stakeOn(road) || goalOn(road))) outlook = [t('লেভেল {n}', { n: next }), dareOn(road) || goalOn(road)].join(' · ') + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');
       showLevel();
       localStorage.setItem(shelf('level', road), String(next));
     }
@@ -639,7 +702,7 @@ function followRace(current: Prediction, view: CartState, text: string) {
 }
 
 menu.ready(invited() ? 'friends' : challenge ? 'challenge' : 'home');
-mama.greet(menu.isHome() && install.open(), CHARACTERS.findIndex(({ id }) => id === revenge.debt(menu.road())?.to));
+mama.greet(menu.isHome() && install.open(), CHARACTERS.findIndex(({ id }) => id === revenge.debt(menu.road())?.to), stakeOn(menu.road())?.defended ? stakeOn(menu.road())!.ox : -1);
 if (invited()) void join();
 else if (challenge) {
   show(Prediction.waiting(challenge.road, menu.playerKind(), challenge.mud, challenge));
@@ -758,11 +821,16 @@ function drawCarts(current: Prediction, t: number, dt: number, paused: boolean) 
       world.scene.add(model.object);
     }
     const prize = prizeOf(current, id);
+    const team = teamOn(current, id);
+    const left = herd.left(id);
+    // An ox that has just been won or lost goes over when the picture goes to his face, and not while it is being driven.
+    const pair = left ?? (id === current.selfId || current.latest ? YOKES[team].coats : null);
+    if (pair && !taunt.waits()) model.yoke(pair);
     const finish = prize === GARLAND ? arrival(current, id) : null;
     model.light(night);
     model.sign(signOf(current, id));
     model.dress(lookOf(current, id), prize, finish && winnings(current));
-    const view: Shown = current.view(rider, t);
+    const view: Shown = { ...current.view(rider, t), team };
     const { along, side } = place(track, view);
     view.on = groundAt(track, along, side);
     // The oxen stand while a race is paused, instead of running on the spot.
@@ -906,7 +974,7 @@ renderer.setAnimationLoop((now: number) => {
     if (!paused) mama.follow(race, view.on, backwards, lands[race.track.road]?.places.crowds ?? [], dt);
     mama.update(dt, posing, paused && race.heat.started && self.cart.lap <= race.heat.laps);
     if (race.running && !paused) followRace(race, view, text);
-    menu.showRace(race, text, arriving, (id) => nameOf(race, id));
+    menu.showRace(race, text, arriving, (id) => nameOf(race, id), (id) => teamOn(race, id), herd.won() > 0);
     reportHere(race);
     reportReady(race);
     if (self.cart.speed > 1) quality.frame(dt);

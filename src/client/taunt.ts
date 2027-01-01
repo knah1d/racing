@@ -37,12 +37,14 @@ export function createTaunt(voices: ReturnType<typeof createVoices>) {
   return {
     isOn,
     end,
+    /** The picture is about to go to him. */
+    waits: () => time < 0,
     /** Whose face it is. */
     who: () => (isOn() ? who : ''),
-    /** `called` is his name, `slot` that of his cart, and in `wait` seconds the picture goes to him. `then` is called when it goes back, unless something else has ended it. Returns how long all of it takes, in seconds. */
-    begin(id: string, called: string, slot: number, how: keyof typeof BEFORE, wait: number, then: () => void): number {
+    /** `called` is his name, `slot` that of his cart, and in `wait` seconds the picture goes to him; `line` is what he talks about. `then` is called when it goes back, unless something else has ended it. Returns how long all of it takes, in seconds. */
+    begin(id: string, called: string, slot: number, how: keyof typeof BEFORE, wait: number, then: () => void, line: Parameters<typeof voices.retort>[1] = how): number {
       [time, who, name, event, after] = [-wait, id, called, how, then];
-      words = voices.retort(slot, how);
+      words = voices.retort(slot, line);
       speaks = words[2] || reading(words[0]);
       lasts = BEFORE[how] + speaks + AFTER;
       // All the others are silent until the camera is back.

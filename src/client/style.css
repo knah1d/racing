@@ -229,6 +229,9 @@ html:not(.touch) .arrow, .reins .arrow { display: none; }
 #modes button { display: grid; justify-items: center; align-content: center; gap: 2px; min-width: 0; padding: 0; transition: translate 60ms; }
 #modes button:active { translate: 0 5px; }
 #modes #computer { border-image-source: var(--plate-blue); background: var(--blue); }
+/* The head on the sign is that of the ox to be won. */
+#computer[data-ox="tufan"] { --face: #4a3a3c; --ears: #3a2c2e; }
+#computer[data-ox="jhor"] { --face: #8a5a3c; --ears: #6f452c; }
 #modes #friends { border-image-source: var(--plate-green); background: var(--green); }
 #modes svg { display: block; width: 92px; height: 84px; }
 #trouble { grid-column: 1 / -1; text-align: center; font: 700 21px/1.3 var(--lettering); color: var(--yellow); text-shadow: var(--edge); }
@@ -303,6 +306,11 @@ html:not(.friends, .signing) #lobby { display: none; }
 .chooser button:last-child { rotate: 180deg; }
 /* Whose turn it is not only sees where the race goes. */
 .chooser button:disabled { visibility: hidden; }
+/* Which oxen pull it, once there is a choice. */
+#oxen { display: block; width: 100%; height: auto; min-height: 44px; font: inherit; font-size: 15px; font-weight: 700; line-height: 1.25; color: var(--yellow); text-shadow: var(--edge); rotate: none; }
+#oxen[hidden], #oxen::before, #oxen::after { display: none; }
+#oxen:disabled { visibility: visible; }
+
 /* Over your own cart: what it wears, and where the race goes */
 #menu #above { position: absolute; top: var(--edge-top); left: var(--edge-left); display: flex; width: calc(48vw - var(--edge-left) - 10px); }
 .road { flex: 1; gap: 0; margin-top: -2px; }

@@ -1,6 +1,6 @@
 // One lap that can be raced again later: your own best one, or a friend's, sent as a link.
 // Everything needed for the same race is inside, so no server has to remember anything.
-import { createCart, KINDS, TICK_RATE, TUNING, type CartState } from './cart.ts';
+import { createCart, KINDS, TEAMS, TICK_RATE, TUNING, type CartState } from './cart.ts';
 import { progress } from './heat.ts';
 import { WAVE } from './rivals.ts';
 import { locate, ROADS, wrapAngle, type Track } from './track.ts';
@@ -41,6 +41,8 @@ interface Mark {
 export interface Ghost extends Setting {
   name: string;
   kind: number;
+  /** The oxen it was driven with. Whoever races against it gets the same. */
+  team: number;
   /** When it finished, in ticks after the start signal. */
   time: number;
   marks: readonly Mark[];
@@ -71,9 +73,9 @@ export class Recorder {
   }
 
   /** The finished lap, or null when it is too slow to keep. */
-  ghost(setting: Setting, kind: number, time: number, name = ''): Ghost | null {
+  ghost(setting: Setting, { kind, team }: CartState, time: number, name = ''): Ghost | null {
     if (time < SHORTEST[setting.road] || time > LONGEST) return null;
-    return { ...setting, kind, time, name, marks: this.marks.slice(0, Math.ceil(time / EVERY) + 1) };
+    return { ...setting, kind, team, time, name, marks: this.marks.slice(0, Math.ceil(time / EVERY) + 1) };
   }
 }
 
@@ -132,12 +134,13 @@ const checksum = (bytes: Uint8Array) => bytes.reduce((sum, byte) => (sum * 31 + 
 const HEAD = 14;
 
 /** Packs a ghost into letters that every chat app leaves alone in a link. */
-export function encodeGhost({ road, level, form, mud, kind, time, name, marks }: Ghost): string {
+export function encodeGhost({ road, level, form, mud, kind, team, time, name, marks }: Ghost): string {
   const letters = new TextEncoder().encode(name);
   const bytes = new Uint8Array(HEAD + letters.length + marks.length * 2 + 2);
   const view = new DataView(bytes.buffer);
   view.setUint8(0, VERSIONS[road]);
-  view.setUint8(1, kind);
+  // Links from before there were oxen to win have a 0 in the upper half.
+  view.setUint8(1, kind | (team << 4));
   // There is no last level, but those that do not fit in here are the same as some that do.
   view.setUint8(2, level > 255 ? level - Math.ceil((level - 255) / WAVE) * WAVE : level);
   view.setUint16(3, form);
@@ -176,11 +179,11 @@ export function decodeGhost(letters: string): Ghost | null {
   if (road < 0) return null;
   const { track } = ROADS[road];
   const view = new DataView(bytes.buffer);
-  const [kind, level, form, mud, time, count] = [bytes[1], bytes[2], view.getUint16(3), view.getUint32(5), view.getUint16(9), view.getUint16(11)];
+  const [kind, team, level, form, mud, time, count] = [bytes[1] & 15, bytes[1] >> 4, bytes[2], view.getUint16(3), view.getUint32(5), view.getUint16(9), view.getUint16(11)];
   const from = HEAD + bytes[13];
   const end = from + count * 2;
   if (bytes.length !== end + 2 || view.getUint16(end) !== checksum(bytes.subarray(0, end))) return null;
-  if (!KINDS[kind] || level < 1 || mud > 1e7) return null;
+  if (!KINDS[kind] || !TEAMS[team] || level < 1 || mud > 1e7) return null;
   if (time < SHORTEST[road] || time > LONGEST || count !== Math.ceil(time / EVERY) + 1) return null;
   let metres = progress(track, createCart(track, SLOT));
   const marks = Array.from({ length: count }, (_, i): Mark => {
@@ -189,5 +192,5 @@ export function decodeGhost(letters: string): Ghost | null {
   });
   // It has to have driven the lap it claims.
   if (Math.abs(marks[count - 1].metres - track.length) > 12) return null;
-  return { road, level, form, mud, kind, time, name, marks };
+  return { road, level, form, mud, kind, team, time, name, marks };
 }

@@ -65,7 +65,20 @@ export const KINDS: readonly { name: string; trait: string; tuning: Readonly<typ
   { name: 'মালের গাড়ি', trait: 'কাদা-বালিতে আটকায় না', tuning: { ...TUNING, trotSpeed: 7.6, gallopSpeed: 11.2, pull: 3.5, tiltStart: 8.6, tiltFull: 14, mudDrag: 0.14, weight: 1.7 } },
   { name: 'ছইওয়ালা গাড়ি', trait: 'গরুর দম বেশি', tuning: { ...TUNING, gallopSpeed: 11.1, gallopTime: 10, recoverTime: 15.5, weight: 1.2 } },
 ];
-export const tuningOf = (cart: CartState) => KINDS[cart.kind].tuning;
+/** The oxen in front of a cart, and by what they change it: the player's own; one that was won from কালু beside one of those; and both of his. Every strength has its price, or there would be nothing to choose. */
+export const TEAMS: readonly Partial<Record<keyof typeof TUNING, number>>[] = [
+  {},
+  { gallopSpeed: 1.0125, mudDrag: 1.4 },
+  { gallopSpeed: 1.025, mudDrag: 1.8 },
+];
+/** More than this, and a cart would stand still in deep mud. */
+const MOST_DRAG = 0.7;
+const TUNINGS = KINDS.map(({ tuning }) => TEAMS.map((by) => {
+  const changed = { ...tuning };
+  for (const knob of Object.keys(by) as (keyof typeof TUNING)[]) changed[knob] *= by[knob]!;
+  return { ...changed, mudDrag: Math.min(MOST_DRAG, changed.mudDrag) };
+}));
+export const tuningOf = (cart: CartState) => TUNINGS[cart.kind][cart.team];
 const MAX_FOLD = 1.2;
 
 export interface CartInput {
@@ -90,6 +103,8 @@ export const AWAY = 1e6;
 export interface CartState {
   /** Which of the KINDS it is. */
   kind: number;
+  /** Which of the TEAMS pulls it. */
+  team: number;
   /** Position of the yoke, at the oxen's shoulders. */
   x: number;
   z: number;
@@ -131,7 +146,7 @@ export interface CartState {
 }
 
 /** Places a cart on the starting grid; slot 0 is the front row. `ahead` is a head start, in metres. */
-export function createCart(track: Track, slot = 0, kind = 0, ahead = 0): CartState {
+export function createCart(track: Track, slot = 0, kind = 0, ahead = 0, team = 0): CartState {
   // Start just behind the line, so crossing it begins lap 1. Whoever starts beyond it has begun that lap.
   const { samples, spacing } = track;
   const steps = Math.floor(ahead / spacing);
@@ -143,6 +158,7 @@ export function createCart(track: Track, slot = 0, kind = 0, ahead = 0): CartSta
   const heading = Math.atan2(start.tx, start.tz);
   return {
     kind,
+    team,
     x: start.x + start.tx * rest - start.tz * right,
     z: start.z + start.tz * rest + start.tx * right,
     heading,

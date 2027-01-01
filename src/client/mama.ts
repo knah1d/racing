@@ -3,8 +3,8 @@
 import { createRepertoire, type Lines, type Saying } from './repertoire.ts';
 
 export type Dare = 'betLast' | 'betNoWin' | 'betFirst' | 'dareTired';
-type Ending = 'avenged' | 'told' | 'ateMike' | 'streak' | 'win' | 'betrayed' | 'kind' | 'better' | 'hair' | 'lastHome' | 'ghost' | 'record' | 'lose' | 'paid';
-type Greeting = 'hello' | 'back' | 'owed';
+type Ending = 'oxWon' | 'oxLost' | 'avenged' | 'told' | 'ateMike' | 'streak' | 'win' | 'betrayed' | 'kind' | 'better' | 'hair' | 'lastHome' | 'ghost' | 'record' | 'lose' | 'paid';
+type Greeting = 'hello' | 'back' | 'owed' | 'wants';
 /** What this file itself makes him say. */
 export type Own = Dare | Ending | Greeting;
 
@@ -19,6 +19,8 @@ export interface Outcome {
   best: number;
   /** They have beaten the rival who had won the race before. */
   paid: boolean;
+  /** Which of a rival's oxen the race was about, or null. */
+  ox: number | null;
 }
 
 /** What he pays when he loses a bet, in annas. */
@@ -64,13 +66,14 @@ export function createMama<Moment extends string>(lines: Lines<Moment | Own>, sa
   return {
     say,
     bet: () => bet,
-    /** For somebody who opens the game. `today` counts days, and `owed` is which of the rivals they still have to beat, -1 for none. */
-    greet(today: number, owed = -1): Saying<Any> | null {
+    /** For somebody who opens the game. `today` counts days, and `owed` is which of the rivals they still have to beat and `wanted` which ox one of them wants back, -1 for none. */
+    greet(today: number, owed = -1, wanted = -1): Saying<Any> | null {
       const away = day ? today - day : 0;
       const first = !day;
       day = today;
       keep();
       if (first) return say('hello', true);
+      if (away && wanted >= 0) return say('wants', true, wanted);
       if (away && owed >= 0) return say('owed', true, owed);
       if (away > 1) return say('back', true, 0);
       return away && ended ? say('back', true, 1) : null;
@@ -98,24 +101,25 @@ export function createMama<Moment extends string>(lines: Lines<Moment | Own>, sa
       return true;
     },
     /** The end of a race: what he has to say about it, in order, and what he owes. */
-    settle({ won, last, gap, best, paid }: Outcome): { sayings: Saying<Any>[]; pay: number } {
+    settle({ won, last, gap, best, paid, ox }: Outcome): { sayings: Saying<Any>[]; pay: number } {
       const how = won ? HOW.won : last ? HOW.last : HOW.middle;
       const improved = ended !== null && how < ended;
       [wins, losses, ended] = [won ? wins + 1 : 0, won ? 0 : paid ? 1 : losses + 1, how];
       const beaten = { betLast: !last, betNoWin: won, betFirst: false, dareTired: true };
       const owes = !!bet && beaten[bet];
       const ending: Ending = won
-        ? bet === 'betFirst' ? 'told' : onTheMike ? 'ateMike' : paid ? 'avenged' : wins > 1 ? 'streak' : 'win'
+        ? ox !== null ? 'oxWon' : bet === 'betFirst' ? 'told' : onTheMike ? 'ateMike' : paid ? 'avenged' : wins > 1 ? 'streak' : 'win'
         : bet === 'betFirst' ? 'betrayed'
         : paid ? 'avenged'
         : losses >= ENOUGH ? (improved ? 'better' : 'kind')
+        : ox !== null ? 'oxLost'
         : gap !== null && gap < HAIR ? 'hair'
         : best > 0 ? 'record'
         : last ? 'lastHome'
         : best < 0 && random() < 0.4 ? 'ghost'
         : 'lose';
       bet = null;
-      return { sayings: [say(ending, true), owes ? say('paid', true) : null].filter((saying) => saying !== null), pay: owes ? STAKE : 0 };
+      return { sayings: [say(ending, true, ending === 'oxLost' ? ox! : undefined), owes ? say('paid', true) : null].filter((saying) => saying !== null), pay: owes ? STAKE : 0 };
     },
   };
 }

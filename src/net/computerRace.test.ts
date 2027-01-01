@@ -258,13 +258,19 @@ test('above the top the rivals start ahead, all of them by what the level says, 
   for (const [road, { track: way }] of ROADS.entries()) {
     const start = (level: number) => new Map([...new ComputerRace({ road, level, form: 3, mud: 0 }).riders].map(([id, { cart }]) => [id, progress(way, cart)]));
     const usual = start(TOP_LEVEL);
-    for (const level of [11, 12, 13, 14, 300]) {
+    for (const level of [11, 12, 13, 14, 17, 19, 300]) {
       const ahead = headStart(road, level);
       assert.ok(ahead > 0);
-      assert.equal(headStart(road, level + WAVE), ahead, 'the same ones come again, so that no level is impossible');
+      if (level > 16) assert.equal(headStart(road, level + WAVE), ahead, 'the same ones come again, so that no level is impossible');
       for (const [id, metres] of start(level)) assert.ok(Math.abs(metres - usual.get(id)! - (id === 'you' ? 0 : ahead)) < 0.1, `road ${road}, level ${level}, ${id}`);
     }
   }
+});
+
+test('in the village the head starts grow for a while, as oxen can be won there', () => {
+  const metres = (road: number) => Array.from({ length: 12 }, (_, i) => headStart(road, 11 + i));
+  assert.deepEqual(metres(0), [4, 8, 12, 8, 12, 16, 12, 16, 20, 12, 16, 20]);
+  assert.deepEqual(metres(1), [10, 12, 14, 10, 12, 14, 10, 12, 14, 10, 12, 14]);
 });
 
 test('whoever starts beyond the line has one lap to go like everybody else', () => {

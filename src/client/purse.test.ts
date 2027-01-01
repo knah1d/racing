@@ -74,5 +74,5 @@ test('a broken purse is replaced by a new one', () => {
 test('looks from outside are made safe', () => {
   const all = PARTS.reduce((look, part) => withItem(look, part, 4), 0);
   assert.equal(cleanLook(all), all);
-  for (const bad of [-1, 1.5, NaN, Infinity, 2 ** 15, withItem(0, 'horns', 5), '3', null, {}]) assert.equal(cleanLook(bad), 0);
+  for (const bad of [-1, 1.5, NaN, Infinity, 2 ** 18, withItem(0, 'horns', 5), '3', null, {}]) assert.equal(cleanLook(bad), 0);
 });

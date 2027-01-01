@@ -9,11 +9,16 @@ import type { Track } from './track.ts';
 
 /** On this level the rivals drive as well as they can. There is no end after it. */
 export const TOP_LEVEL = 10;
-/** How many metres they start ahead on each of the ROADS, one level above the top after the other, and then from the first again. Weighed so that whoever drives well can win all of them: on the river less would be worse, as they are in the way on the narrow bridge. */
-const HEAD_STARTS = [[4, 8, 12], [10, 12, 14], [1, 2, 3]] as const;
+/** How many metres they start ahead on each of the ROADS, one level above the top after the other, and then the last three again and again. In the village they grow, as his oxen can be won there. Weighed so that whoever drives well can win all of them: on the river less would be worse, as they are in the way on the narrow bridge. */
+const HEAD_STARTS = [[4, 8, 12, 8, 12, 16, 12, 16, 20], [10, 12, 14], [1, 2, 3]] as const;
 /** So many levels later the same head start comes again. */
 export const WAVE = 3;
-export const headStart = (road: number, level: number): number => (level > TOP_LEVEL ? HEAD_STARTS[road][(level - TOP_LEVEL - 1) % WAVE] : 0);
+export function headStart(road: number, level: number): number {
+  const all: readonly number[] = HEAD_STARTS[road];
+  const above = level - TOP_LEVEL - 1;
+  if (above < 0) return 0;
+  return all[above < all.length ? above : all.length - WAVE + (above % WAVE)];
+}
 
 export interface Character {
   id: string;

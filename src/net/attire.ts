@@ -1,4 +1,5 @@
 // What everybody looks like: what they have chosen to wear, and what the last race left them with.
+import { TEAMS } from '../sim/cart.ts';
 import type { Heat } from '../sim/heat.ts';
 
 /** What can be dressed up. */
@@ -12,9 +13,14 @@ const shift = (part: Part) => PARTS.indexOf(part) * 3;
 export const itemOf = (look: number, part: Part) => (look >> shift(part)) & 7;
 export const withItem = (look: number, part: Part, item: number) => (look & ~(7 << shift(part))) | (item << shift(part));
 
+/** Which of the TEAMS somebody shows, above all that. Among friends that is only for show: all oxen are equally strong there. */
+const OXEN = PARTS.length * 3;
+export const teamOf = (look: number) => look >> OXEN;
+export const withTeam = (look: number, team: number) => (look & ~(7 << OXEN)) | (team << OXEN);
+
 /** Turns anything a client may send into a look that can be drawn. */
 export function cleanLook(raw: unknown): number {
-  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw >= 8 ** PARTS.length) return 0;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw >= 8 ** (PARTS.length + 1) || !TEAMS[teamOf(raw)]) return 0;
   return PARTS.every((part) => itemOf(raw, part) <= ITEMS_EACH) ? raw : 0;
 }
 

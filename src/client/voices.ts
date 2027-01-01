@@ -18,6 +18,12 @@ const MINE = {
   sand: spoken.filter(([text]) => text === 'চল রে বাপ, চল!'),
 };
 type Event = keyof typeof MINE;
+/** Which oxen can be called by their names, for each of the TEAMS. Only those that are there are spoken to. */
+const CALLED = [['ধলা', 'লালু'], ['তুফান', 'লালু'], ['তুফান', 'ঝড়']];
+const ALL = [...new Set(CALLED.flat())];
+const SPOKEN = CALLED.map((here) => Object.fromEntries(
+  Object.entries(MINE).map(([event, clips]) => [event, clips.filter(([text]) => ALL.every((ox) => here.includes(ox) || !text.includes(ox)))]),
+) as Record<Event, Clip[]>);
 
 /** Who speaks for the others, by the slot of their cart. */
 const CAST = ['kalu', 'jomidar', 'rahim'] as const;
@@ -88,6 +94,8 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
   let newPlace = 0;
   let placeSince = 0;
   let pull = 0;
+  /** Which of the TEAMS the driver is talking to. */
+  let team = 0;
   let calledWay: 'left' | 'right' | '' = '';
   let was: { winded: boolean; muddy: boolean; tilted: boolean; field: boolean; lap: number; jolt: number; urge: boolean; braking: boolean; done: boolean };
   const said = new Map<string, number>();
@@ -112,9 +120,9 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
     if (time < busy && matters < weight) return false;
     if (time - (said.get(event) ?? -Infinity) < rest) return false;
     said.set(event, time);
-    const [text, start, seconds] = pick(MINE[event]);
+    const [text, start, seconds] = pick(SPOKEN[team][event]);
     // Over the noise of the crowd.
-    sound.speak(start, seconds, null, event === 'win' ? 1.5 : 1);
+    if (seconds) sound.speak(start, seconds, null, event === 'win' ? 1.5 : 1);
     mine.say(text, Math.max(1.3, seconds + 0.2), toLeft);
     [busy, weight, speaker, stand] = [time + seconds, matters, '', null];
     return true;
@@ -170,8 +178,8 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       sound.speak(start, seconds, null, 1.2, 'fans', over);
       mine.say(text, seconds + 0.25, false);
     },
-    /** What a rival has to say after a race, when he has won it or has been beaten at last. */
-    retort: (slot: number, event: 'won' | 'passed') => pick((lines[CAST[slot]] as unknown as Record<typeof event, Clip[]>)[event]),
+    /** What a rival has to say after a race, when he has won it or has been beaten at last; and when it was for an ox, whether he keeps it, gives it away, takes it back or pays for having tried. */
+    retort: (slot: number, event: 'won' | 'passed' | 'keeps' | 'gives' | 'takes' | 'pays') => pick((lines[CAST[slot]] as unknown as Record<typeof event, Clip[]>)[event]),
     /** Lets him say it, close to the camera. */
     sneer(id: string, name: string, [text, start, seconds]: Clip, lasts: number) {
       if (seconds) sound.speak(start, seconds, null, 1.2);
@@ -185,6 +193,7 @@ export function createVoices(sound: ReturnType<typeof createSound>) {
       const { heat, self, selfId } = race;
       if (!self) return;
       const { cart } = self;
+      team = carts.get(selfId)?.team ?? 0;
       const under = carts.get(selfId)?.on;
       const now = {
         winded: cart.winded, muddy: cart.mud > 0.35, tilted: Math.abs(cart.tilt) > 0.55, field: cart.offRoad,

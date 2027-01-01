@@ -46,7 +46,7 @@ const RiderState = schema({
   away: t.boolean(),
   ready: t.boolean(),
   finish: t.uint32(),
-  look: t.uint16(),
+  look: t.uint32(),
   prize: t.uint8(),
   wins: t.uint16(),
 }, 'RiderState');

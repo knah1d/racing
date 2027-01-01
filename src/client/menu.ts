@@ -6,6 +6,7 @@ import { LAPS } from '../sim/heat.ts';
 import { ROADS } from '../sim/track.ts';
 import { knownNames } from './calls.ts';
 import { ownBest } from './challenge.ts';
+import { YOKES } from './herd.ts';
 import { el, pressReset, setActive, setArrows, setAuto, usingArrows, usingAuto, usingTouch } from './input.ts';
 import { formatTime } from './hud.ts';
 import { cssPaint } from './paint.ts';
@@ -54,6 +55,8 @@ export function createMenu(toast: (text: string) => void, on: {
   /** The player has settled on this name. */
   named: (name: string) => void;
   kind: (kind: number) => void;
+  /** The player wants to drive with their other oxen. */
+  oxen: () => void;
 }) {
   const menu = el<HTMLDialogElement>('menu');
   const [status, list, invite, restart, reset, home, turn, record, loading] =
@@ -304,6 +307,9 @@ export function createMenu(toast: (text: string) => void, on: {
 
   invite.addEventListener('click', () => void share(invite, t('আয়, গরুর গাড়ি দৌড়াই!') + (code.hidden ? '' : ` ${code.textContent}`), `${location.origin}${location.pathname}${location.hash}`));
 
+  /** Which oxen pull the cart, and what that is good and bad for. */
+  const oxen = el<HTMLButtonElement>('oxen');
+  oxen.addEventListener('click', () => on.oxen());
   const showKind = () => {
     el('cart-name').textContent = t(KINDS[kind].name);
     el('cart-trait').textContent = t(KINDS[kind].trait);
@@ -355,8 +361,11 @@ export function createMenu(toast: (text: string) => void, on: {
     road: () => choices.road,
     choices: () => choices,
     addSwitch,
-    /** What is known about the next race against the computer. */
-    setLevel: (facts: string) => (level.textContent = facts),
+    /** What is known about the next race against the computer, and whose head is on its sign: the ox that can be won next. */
+    setLevel(facts: string, ox = '') {
+      level.textContent = facts;
+      computer.dataset.ox = ox;
+    },
     /** Shows the finished share of the download, 0..1. */
     setLoading(share: number) {
       loading.style.setProperty('--share', String(share));
@@ -400,11 +409,19 @@ export function createMenu(toast: (text: string) => void, on: {
       if (el('best').textContent !== best) el('best').textContent = best;
       if (el('picture').textContent !== picture) el('picture').textContent = picture;
     },
-    /** Shows who is here, and in a room of friends how far along everybody is. `arriving` is how much of a road's surroundings has been downloaded, or null when nothing is missing. */
-    showRace({ riders, names: now, latest, running, selfId, heat, ghost, track }: Prediction, news: string, arriving: (road: number) => number | null, nameOf: (id: string) => string) {
+    /** Shows who is here, and in a room of friends how far along everybody is. `arriving` is how much of a road's surroundings has been downloaded, or null when nothing is missing. `teamOf` says which oxen somebody shows, and `choice` whether the player has others. */
+    showRace({ riders, names: now, latest, running, selfId, heat, ghost, track }: Prediction, news: string, arriving: (road: number) => number | null, nameOf: (id: string) => string, teamOf: (id: string) => number, choice: boolean) {
       reset.hidden = !running;
       // In the middle of a race there is no changing carts or clothes.
       carts.hidden = dress.hidden = running && !latest?.over && !heat.finished.has(selfId);
+      // A challenge comes with its oxen, and nobody has a choice who has won none.
+      const team = teamOf(selfId);
+      const some = mode === 'challenge' ? team > 0 : choice;
+      if (oxen.hidden === some) oxen.hidden = !some;
+      oxen.disabled = mode === 'challenge';
+      const pair = YOKES[team];
+      const trait = `${t(pair.name)}${oxen.disabled ? '' : ' ⇄'} ${t(mode === 'friends' ? 'বন্ধুর সাথে সব গরু সমান' : pair.trait)}`;
+      if (some && oxen.textContent !== trait) oxen.textContent = trait;
       if (mode === 'friends') {
         const number = latest && (!running || latest.over) ? digits(roomNumber()) : '';
         code.hidden = !number;
@@ -442,10 +459,11 @@ export function createMenu(toast: (text: string) => void, on: {
         const rider = latest?.riders.get(id);
         const wins = rider?.wins ? `${t('{n} জয়', { n: rider.wins })} · ` : '';
         const waiting = rider && !running && id !== selfId && !rider.here;
-        const note = wins + t(rider && !rider.session ? 'কম্পিউটার চালাচ্ছে' : waiting ? (rider.away ? 'অন্য অ্যাপে আছে' : 'রাস্তা আসছে…') : KINDS[cart.kind].name);
+        const cartNote = t(KINDS[cart.kind].name) + (teamOf(id) ? ` · ${t(YOKES[teamOf(id)].name)}` : '');
+        const note = wins + (rider && !rider.session ? t('কম্পিউটার চালাচ্ছে') : waiting ? t(rider.away ? 'অন্য অ্যাপে আছে' : 'রাস্তা আসছে…') : cartNote);
         return { name: `${nameOf(id)}${rider?.ready ? ' ✓' : ''}`, note: id === selfId && nameOf(id) !== t('তুমি') ? `${t('তুমি')} · ${note}` : note, paint: cssPaint(slot) };
       });
-      if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
+      if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)}${ghost.team ? ` · ${t(YOKES[ghost.team].name)}` : ''} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
       room.style.setProperty('--paint', cssPaint(riders.get(selfId)?.slot ?? 0));
       const seen = JSON.stringify(drivers);
       if (seen === shown) return;
