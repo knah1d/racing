@@ -18,6 +18,7 @@ import { createCartFactory, trophyOf, type Deeds, type Shown, type Trophy } from
 import { createCloset, purse } from './closet.ts';
 import { createCoach } from './coach.ts';
 import { connect, enterCode, forgetRoom, invited, isFull, isMissing, isTaken, roomNumber, type Connection, type Way } from './connection.ts';
+import { count } from './counts.ts';
 import { createDust } from './dust.ts';
 import { createEntry, type Film } from './entry.ts';
 import { createFair } from './fair.ts';
@@ -190,6 +191,8 @@ let cameraYaw = 0;
 let triumph = false;
 /** When the results of a lost race came up. */
 let lostAt = -Infinity;
+/** Races finished since the page was opened. */
+let raced = 0;
 /** How high the ground is for the camera, which rides over the worst. */
 let floor = 0;
 /** 1 while the camera shows the cart from the front, beside the menu or the results; 0 while driving. */
@@ -214,6 +217,7 @@ function lineUp(comes = false) {
   raffle = Math.floor(Math.random() * 1000);
   results.hide();
   closet.close();
+  coach.hush();
   if (race.running && !comes) greetRace(false);
 }
 lineUp();
@@ -310,6 +314,7 @@ function chooseCart(kind: number) {
 }
 
 function again() {
+  count(lostAt > -Infinity ? 'again_after_loss' : 'again_after_win');
   if (race instanceof ComputerRace) return race.ghost && race.ghost === challenge ? raceChallenge() : raceComputer();
   seen = race.latest?.round ?? -1;
   results.hide();
@@ -564,11 +569,14 @@ function followRace(current: Prediction, view: CartState, text: string) {
     purse.earn(pay);
     if (!purse.full()) sound.coins(pay);
     if (lap) keepBest(lap);
+    if (finish !== null) count(`race_${Math.min(++raced, 10)}`, { road: ROADS[current.track.road].name, place: at + 1 });
     outlook = '';
     if (current instanceof ComputerRace && !(challenge && current.ghost === challenge)) {
       const road = current.track.road;
       const level = levels[road];
-      const next = nextLevel(level, heat.order().indexOf(selfId) + 1, riders.size);
+      const lead = at ? -(heat.gap(order[0], selfId) ?? 0) : (heat.gap(selfId, order[1]) ?? 0);
+      const next = nextLevel(level, at + 1, riders.size, lead);
+      count(`place_${at + 1}`, { road: ROADS[road].name, level });
       const change = next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
       weather = pickWeather(Math.random);
       outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ') + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');

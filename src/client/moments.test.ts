@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { ComputerRace } from '../net/computerRace.ts';
 import { autopilot } from '../sim/autopilot.ts';
 import { NO_INPUT, TICK_RATE } from '../sim/cart.ts';
+import { feedLine } from '../sim/fair.ts';
 import { firmLine } from '../sim/river.ts';
 import { ROADS } from '../sim/track.ts';
 import { createStory, look, tension, type Moment, type Scene } from './moments.ts';
@@ -26,7 +27,8 @@ for (const { track, name } of ROADS) test(`on the way to a sure win the last che
   const told: [Moment, number][] = [];
   while (!race.heat.finished.has(race.selfId)) {
     const { cart } = race.self!;
-    const side = track.bank ? firmLine(track, look(race)!.share * track.length + 9) : 1;
+    const along = look(race)!.share * track.length;
+    const side = track.bank ? firmLine(track, along + 9) : track.treats ? feedLine(track, along, 1, () => true) : 1;
     race.tick(race.heat.started ? autopilot(race.track, cart, 'smart', { side, effort: 1 }) : NO_INPUT);
     const moment = story.next(look(race)!, 1 / TICK_RATE);
     if (moment) told.push([moment, race.heat.clock]);

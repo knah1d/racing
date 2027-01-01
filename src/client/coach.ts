@@ -20,18 +20,32 @@ const FAIR: Lessons = [
   { text: 'রাস্তা সরু, বাঁকের আগে হাট ছাড়ো!', when: ({ speed }, along, { samples, spacing }) => speed > 9 && samples[Math.round((along + 16) / spacing) % samples.length].curvature > 0.05 },
 ];
 const SAYING = 4.5 * TICK_RATE;
+/** How often the oxen have to be let go before they are out of breath, until nobody needs to be told any more. */
+const ENOUGH = 3;
 
 /** Shows how to drive during the first race, one thing at a time, each until it is done. */
 export function createCoach() {
   const bubble = el('coach');
-  let lesson = localStorage.getItem('taught') ? 3 : 0;
+  let lesson = localStorage.getItem('taught') ? 2 : 0;
   let practised = 0;
   let waited = 0;
+  /** How often the player has let go in time, and whether they are being told to. */
+  let spared = Number(localStorage.getItem('spared'));
+  let warned = false;
   /** The road whose lessons are given now, which of them were heard, as a row of digits; the one being told, and for how long. */
   let road = 0;
   let heard = '';
   let telling = -1;
   let told = 0;
+
+  /** Only when it matters: from the moment they run out of breath until the player really lets go. In every race, until that was often enough in time. */
+  function aboutBreath({ stamina, winded }: CartState, { urge }: CartInput): string {
+    const low = winded || stamina < 0.3;
+    if (warned && !urge && low && !winded) localStorage.setItem('spared', String(++spared));
+    // Who holds on gets out of breath again and again.
+    warned = urge && spared < ENOUGH && (low || warned);
+    return warned ? 'এবার ছাড়ো, গরু দম নিক' : '';
+  }
 
   function aboutRoad(cart: CartState, track: Track): string {
     const lessons = track.bank ? RIVER : track.treats ? FAIR : [];
@@ -58,7 +72,7 @@ export function createCoach() {
   const next = () => {
     lesson++;
     practised = waited = 0;
-    if (lesson === 3) localStorage.setItem('taught', 'yes');
+    if (lesson === 2) localStorage.setItem('taught', 'yes');
   };
 
   return {
@@ -73,22 +87,22 @@ export function createCoach() {
       } else if (lesson === 1) {
         text = 'চেপে ধরো, গরু ছুটবে!';
         if (input.urge && ++practised > TICK_RATE) next();
-      } else if (lesson === 2) {
-        // Only when it matters: while they are running out of breath.
-        if (cart.stamina < 0.3 && input.urge) {
-          text = 'এবার ছাড়ো, গরু দম নিক';
-          practised++;
-        } else if (practised) next();
-      } else if (lesson === 3) {
+      } else text = aboutBreath(cart, input);
+      if (!text && lesson === 2) {
         // The last one waits for the first time a wheel leaves the ground.
         if (Math.abs(cart.tilt) > 0.35) practised++;
         if (practised) text = 'বাঁকে আস্তে, নইলে গাড়ি উল্টাবে!';
         if (practised && ++waited > 3 * TICK_RATE) next();
       }
-      if (!text && lesson >= 3 && track.road && clock > 0) text = aboutRoad(cart, track);
+      if (!text && lesson >= 2 && track.road && clock > 0) text = aboutRoad(cart, track);
       bubble.hidden = !text;
       if (text && bubble.textContent !== t(text)) bubble.textContent = t(text);
-      bubble.className = lesson === 1 || lesson === 2 ? 'gallop' : 'steer';
+      bubble.className = lesson === 1 || warned ? 'gallop' : 'steer';
+    },
+    /** Before a race: nothing said in the last one is left hanging. */
+    hush() {
+      bubble.hidden = true;
+      warned = false;
     },
   };
 }

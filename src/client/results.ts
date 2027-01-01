@@ -44,6 +44,13 @@ export function createResults(on: { again: () => void; menu: () => void; choose:
   let tip = 0;
   let words: Words = {};
 
+  // Only what was also pressed here counts: a thumb coming off the gallop button is lifted right over "again".
+  let pressed = false;
+  box.addEventListener('pointerdown', () => (pressed = true));
+  box.addEventListener('click', (e) => {
+    if (e.detail && !pressed) e.stopPropagation();
+    pressed = false;
+  }, true);
   again.addEventListener('click', on.again);
   el('to-menu').addEventListener('click', on.menu);
   el('choose').addEventListener('click', on.choose);

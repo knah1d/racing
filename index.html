@@ -29,7 +29,8 @@
       window.dataLayer = window.dataLayer || [];
       function gtag() { dataLayer.push(arguments); }
       gtag('js', new Date());
-      gtag('config', 'G-SEN6529B8E');
+      // Behind the # of a link stand the code of a room, or a friend's name and lap. They are nobody's business.
+      gtag('config', 'G-SEN6529B8E', { page_location: location.href.split('#')[0] });
     </script>
     <!-- Google AdSense. -->
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8407118252822751" crossorigin="anonymous"></script>

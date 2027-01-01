@@ -1,5 +1,5 @@
 // A race against the computer. It runs on the player's own phone and needs no server.
-import { createCart, NO_INPUT, type CartInput } from '../sim/cart.ts';
+import { createCart, NO_INPUT, TICK_RATE, type CartInput } from '../sim/cart.ts';
 import { luck, Recorder, type Ghost, type Setting } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
@@ -23,7 +23,7 @@ export class ComputerRace extends Prediction {
     const random = luck(setting.form);
     CHARACTERS.forEach((character, slot) => {
       this.add(character.id, slot, createCart(track, slot, character.kind), { ...NO_INPUT });
-      this.rivals.set(character.id, new Rival(character, setting.level, random));
+      this.rivals.set(character.id, new Rival(character, setting.level, setting.road, random));
     });
     // From the back row the player sees everyone they have to pass.
     this.add(this.selfId, CHARACTERS.length, createCart(track, CHARACTERS.length, kind), { ...NO_INPUT });
@@ -66,8 +66,11 @@ export class ComputerRace extends Prediction {
   }
 }
 
-/** Winning makes the next race harder; coming last makes it a little easier. */
-export function nextLevel(level: number, place: number, drivers: number): number {
-  const change = place === 1 ? 1 : place === drivers ? -1 : 0;
+/** Ticks that count as one level more when someone wins by them. */
+const CLEAR = 3 * TICK_RATE;
+
+/** Winning makes the next race harder, an easy win much harder, and being left behind makes it easier. `lead` is in ticks: how far ahead of the second the winner was; below zero, how far behind the winner the player came in. */
+export function nextLevel(level: number, place: number, drivers: number, lead = 0): number {
+  const change = place === 1 ? 1 + Math.min(3, Math.floor(lead / CLEAR)) : place === drivers ? -2 : place > 2 || lead < -CLEAR ? -1 : 0;
   return Math.min(TOP_LEVEL, Math.max(1, level + change));
 }

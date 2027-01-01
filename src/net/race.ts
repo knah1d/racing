@@ -22,7 +22,7 @@ export const PATIENCE = 20 * TICK_RATE;
 /** Ends a race that nobody drives. */
 const LONGEST = 10 * 60 * TICK_RATE;
 /** How well the computer drives for somebody who dropped out. */
-const STAND_IN_LEVEL = 4;
+const STAND_IN_LEVEL = 6;
 
 interface Rider {
   /** Also decides the paint. */
@@ -142,7 +142,7 @@ export class Race {
     const [id, rider] = this.find(session) ?? [];
     if (!id || !rider) return;
     if (!this.running) this.riders.delete(id);
-    else Object.assign(rider, { session: '', ready: false, standIn: new Rival(CHARACTERS[1], STAND_IN_LEVEL, Math.random) });
+    else Object.assign(rider, { session: '', ready: false, standIn: new Rival(CHARACTERS[2], STAND_IN_LEVEL, this.road, Math.random) });
   }
 
   rename(session: string, name: unknown): void {

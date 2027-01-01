@@ -12,27 +12,32 @@ export const TOP_LEVEL = 10;
 export interface Character {
   id: string;
   name: string;
-  /** How much better or worse than the level: the levels run from 0 to 1. */
-  talent: number;
   /** Which cart they drive. */
   kind: number;
   /** Which part of the road they like, in metres right of the middle. */
   side: number;
+  /** How hard they push the oxen between gallops on each of the ROADS, at the lowest and at the highest level. Weighed so that each of them wins now and then. */
+  effort: readonly (readonly [low: number, high: number])[];
   /** Breath at which a gallop starts, and at which it stops. */
   from: number;
   until: number;
+  /** The same for the last part of the race. */
+  home: { from: number; until: number };
 }
 
 export const CHARACTERS: readonly Character[] = [
-  // Gallops at once, until the oxen are breathless: quick away, then tired.
-  { id: 'kalu', name: 'কালু', kind: 1, talent: 0.16, side: -2, from: 0.35, until: 0 },
-  { id: 'jomidar', name: 'জমিদার', kind: 3, talent: 0.06, side: -0.4, from: 0.7, until: 0.08 },
-  // Never tires them, and never hurries.
-  { id: 'rahim', name: 'রহিম চাচা', kind: 0, talent: 0.02, side: 2, from: 0.75, until: 0.35 },
+  // Gallops until the oxen are breathless, every time: quick away, then tired.
+  { id: 'kalu', name: 'কালু', kind: 1, side: -2, effort: [[0.52, 0.93], [0.47, 0.96], [0.45, 1]], from: 0.8, until: 0, home: { from: 0.5, until: 0 } },
+  // Paces them well, in the middle of the road.
+  { id: 'jomidar', name: 'জমিদার', kind: 3, side: -0.4, effort: [[0.45, 0.92], [0.4, 0.95], [0.25, 0.68]], from: 0.7, until: 0.08, home: { from: 0.7, until: 0.08 } },
+  // Saves their breath for the end, and comes from behind.
+  { id: 'rahim', name: 'রহিম চাচা', kind: 0, side: 2, effort: [[0.65, 1], [0.6, 1], [0.53, 1]], from: 0.75, until: 0.35, home: { from: 0.2, until: 0.02 } },
 ];
 
-/** How hard they push the oxen between gallops, at the lowest and the highest level. */
-const EFFORT = [0.6, 0.915] as const;
+/** The share of the race after which they drive for the finish. */
+const HOME = 0.75;
+/** With less effort than this the oxen would look as if they had stopped. */
+const STROLL = 0.35;
 /** Two carts side by side need this much room, in metres. */
 const CART_WIDTH = 2.7;
 /** Behind a cart that stands still they keep this pace, in m/s: oxen that stand cannot turn to go round it. */
@@ -51,19 +56,20 @@ export class Rival {
   private readonly appetite: number;
 
   /** `random` gives every race a slightly different form of the day. */
-  constructor(character: Character, level: number, random: () => number) {
+  constructor(character: Character, level: number, road: number, random: () => number) {
     this.character = character;
-    const skill = clamp((level - 1) / (TOP_LEVEL - 1) + character.talent + (random() - 0.5) * 0.2, 0, 1);
-    this.effort = EFFORT[0] + (EFFORT[1] - EFFORT[0]) * skill;
+    const skill = (level - 1) / (TOP_LEVEL - 1);
+    const [low, high] = character.effort[road];
+    this.effort = clamp(low + (high - low) * skill + (random() - 0.5) * 0.1, STROLL, 1);
     this.dozing = Math.round(30 - 14 * skill);
     this.appetite = 0.3 + 0.7 * skill;
   }
 
   drive(track: Track, cart: CartState, others: Iterable<CartState>, laps: number): CartInput {
-    // Even the hasty ones have learnt by the last lap.
-    const { from, until } = cart.lap < laps ? this.character : { from: 0.7, until: Math.max(0.08, this.character.until) };
+    const here = place(track, cart);
+    const { from, until } = (cart.lap - 1 + here.along / track.length) / laps < HOME ? this.character : this.character.home;
     this.galloping = --this.dozing < 0 && !cart.winded && cart.stamina > (this.galloping ? until : from);
-    const { side, behind } = this.steerClear(track, cart, others);
+    const { side, behind } = this.steerClear(track, cart, here, others);
     const input = autopilot(track, cart, 'smart', { side, effort: this.effort, gallop: this.galloping });
     // No way round: keep to the pace of the one in front until there is one.
     if (behind === null || cart.speed < Math.max(behind, CREEP)) return input;
@@ -71,9 +77,8 @@ export class Rival {
   }
 
   /** Keeps to their part of the road, or beside whoever is in the way. `behind` is the speed of a cart that cannot be passed. */
-  private steerClear(track: Track, cart: CartState, others: Iterable<CartState>): { side: number; behind: number | null } {
+  private steerClear(track: Track, cart: CartState, here: ReturnType<typeof place>, others: Iterable<CartState>): { side: number; behind: number | null } {
     const edge = track.halfWidth - 1;
-    const here = place(track, cart);
     this.side ??= here.side;
     const near = [...others].map((other) => {
       const there = place(track, other);
