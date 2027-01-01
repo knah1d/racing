@@ -371,14 +371,18 @@ html:not(.friends, .signing) #lobby { display: none; }
 #owned { margin-left: 6px; color: var(--yellow); }
 
 /* How to tie the oxen to a phone, in three pictures */
-#tie { position: fixed; inset: 50% auto auto 50%; translate: -50% -50%; width: min(640px, calc(100vw - var(--edge-left) - var(--edge-right))); max-width: none; max-height: 100dvh; padding: 0; overflow: hidden; text-align: center; color: inherit; border: 30px solid transparent; border-image: var(--plate-green) 48 / 30px round; border-radius: 6px; background: var(--green); filter: drop-shadow(0 7px 0 rgb(27 18 48 / 0.55)); }
+#tie, #stuck { position: fixed; inset: 50% auto auto 50%; translate: -50% -50%; width: min(640px, calc(100vw - var(--edge-left) - var(--edge-right))); max-width: none; max-height: 100dvh; padding: 0; overflow: hidden; text-align: center; color: inherit; border: 30px solid transparent; border-image: var(--plate-green) 48 / 30px round; border-radius: 6px; background: var(--green); filter: drop-shadow(0 7px 0 rgb(27 18 48 / 0.55)); }
 #tie::backdrop { background: rgb(27 18 48 / 0.45); }
-#tie h2 { font: 700 31px/1.2 var(--lettering); color: var(--yellow); text-shadow: 2px 3px var(--night); }
+/* Behind it there is only a broken picture. */
+#stuck::backdrop { background: var(--night); }
+#stuck { width: min(520px, calc(100vw - var(--edge-left) - var(--edge-right))); }
+#stuck p { margin-block: 8px 14px; font-weight: 700; }
+#tie h2, #stuck h2 { font: 700 31px/1.2 var(--lettering); color: var(--yellow); text-shadow: 2px 3px var(--night); }
 #tie ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 0; margin-block: 8px 12px; list-style: none; }
 #tie svg { display: block; width: 100%; max-height: 27dvh; }
 #tie b { display: block; margin-top: 6px; font: 700 19px/1.2 var(--lettering); }
 #tie span { font-weight: 700; line-height: 1.25; color: var(--yellow); }
-#tie .tin { width: 100%; margin-bottom: 6px; font-size: 24px; }
+#tie .tin, #stuck .tin { width: 100%; margin-bottom: 6px; font-size: 24px; }
 #tie button:focus-visible { outline-offset: -7px; }
 
 #turn { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center; background: var(--green); }

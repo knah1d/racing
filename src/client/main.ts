@@ -38,6 +38,7 @@ import { paintSigns } from './signs.ts';
 import { underfoot } from './rough.ts';
 import { createSound } from './sound.ts';
 import { steady } from './steady.ts';
+import { createStuck } from './stuck.ts';
 import { digits, t, translatePage } from './text.ts';
 import { createVoices } from './voices.ts';
 import { createVillage, createWorld, type Land } from './world.ts';
@@ -50,7 +51,21 @@ const WAVING = 6 * TICK_RATE;
 const TROPHIES: Record<Trophy, string> = { fridge: 'একটা ফ্রিজ', calf: 'একটা বাছুর', bicycle: 'একটা সাইকেল', television: 'একটা টেলিভিশন' };
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+translatePage();
+const stuck = createStuck();
+const renderer = (() => {
+  try {
+    return new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (error) {
+    stuck.show();
+    throw error;
+  }
+})();
+canvas.addEventListener('webglcontextlost', () => {
+  menu.open();
+  stuck.show();
+});
+canvas.addEventListener('webglcontextrestored', stuck.hide);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -62,7 +77,6 @@ new ResizeObserver(() => {
   camera.updateProjectionMatrix();
 }).observe(canvas);
 
-translatePage();
 paintSigns();
 listenForInput();
 const hud = createHud();
