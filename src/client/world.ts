@@ -307,6 +307,9 @@ function addMud(scene: THREE.Object3D, track: Track, images: Assets['images']) {
 export const gateSides = (track: Track): readonly number[] =>
   [-1, 1].map((k) => k * (track.field ? fenceAt(track, 0, k) + FENCE_GAP / 2 : Math.max(track.halfWidth + 0.9, 5.3)));
 
+/** So much higher the gate of friends hangs: the camera passes below its cloth and sees who pushes in front. */
+export const gateLift = (track: Track): number => (track.field ? 1.3 : 0);
+
 export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): void {
   const s = track.samples[0];
   const group = new THREE.Group();
@@ -363,17 +366,17 @@ export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): vo
   const middle = -(first + last) / 2;
   const parts = [first, last].flatMap((side) => {
     const [x, k] = [-side, -Math.sign(side)];
-    const posts = [bar([x, 0, 0], [x, track.field ? 7.2 : 6, 0], 0.09, 0xb98a42, 0.07), bar([x + k * 0.5, 0, 0], [x, 3, 0], 0.06, 0x9a7236)];
+    const posts = [bar([x, 0, 0], [x, track.field ? 8.5 : 6, 0], 0.09, 0xb98a42, 0.07), bar([x + k * 0.5, 0, 0], [x, 3, 0], 0.06, 0x9a7236)];
     if (!track.field) return [...posts, bar([x, 5.9, 0], [0, 5.9, 0], 0.07, 0xb98a42), bar([x, 4.5, 0], [0, 4.5, 0], 0.05, 0x9a7236)];
     const end = middle + k * 4.8;
     const many = Math.round(Math.abs(x - end) / 0.42);
     const flags = Array.from({ length: many }, (_, i) => {
-      const [a, b] = [(i + 0.1) / many, (i + 0.9) / many].map((t) => new THREE.Vector3(x + (end - x) * t, 7.1 - 1.3 * t, 0));
+      const [a, b] = [(i + 0.1) / many, (i + 0.9) / many].map((t) => new THREE.Vector3(x + (end - x) * t, 8.4 - 1.3 * t, 0));
       const flag = new THREE.BufferGeometry().setFromPoints([a, a.clone().lerp(b, 0.5).setY((a.y + b.y) / 2 - 0.36), b]);
       flag.computeVertexNormals();
       return shape(flag, FLAGS[i % FLAGS.length]);
     });
-    return [...posts, ...flags, bar([x, 7.1, 0], [end, 5.8, 0], 0.025, 0x9a7236), bar([x, 4.9, 0], [end, 4.62, 0], 0.025, 0x9a7236)];
+    return [...posts, ...flags, bar([x, 8.4, 0], [end, 7.1, 0], 0.025, 0x9a7236), bar([x, 6.2, 0], [end, 5.92, 0], 0.025, 0x9a7236)];
   });
   group.add(model(parts));
   const banner = canvasTexture(1024, 128, (c) => {
@@ -399,7 +402,7 @@ export function addStart(scene: THREE.Object3D, track: Track, rough?: Rough): vo
   });
   for (const turn of [0, Math.PI]) {
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.2), new THREE.MeshStandardMaterial({ map: banner, roughness: 1 }));
-    cloth.position.set(middle, 5.2, turn ? -0.09 : 0.09);
+    cloth.position.set(middle, 5.2 + gateLift(track), turn ? -0.09 : 0.09);
     cloth.rotation.y = turn;
     cloth.castShadow = true;
     group.add(cloth);

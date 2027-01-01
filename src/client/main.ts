@@ -303,7 +303,9 @@ function tally(race: Prediction): string {
   const { latest, selfId } = race;
   const riders = [...(latest?.riders ?? [])].sort(([a, one], [b, other]) => Number(b === selfId) - Number(a === selfId) || other.wins - one.wins);
   if (!riders.some(([, { wins }]) => wins)) return '';
-  const score = riders.map(([id, { wins }]) => [nameOf(race, id), digits(wins)]);
+  // In a big room only oneself and the two best, or it would hide the road.
+  const told = riders.length > 4 ? riders.filter(([id, { wins }]) => id === selfId || wins).slice(0, 3) : riders;
+  const score = told.map(([id, { wins }]) => [nameOf(race, id), digits(wins)]);
   if (score.length === 2) return `${score[0].join(' ')} – ${score[1].reverse().join(' ')}`;
   return score.map((s) => s.join(' ')).join(' · ');
 }

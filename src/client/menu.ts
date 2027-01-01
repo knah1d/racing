@@ -462,7 +462,7 @@ export function createMenu(toast: (text: string) => void, on: {
         const waiting = rider && !running && id !== selfId && !rider.here;
         const cartNote = t(KINDS[cart.kind].name) + (teamOf(id) ? ` · ${t(YOKES[teamOf(id)].name)}` : '');
         const note = wins + (rider && !rider.session ? t('কম্পিউটার চালাচ্ছে') : waiting ? t(rider.away ? 'অন্য অ্যাপে আছে' : 'রাস্তা আসছে…') : cartNote);
-        return { name: `${nameOf(id)}${rider?.ready ? ' ✓' : ''}`, note: id === selfId && nameOf(id) !== t('তুমি') ? `${t('তুমি')} · ${note}` : note, paint: cssPaint(slot) };
+        return { name: `${rider?.ready ? '✓ ' : ''}${nameOf(id)}`, note: id === selfId && nameOf(id) !== t('তুমি') ? `${t('তুমি')} · ${note}` : note, paint: cssPaint(slot) };
       });
       if (ghost) drivers.push({ name: t(ghost.name), note: `${t(KINDS[ghost.kind].name)}${ghost.team ? ` · ${t(YOKES[ghost.team].name)}` : ''} · ${formatTime(ghost.time)}`, paint: '#d8ecff' });
       room.style.setProperty('--paint', cssPaint(riders.get(selfId)?.slot ?? 0));

@@ -38,5 +38,6 @@ export function friendsTrack(road: number, mud: number, places: number): Track {
   };
 }
 
-/** The places in a row, best first: those a little left of the middle have the straight way to the inside of the first bend. */
-export const byWorth = (places: number) => [...Array(places).keys()].sort((a, b) => Math.abs(a - 0.4 * (places - 1)) - Math.abs(b - 0.4 * (places - 1)));
+/** For 2, 3, 4 … carts the places from left to right, best first, as the same races showed: among few those outside get away best, among many the third from the left, with the straight way to the inside of the first bend. */
+const WORTH = ['01', '012', '0312', '41023', '250134', '2361045', '21370465', '231487056', '2413895067'];
+export const byWorth = (places: number) => [...WORTH[places - 2]].map(Number);

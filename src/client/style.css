@@ -425,6 +425,8 @@ html:not(.friends, .signing) #lobby { display: none; }
   #results div { margin-block: 7px 4px; }
   .friends #menu[open], .friends #actions { gap: 9px; }
   .friends #riders:has(li:nth-child(3)) small { display: none; }
+  #riders:has(:nth-child(5)) { margin-top: 0; line-height: 1.2; }
+  #riders:has(:nth-child(5)) + #lobby { margin-top: 4px; }
 }
 
 /* Short phones, such as an iPhone with its bars showing */
@@ -464,6 +466,7 @@ html:not(.friends, .signing) #lobby { display: none; }
   #verdict { font-size: 36px; }
   #standing { margin-block: 4px; font-size: 16px; }
   #results div { margin-block: 5px 4px; }
+  #standing:has(:nth-child(5)) { margin-block: 1px; }
   #standing li { padding-block: 1px; }
   #results .tin { padding-inline: 8px; }
   #send { font-size: 17px; }

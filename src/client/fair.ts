@@ -9,7 +9,7 @@ import { card, farFrom, outwards, scatter, type Spot } from './scenery.ts';
 import { bar, merge, model } from './shapes.ts';
 import { BAMBOO, createAudience, crowd, MIKE_AT, solid, tinHome, type Place } from './village.ts';
 import { roughOf } from './rough.ts';
-import { addRoad, addStart, FENCE_GAP, gateSides, middle, placesBeside, seeded, type Land } from './world.ts';
+import { addRoad, addStart, FENCE_GAP, gateLift, gateSides, middle, placesBeside, seeded, type Land } from './world.ts';
 
 const HAZE = 0x221e2e;
 /** The moon in the picture of the sky. Its light comes from higher, or shadows would be too long. */
@@ -156,7 +156,7 @@ export async function createFair(track: Track, assets: Assets, progress: (share:
   // So that the two at the mike can be seen, on whichever side they are.
   for (const side of [-1, 1]) lamps.pool(beside(MIKE_AT.along, side * (clear + 1)).x, beside(MIKE_AT.along, side * (clear + 1)).z, WARM, 4.5, 0.8);
   const gate = gateSides(track).map((side) => [s.x - s.tz * side, s.z + s.tx * side]);
-  for (const height of [4.35, 6.1]) lamps.string([gate[0][0], height, gate[0][1]], [gate[1][0], height, gate[1][1]], 0, 0.4, GLOWS, true);
+  for (const height of [4.35, 6.1].map((y) => y + gateLift(track))) lamps.string([gate[0][0], height, gate[0][1]], [gate[1][0], height, gate[1][1]], 0, 0.4, GLOWS, true);
   // Where oxen are fed, tube lights show it from afar.
   const feeders = createFeeders(treats, beside, clear);
   object.add(feeders.object);
