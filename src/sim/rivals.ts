@@ -7,7 +7,13 @@ import { dryLine } from './mud.ts';
 import { firmLine, nearBridge, sinkAt } from './river.ts';
 import type { Track } from './track.ts';
 
+/** On this level the rivals drive as well as they can. There is no end after it. */
 export const TOP_LEVEL = 10;
+/** How many metres they start ahead on each of the ROADS, one level above the top after the other, and then from the first again. Weighed so that whoever drives well can win all of them: on the river less would be worse, as they are in the way on the narrow bridge. */
+const HEAD_STARTS = [[4, 8, 12], [10, 12, 14], [1, 2, 3]] as const;
+/** So many levels later the same head start comes again. */
+export const WAVE = 3;
+export const headStart = (road: number, level: number): number => (level > TOP_LEVEL ? HEAD_STARTS[road][(level - TOP_LEVEL - 1) % WAVE] : 0);
 
 export interface Character {
   id: string;
@@ -58,7 +64,7 @@ export class Rival {
   /** `random` gives every race a slightly different form of the day. */
   constructor(character: Character, level: number, road: number, random: () => number) {
     this.character = character;
-    const skill = (level - 1) / (TOP_LEVEL - 1);
+    const skill = (Math.min(level, TOP_LEVEL) - 1) / (TOP_LEVEL - 1);
     const [low, high] = character.effort[road];
     this.effort = clamp(low + (high - low) * skill + (random() - 0.5) * 0.1, STROLL, 1);
     this.dozing = Math.round(30 - 14 * skill);

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ComputerRace } from '../net/computerRace.ts';
 import { autopilot } from './autopilot.ts';
-import { AWAY, TICK_RATE, type CartState } from './cart.ts';
+import { AWAY, NO_INPUT, TICK_RATE, type CartState } from './cart.ts';
 import { feedLine } from './fair.ts';
 import { decodeGhost, encodeGhost, haunt, timeAt, type Ghost } from './ghost.ts';
 import { progress } from './heat.ts';
+import { headStart } from './rivals.ts';
 import { firmLine } from './river.ts';
 import { locate, ROADS, track, wrapAngle } from './track.ts';
 
@@ -106,6 +107,18 @@ test('links that were cut off, mistyped or made up are refused', () => {
     assert.equal(decodeGhost(letters.slice(0, i) + other + letters.slice(i + 1)), null, `changed letter ${i}`);
   }
   // Made with care, but impossible.
-  const forged: Partial<Ghost>[] = [{ time: 60 }, { level: 99 }, { kind: 9 }, { mud: 4e9 }, { time: read.time + 900 }, { marks: read.marks.slice(0, 50) }, { name: 'x'.repeat(200) }];
+  const forged: Partial<Ghost>[] = [{ time: 60 }, { level: 0 }, { kind: 9 }, { mud: 4e9 }, { time: read.time + 900 }, { marks: read.marks.slice(0, 50) }, { name: 'x'.repeat(200) }];
   for (const lie of forged) assert.equal(decodeGhost(encodeGhost({ ...recording, ...lie })), null, JSON.stringify(lie).slice(0, 40));
+});
+
+test('a level that does not fit into a link becomes one with the same race', () => {
+  const race = new ComputerRace({ road: 0, level: 13, form: 77, mud: 0 });
+  while (!race.heat.finished.has('you')) race.tick(race.heat.started ? autopilot(race.track, race.self!.cart, 'smart', { side: 1, effort: 1 }) : NO_INPUT);
+  for (let i = 0; i < 60; i++) race.tick(NO_INPUT);
+  const lap = race.recording('লাবু')!;
+  for (const [level, sent] of [[11, 11], [255, 255], [256, 253], [257, 254], [258, 255], [1000, 253]]) {
+    const read = decodeGhost(encodeGhost({ ...lap, level }))!;
+    assert.equal(read.level, sent);
+    assert.equal(headStart(0, read.level), headStart(0, level));
+  }
 });

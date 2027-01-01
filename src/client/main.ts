@@ -9,7 +9,7 @@ import { place } from '../sim/autopilot.ts';
 import { haunt, type Ghost, type Setting } from '../sim/ghost.ts';
 import { leap } from '../sim/heat.ts';
 import { pickWeather, staysDry } from '../sim/mud.ts';
-import { CHARACTERS, TOP_LEVEL } from '../sim/rivals.ts';
+import { CHARACTERS, headStart, TOP_LEVEL } from '../sim/rivals.ts';
 import { groundAt } from '../sim/river.ts';
 import { locate, ROADS, wrapAngle, type Track } from '../sim/track.ts';
 import { createAnnouncer } from './announcer.ts';
@@ -175,7 +175,8 @@ await fetchLand(first);
 
 const models = new Map<string, ReturnType<typeof createCartModel>>();
 /** How good the computer's drivers are on each road. Kept between visits. */
-const levels = ROADS.map((_, road) => nextLevel(Number(localStorage.getItem(shelf('level', road))) || 1, 2, 4));
+const levels = ROADS.map((_, road) => Math.max(1, parseInt(localStorage.getItem(shelf('level', road)) ?? '') || 1));
+const levelText = (road: number, n: number) => (headStart(road, n) ? t('লেভেল {n}: ওরা {m} মিটার আগে', { n, m: headStart(road, n) }) : t('লেভেল {n}', { n }));
 /** The mud of the next race against the computer. Known beforehand, to choose a cart for it; the very first race is dry. */
 let weather = localStorage.getItem('taught') ? pickWeather(Math.random) : 0;
 /** The lost races that the player may have again. */
@@ -331,8 +332,10 @@ function chooseRoad(road: number) {
 
 function showLevel() {
   const road = menu.road();
-  const debt = revenge.debt(road);
-  menu.setLevel(levels[road], mudOn(road) > 0, debt ? rivalName(debt.to) : '');
+  const [n, debt] = [levels[road], revenge.debt(road)];
+  // Above the top the number is something to be proud of.
+  const facts = debt ? [n > TOP_LEVEL && t('লেভেল {n}', { n }), t('শোধ বাকি: {name}', { name: rivalName(debt.to) })] : [levelText(road, n)];
+  menu.setLevel([...facts, mudOn(road) > 0 && t('কাদার দৌড়')].filter(Boolean).join(' · '));
 }
 showLevel();
 
@@ -378,7 +381,7 @@ function raceComputer() {
   const road = menu.road();
   const setting: Setting = { road, level: levels[road], form: revenge.debt(road)?.form ?? Math.floor(Math.random() * 65536), mud: mudOn(road) };
   show(new ComputerRace(setting, menu.playerKind(), setting.mud ? null : ownBest(road)), comes);
-  menu.setStatus(dareOn(road) || t('লেভেল {n}', { n: setting.level }), false);
+  menu.setStatus(dareOn(road) || levelText(road, setting.level), false);
 }
 
 /** The same road, mud and rivals as the friend had, with the friend's ghost among them. */
@@ -620,12 +623,12 @@ function followRace(current: Prediction, view: CartState, text: string) {
       const road = current.track.road;
       const level = levels[road];
       const lead = at ? -(heat.gap(order[0], selfId) ?? 0) : (heat.gap(selfId, order[1]) ?? 0);
-      const next = nextLevel(level, at + 1, riders.size, lead);
+      const next = nextLevel(level, at + 1, riders.size, lead, !!debt);
       count(`place_${at + 1}`, { road: ROADS[road].name, level });
       const change = debt ? (next < level ? 'একই দৌড়, একটু সহজ' : 'একই দৌড়, একই দল')
-        : next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : next === TOP_LEVEL ? 'সবচেয়ে কঠিন' : '';
+        : next > TOP_LEVEL ? '' : next > level ? 'পরের দৌড় আরও কঠিন' : next < level ? 'পরের দৌড় একটু সহজ' : '';
       weather = pickWeather(Math.random);
-      outlook = [t('লেভেল {n}', { n: next }), change && t(change)].filter(Boolean).join(': ') + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');
+      outlook = (change ? `${t('লেভেল {n}', { n: next })}: ${t(change)}` : levelText(road, next)) + (mudOn(road) ? ` · ${t('কাদার দৌড়')}` : '');
       levels[road] = next;
       showLevel();
       localStorage.setItem(shelf('level', road), String(next));
@@ -640,7 +643,7 @@ mama.greet(menu.isHome() && install.open(), CHARACTERS.findIndex(({ id }) => id 
 if (invited()) void join();
 else if (challenge) {
   show(Prediction.waiting(challenge.road, menu.playerKind(), challenge.mud, challenge));
-  const mud = challenge.mud ? ` · ${t('কাদার দৌড়')}` : '';
+  const mud = (challenge.level > TOP_LEVEL ? ` · ${levelText(challenge.road, challenge.level)}` : '') + (challenge.mud ? ` · ${t('কাদার দৌড়')}` : '');
   menu.setStatus(t('{name} চ্যালেঞ্জ দিয়েছে!', { name: t(challenge.name) }) + mud, false);
 } else if (broken) menu.warn(t('লিংকটা পুরো আসেনি। আবার পাঠাতে বলো।'));
 // Opening another invite link in this tab only changes the hash.

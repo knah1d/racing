@@ -3,7 +3,7 @@ import { createCart, NO_INPUT, TICK_RATE, type CartInput } from '../sim/cart.ts'
 import { luck, Recorder, type Ghost, type Setting } from '../sim/ghost.ts';
 import { Heat, LAPS, raceStep, raceTogether } from '../sim/heat.ts';
 import { withMud } from '../sim/mud.ts';
-import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
+import { CHARACTERS, headStart, Rival, TOP_LEVEL } from '../sim/rivals.ts';
 import { ROADS } from '../sim/track.ts';
 import { Prediction } from './prediction.ts';
 
@@ -21,8 +21,9 @@ export class ComputerRace extends Prediction {
     this.ghost = ghost;
     this.recorder = new Recorder(this.track);
     const random = luck(setting.form);
+    const ahead = headStart(setting.road, setting.level);
     CHARACTERS.forEach((character, slot) => {
-      this.add(character.id, slot, createCart(track, slot, character.kind), { ...NO_INPUT });
+      this.add(character.id, slot, createCart(track, slot, character.kind, ahead), { ...NO_INPUT });
       this.rivals.set(character.id, new Rival(character, setting.level, setting.road, random));
     });
     // From the back row the player sees everyone they have to pass.
@@ -69,8 +70,10 @@ export class ComputerRace extends Prediction {
 /** Ticks that count as one level more when someone wins by them. */
 const CLEAR = 3 * TICK_RATE;
 
-/** Winning makes the next race harder, an easy win much harder, and being left behind makes it easier. `lead` is in ticks: how far ahead of the second the winner was; below zero, how far behind the winner the player came in. */
-export function nextLevel(level: number, place: number, drivers: number, lead = 0): number {
+/** Winning makes the next race harder, an easy win much harder, and being left behind makes it easier. `lead` is in ticks: how far ahead of the second the winner was; below zero, how far behind the winner the player came in. Above the top level every win is one more, and a lost race waits to be won: `again` says whether it still does. */
+export function nextLevel(level: number, place: number, drivers: number, lead: number, again: boolean): number {
+  if (place === 1 && level >= TOP_LEVEL) return level + 1;
+  if (level > TOP_LEVEL) return again ? level : level - 1;
   const change = place === 1 ? 1 + Math.min(3, Math.floor(lead / CLEAR)) : place === drivers ? -2 : place > 2 || lead < -CLEAR ? -1 : 0;
   return Math.min(TOP_LEVEL, Math.max(1, level + change));
 }

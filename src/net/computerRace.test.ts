@@ -6,7 +6,7 @@ import { feedLine } from '../sim/fair.ts';
 import { Heat, progress, raceStep, raceTogether } from '../sim/heat.ts';
 import { place } from '../sim/autopilot.ts';
 import { FORD, onBridge } from '../sim/river.ts';
-import { CHARACTERS, Rival, TOP_LEVEL } from '../sim/rivals.ts';
+import { CHARACTERS, headStart, Rival, TOP_LEVEL, WAVE } from '../sim/rivals.ts';
 import { ROADS, track } from '../sim/track.ts';
 import { GARLAND, POT, prizeNow, prizes } from './attire.ts';
 import { ComputerRace, nextLevel } from './computerRace.ts';
@@ -242,11 +242,40 @@ test('the gap on the road is the time until the cart behind reaches the same spo
 });
 
 test('winning raises the level, being left behind lowers it, within limits', () => {
-  assert.deepEqual([1, 2, 3, 4].map((place) => nextLevel(5, place, 4)), [6, 5, 4, 3]);
-  assert.deepEqual([2, 4, 7, 10, 60].map((lead) => nextLevel(3, 1, 4, lead * TICK_RATE)), [4, 5, 6, 7, 7], 'the easier the win, the harder the next race');
-  assert.deepEqual([2, 4, 60].map((late) => nextLevel(5, 2, 4, -late * TICK_RATE)), [5, 4, 4], 'a close second gets the same rivals again');
-  assert.equal(nextLevel(TOP_LEVEL, 1, 4, 60 * TICK_RATE), TOP_LEVEL);
-  assert.equal(nextLevel(1, 4, 4, -60 * TICK_RATE), 1);
+  assert.deepEqual([1, 2, 3, 4].map((place) => nextLevel(5, place, 4, 0, true)), [6, 5, 4, 3]);
+  assert.deepEqual([2, 4, 7, 10, 60].map((lead) => nextLevel(3, 1, 4, lead * TICK_RATE, false)), [4, 5, 6, 7, 7], 'the easier the win, the harder the next race');
+  assert.deepEqual([2, 4, 60].map((late) => nextLevel(5, 2, 4, -late * TICK_RATE, true)), [5, 4, 4], 'a close second gets the same rivals again');
+  assert.equal(nextLevel(TOP_LEVEL - 1, 1, 4, 60 * TICK_RATE, false), TOP_LEVEL, 'nobody jumps over the top');
+  assert.equal(nextLevel(1, 4, 4, -60 * TICK_RATE, true), 1);
+});
+
+test('above the top every win is one level more, and a lost race waits to be won', () => {
+  for (const level of [TOP_LEVEL, 11, 37, 400]) assert.equal(nextLevel(level, 1, 4, 60 * TICK_RATE, false), level + 1);
+  for (const place of [2, 3, 4]) assert.deepEqual([true, false].map((again) => nextLevel(13, place, 4, -60 * TICK_RATE, again)), [13, 12], 'until nobody wants it again');
+});
+
+test('above the top the rivals start ahead, all of them by what the level says, and nobody else moves', () => {
+  for (const [road, { track: way }] of ROADS.entries()) {
+    const start = (level: number) => new Map([...new ComputerRace({ road, level, form: 3, mud: 0 }).riders].map(([id, { cart }]) => [id, progress(way, cart)]));
+    const usual = start(TOP_LEVEL);
+    for (const level of [11, 12, 13, 14, 300]) {
+      const ahead = headStart(road, level);
+      assert.ok(ahead > 0);
+      assert.equal(headStart(road, level + WAVE), ahead, 'the same ones come again, so that no level is impossible');
+      for (const [id, metres] of start(level)) assert.ok(Math.abs(metres - usual.get(id)! - (id === 'you' ? 0 : ahead)) < way.spacing + 0.2, `road ${road}, level ${level}, ${id}`);
+    }
+  }
+});
+
+test('whoever starts beyond the line has one lap to go like everybody else', () => {
+  for (const [road, { track: way }] of ROADS.entries()) {
+    const race = new ComputerRace({ road, level: 13, form: 3, mud: 0 });
+    while (race.heat.finished.size < 3) {
+      race.tick(NO_INPUT);
+      for (const [id, { cart }] of race.riders) if (id !== 'you' && !race.heat.finished.has(id)) assert.ok(progress(way, cart) <= way.length + 0.5);
+    }
+    assert.ok(Math.min(...race.heat.finished.values()) > 45 * TICK_RATE);
+  }
 });
 
 test('every rival has his own way: one is quick away and tires, one saves breath for the end', () => {

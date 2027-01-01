@@ -2,7 +2,7 @@
 // Everything needed for the same race is inside, so no server has to remember anything.
 import { createCart, KINDS, TICK_RATE, TUNING, type CartState } from './cart.ts';
 import { progress } from './heat.ts';
-import { TOP_LEVEL } from './rivals.ts';
+import { WAVE } from './rivals.ts';
 import { locate, ROADS, wrapAngle, type Track } from './track.ts';
 
 /** What a ghost on each of the ROADS starts with. Take a new number whenever that road or the letters change: old ghosts would drive through the fields. */
@@ -138,7 +138,8 @@ export function encodeGhost({ road, level, form, mud, kind, time, name, marks }:
   const view = new DataView(bytes.buffer);
   view.setUint8(0, VERSIONS[road]);
   view.setUint8(1, kind);
-  view.setUint8(2, level);
+  // There is no last level, but those that do not fit in here are the same as some that do.
+  view.setUint8(2, level > 255 ? level - Math.ceil((level - 255) / WAVE) * WAVE : level);
   view.setUint16(3, form);
   view.setUint32(5, mud);
   view.setUint16(9, time);
@@ -179,7 +180,7 @@ export function decodeGhost(letters: string): Ghost | null {
   const from = HEAD + bytes[13];
   const end = from + count * 2;
   if (bytes.length !== end + 2 || view.getUint16(end) !== checksum(bytes.subarray(0, end))) return null;
-  if (!KINDS[kind] || level < 1 || level > TOP_LEVEL || mud > 1e7) return null;
+  if (!KINDS[kind] || level < 1 || mud > 1e7) return null;
   if (time < SHORTEST[road] || time > LONGEST || count !== Math.ceil(time / EVERY) + 1) return null;
   let metres = progress(track, createCart(track, SLOT));
   const marks = Array.from({ length: count }, (_, i): Mark => {
