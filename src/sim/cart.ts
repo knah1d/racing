@@ -133,15 +133,18 @@ export interface CartState {
 /** Places a cart on the starting grid; slot 0 is the front row. `ahead` is a head start, in metres. */
 export function createCart(track: Track, slot = 0, kind = 0, ahead = 0): CartState {
   // Start just behind the line, so crossing it begins lap 1. Whoever starts beyond it has begun that lap.
-  const from = ahead - 4 - Math.floor(slot / 2) * 8;
-  const begun = Number(from >= 0);
-  const start = track.samples[(track.samples.length + Math.round(from / track.spacing)) % track.samples.length];
+  const { samples, spacing } = track;
+  const steps = Math.floor(ahead / spacing);
+  const at = steps - Math.round((4 + Math.floor(slot / 2) * 8) / spacing);
+  const start = samples[(samples.length + at) % samples.length];
+  const rest = ahead - steps * spacing;
+  const begun = Number(at >= 0);
   const right = slot % 2 ? -2 : 2;
   const heading = Math.atan2(start.tx, start.tz);
   return {
     kind,
-    x: start.x - start.tz * right,
-    z: start.z + start.tx * right,
+    x: start.x + start.tx * rest - start.tz * right,
+    z: start.z + start.tz * rest + start.tx * right,
     heading,
     speed: 0,
     turn: 0,

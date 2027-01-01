@@ -262,7 +262,7 @@ test('above the top the rivals start ahead, all of them by what the level says, 
       const ahead = headStart(road, level);
       assert.ok(ahead > 0);
       assert.equal(headStart(road, level + WAVE), ahead, 'the same ones come again, so that no level is impossible');
-      for (const [id, metres] of start(level)) assert.ok(Math.abs(metres - usual.get(id)! - (id === 'you' ? 0 : ahead)) < way.spacing + 0.2, `road ${road}, level ${level}, ${id}`);
+      for (const [id, metres] of start(level)) assert.ok(Math.abs(metres - usual.get(id)! - (id === 'you' ? 0 : ahead)) < 0.1, `road ${road}, level ${level}, ${id}`);
     }
   }
 });
