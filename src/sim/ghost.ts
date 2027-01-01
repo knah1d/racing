@@ -158,9 +158,9 @@ export function encodeGhost({ road, level, form, mud, kind, team, time, name, ma
   let at = HEAD + letters.length;
   // Each step starts from where the last one was rounded to, so the errors never add up.
   let metres = startOf(road, backRow);
-  marks.forEach((mark) => {
+  marks.forEach((mark, i) => {
     const step = toByte(mark.metres - metres, STEP);
-    metres += fromByte(step, STEP);
+    if (i || !backRow) metres += fromByte(step, STEP);
     bytes[at++] = step;
     bytes[at++] = toByte(mark.side, SIDES[road]);
   });
@@ -194,7 +194,8 @@ export function decodeGhost(letters: string): Ghost | null {
   if (time < SHORTEST[road] || time > LONGEST || count !== Math.ceil(time / EVERY) + 1) return null;
   let metres = startOf(road, backRow);
   const marks = Array.from({ length: count }, (_, i): Mark => {
-    metres += fromByte(bytes[from + i * 2], STEP);
+    // The first one of the back row says nothing.
+    if (i || !backRow) metres += fromByte(bytes[from + i * 2], STEP);
     return { metres, side: fromByte(bytes[from + i * 2 + 1], SIDES[road]) };
   });
   // It has to have driven the lap it claims.
