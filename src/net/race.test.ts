@@ -181,6 +181,20 @@ test('whoever opened the room decides again once they are back, and finds it as 
   assert.equal(race.snapshot().nextLaps, 2);
 });
 
+test('places for the first race are drawn by lot, and nobody gets the same as another', () => {
+  const drawn = (luck: () => number) => {
+    const race = new Race(0, 10, undefined, undefined, luck);
+    for (let i = 0; i < 10; i++) race.join(`friend ${i}`);
+    race.leave('friend 3');
+    race.join('a later one');
+    return [...race.riders.values()].map((r) => r.place);
+  };
+  let n = 0;
+  const places = drawn(() => (n = (n * 7 + 3) % 11));
+  assert.deepEqual([...places].sort((a, b) => a - b), [...Array(10).keys()]);
+  assert.notDeepEqual(places, drawn(() => 0));
+});
+
 test('somebody who leaves before the start gives up their seat', () => {
   const { race, wait } = room(2, 'a', 'b');
   race.leave('a');

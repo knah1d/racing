@@ -105,7 +105,7 @@ export class RaceRoom extends Room {
   }
 
   onCreate({ seats, laps, road }: JoinOptions): void {
-    this.race = new Race(typeof road === 'number' && ROADS[road] ? road : 0, SEATS.find((n) => n === seats), () => pickWeather(Math.random), LAPS.find((n) => n === laps));
+    this.race = new Race(typeof road === 'number' && ROADS[road] ? road : 0, SEATS.find((n) => n === seats), () => pickWeather(Math.random), LAPS.find((n) => n === laps), Math.random);
     this.onMessage('input', (client: Client, message: unknown) => this.race.receive(client.sessionId, message));
     this.onMessage('ready', (client: Client, message: { round?: unknown; ready?: unknown } | null) =>
       this.race.setReady(client.sessionId, message?.round, message?.ready));

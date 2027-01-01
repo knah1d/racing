@@ -103,13 +103,14 @@ export class Race {
   private opener: string | undefined;
   private ticks = 0;
   /** The places of the longest row, in the order in which they are given out before the first race. */
-  private readonly lot = [...Array(SEATS.at(-1)!).keys()].map((place) => ({ place, luck: Math.random() })).sort((a, b) => a.luck - b.luck).map(({ place }) => place);
+  private readonly lot: readonly number[];
   /** Races won, by the key of the player, so that coming back does not lose them. */
   private readonly wins = new Map<string, number>();
 
-  /** `weather` gives the mud seed for each new race. */
-  constructor(road = 0, seats: number = SEATS[0], weather: () => number = () => 0, laps: number = LAPS[1]) {
+  /** `weather` gives the mud seed for each new race, and `luck` decides who stands where in the first one. */
+  constructor(road = 0, seats: number = SEATS[0], weather: () => number = () => 0, laps: number = LAPS[1], luck: () => number = () => 0) {
     this.weather = weather;
+    this.lot = Array.from({ length: SEATS.at(-1)! }, (_, place) => ({ place, drawn: luck() })).sort((a, b) => a.drawn - b.drawn).map(({ place }) => place);
     this.road = this.nextRoad = road;
     this.nextMud = weather();
     this.mud = this.mudAhead;
