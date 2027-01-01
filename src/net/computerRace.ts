@@ -17,8 +17,8 @@ export interface Duel {
   team: number;
 }
 
-/** Where the CHARACTERS stand in the row on each of the ROADS. Weighed so that each of them wins now and then. */
-const PLACES = [[2, 1, 3], [2, 1, 3], [3, 2, 1]] as const;
+/** Where the CHARACTERS stand in the row on each of the ROADS. Weighed so that each of them wins now and then, and a good driver on every level. */
+const PLACES = [[2, 1, 3], [2, 1, 3], [3, 1, 2]] as const;
 
 export class ComputerRace extends Prediction {
   private readonly called: ReadonlyMap<string, string>;
