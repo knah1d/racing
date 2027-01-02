@@ -23,6 +23,8 @@ export function createServer(): Server {
     greet: false,
     express: (app) => {
       app.disable('x-powered-by');
+      // Whoever opens the page at Render is sent to where it lives now; the races stay here. Not for good, so it can be taken back.
+      app.use((req, res, next) => (GUESTS.length && req.hostname?.endsWith('.onrender.com') ? res.redirect(302, GUESTS[0] + req.originalUrl) : next()));
       // Built files have a hash in their name, so browsers can keep them forever.
       app.use('/assets', express.static(`${PAGE}/assets`, { immutable: true, maxAge: '1y' }));
       app.use(express.static(PAGE));
