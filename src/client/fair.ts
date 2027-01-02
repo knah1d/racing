@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { place as spotOf } from '../sim/autopilot.ts';
 import { fenceAt, type Track } from '../sim/track.ts';
-import type { Assets } from './assets.ts';
+import { modelFile, type Assets } from './assets.ts';
 import {
   balloons, bigTop, clothOf, createBoards, createFeeders, createLamps, FRIES, GLOWS, hornMaterial, horns, roundabout, skyLanterns, stage, STAGE_TOP, stall, TRADES, wheel,
 } from './fairground.ts';
@@ -64,7 +64,7 @@ let loaded: Promise<THREE.Texture> | undefined;
 /** Loads and builds the road through the fair. */
 export async function createFair(track: Track, assets: Assets, progress: (share: number) => void): Promise<Land> {
   const { models, images } = assets;
-  const sky = await (loaded ??= new THREE.TextureLoader().loadAsync('/models/fair-sky.webp')).catch((error) => {
+  const sky = await (loaded ??= new THREE.TextureLoader().loadAsync(modelFile('fair-sky.webp'))).catch((error) => {
     loaded = undefined;
     throw error;
   });

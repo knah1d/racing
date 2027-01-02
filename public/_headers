@@ -1,3 +1,10 @@
-# For Cloudflare Pages. Built files have a hash in their name, so browsers can keep them forever.
+# For Cloudflare. Built files have a hash in their name, so browsers can keep them forever.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The game asks for these with ?v=, which changes with the files.
+/models/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/fonts/*
+  Cache-Control: public, max-age=2592000

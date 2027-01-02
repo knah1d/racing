@@ -7,10 +7,8 @@ export const SEATS = [2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export const SERVER_PORT = 2567;
 /** Error code for a room with no free cart. */
 export const ROOM_FULL = 4290;
-/** The server sends its state every this many ticks (20 times a second). */
-export const TICKS_PER_SNAPSHOT = 3;
-/** The same with more than four riders, when everybody is told about so many others. */
-export const TICKS_PER_CROWDED_SNAPSHOT = 4;
+/** The server sends its state every this many ticks (15 times a second). 20 looked the same and cost a third more data. */
+export const TICKS_PER_SNAPSHOT = 4;
 /** Somebody else opened a room with this code first. */
 export const CODE_TAKEN = 4291;
 /** Four digits, which are easy to say on the phone. Links from before that have six letters. */

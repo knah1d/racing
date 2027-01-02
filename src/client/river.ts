@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { place } from '../sim/autopilot.ts';
 import { FIRM, firmAt, firmLine, FORD, onBridge, smooth } from '../sim/river.ts';
 import { fenceAt, type Track } from '../sim/track.ts';
-import type { Assets } from './assets.ts';
+import { modelFile, type Assets } from './assets.ts';
 import { boats, bridge, createBirds, dryingNet, flags, liftNet, melon, WATER } from './riverside.ts';
 import { roughOf } from './rough.ts';
 import { card, farFrom, outwards, scatter, wind, type Spot } from './scenery.ts';
@@ -31,7 +31,7 @@ async function loadPictures(progress: (share: number) => void): Promise<Pictures
   const loader = new THREE.TextureLoader();
   let done = 0;
   const pairs = PICTURES.map(async (name) => {
-    const texture = await loader.loadAsync(`/models/river-${name}.webp`);
+    const texture = await loader.loadAsync(modelFile(`river-${name}.webp`));
     // The other two hold slopes, not colours.
     if (name === 'sky' || name === 'kash') texture.colorSpace = THREE.SRGBColorSpace;
     else texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

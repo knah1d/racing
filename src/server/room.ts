@@ -1,6 +1,6 @@
 import { Room, ServerError, type Client } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
-import { CODE_TAKEN, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_CROWDED_SNAPSHOT, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
+import { CODE_TAKEN, ROOM_CODE, ROOM_FULL, SEATS, TICKS_PER_SNAPSHOT } from '../net/protocol.ts';
 import { Race } from '../net/race.ts';
 import { TICK_RATE } from '../sim/cart.ts';
 import { LAPS } from '../sim/heat.ts';
@@ -123,7 +123,7 @@ export class RaceRoom extends Room {
       empty = this.clients.length ? 0 : empty + 1;
       if (empty > KEEP_EMPTY) void this.disconnect();
       this.race.tick();
-      if (++ticks % (this.race.riders.size > 4 ? TICKS_PER_CROWDED_SNAPSHOT : TICKS_PER_SNAPSHOT) === 0) {
+      if (++ticks % TICKS_PER_SNAPSHOT === 0) {
         this.publish();
         this.broadcastPatch();
       }

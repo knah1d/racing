@@ -17,6 +17,9 @@ export interface Assets {
   images: Record<(typeof IMAGES)[number], THREE.Texture>;
 }
 
+/** Where a model or picture is. Browsers keep it for a year, so the address changes with the files (vite.config.ts). */
+export const modelFile = (name: string) => `/models/${name}?v=${import.meta.env.VITE_MODELS}`;
+
 /** Downloads every model and image. `progress` gets the finished share, 0..1. */
 export async function loadAssets(progress: (share: number) => void): Promise<Assets> {
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -32,9 +35,9 @@ export async function loadAssets(progress: (share: number) => void): Promise<Ass
     return Object.fromEntries(await Promise.all(pairs)) as Record<K, T>;
   };
   const [models, images] = await Promise.all([
-    each(MODELS, (name) => gltf.loadAsync(`/models/${name}.glb`)),
+    each(MODELS, (name) => gltf.loadAsync(modelFile(`${name}.glb`))),
     each(IMAGES, async (name) => {
-      const texture = await textures.loadAsync(`/models/${name}.webp`);
+      const texture = await textures.loadAsync(modelFile(`${name}.webp`));
       if (name !== 'road-normal') texture.colorSpace = THREE.SRGBColorSpace;
       texture.flipY = !ON_MODELS.includes(name);
       texture.anisotropy = 4;
